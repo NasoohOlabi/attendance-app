@@ -59,7 +59,7 @@ export function createBoutySync({ queue, credentials, client, settings, studentN
           ({ enrollmentId, dayId, statusId, syncUrl } = await api.resolve({ studentId,
             studentName: item.studentName || await studentName(item.studentId), date, kind: item.kind }));
         } catch (error) {
-          if (/^Bouty (has no attendance day|attendance day is missing or ambiguous)/.test(error?.message || "")) unavailableDays.add(date);
+          if (/^Bouty (has no (attendance day|group sessions)|attendance day is missing or ambiguous)/.test(error?.message || "")) unavailableDays.add(date);
           else if (/^Bouty (student identity|active enrolment|enrolment is not|needs the student's name|search is ambiguous)/.test(error?.message || "")) blocked.add(key);
           else throw error;
           warning = error.message;

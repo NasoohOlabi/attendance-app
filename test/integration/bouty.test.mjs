@@ -196,6 +196,40 @@ test("Bouty automatically resolves the student and day from a queued scan", asyn
   assert.equal((await queue.list()).length, 0);
 });
 
+test("Bouty retries queued marks when the missing group sessions are added", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "bouty-no-sessions-"));
+  const queue = createBoutyQueue(path.join(dir, "queue.json"));
+  const messages = [], sent = [];
+  let resolutions = 0, ready = false;
+  const sync = createBoutySync({
+    queue, credentials: { read: async () => ({ username: "user", password: "secret" }) },
+    settings: async () => ({ mapping: [], days: {} }), onStatus: (message) => messages.push(message),
+    client: {
+      login: async () => {},
+      resolve: async () => {
+        resolutions++;
+        if (!ready) throw new Error("Bouty has no group sessions for this attendance day. Add the groups in Bouty to sync queued marks.");
+        return { dayId: 9, enrollmentId: resolutions, statusId: 1 };
+      },
+      mark: async (item) => sent.push(item),
+    },
+  });
+  await sync.enqueue("001", "present", "2026-10-31T06:15:00Z");
+  await sync.enqueue("002", "present", "2026-10-31T06:16:00Z");
+  const ids = (await queue.list()).map((item) => item.id);
+
+  await sync.sync();
+  assert.equal(resolutions, 1);
+  assert.deepEqual(sent, []);
+  assert.match(messages.at(-1), /no group sessions/);
+  assert.deepEqual((await queue.list()).map((item) => item.id), ids);
+
+  ready = true;
+  await sync.sync();
+  assert.deepEqual(sent.map((item) => item.operationId), ids);
+  assert.equal((await queue.list()).length, 0);
+});
+
 test("an ambiguous student stays queued without blocking other students", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "bouty-blocked-"));
   const queue = createBoutyQueue(path.join(dir, "queue.json")), sent = [], messages = [];
@@ -227,12 +261,14 @@ test("Bouty resolves the exact source ID, active enrolment, day and group withou
   const dayRows = '<select id="attendance-day-course"><option value="1">Winter</option></select><table><tr><td>31-10-2026</td><td>Winter</td><td><a href="https://albouty.saas.alkheir-platform.com/attendance/days/students/22">open</a></td></tr></table>';
   const calls = [];
   let hasAttendanceDay = true;
+  let hasGroupSessions = true;
   const page = async (url, opts = {}) => {
     calls.push(url);
     if (url === "/students") return { text: async () => student };
     if (url === "/enrollments") return { text: async () => enrollments };
     if (url === "/attendance") return { text: async () => attendance };
-    if (url === "/attendance/days/students/22") return { text: async () => '<a href="https://albouty.saas.alkheir-platform.com/student-attendance/groups/8">group</a>' };
+    if (url === "/attendance/days/students/22") return { text: async () => hasGroupSessions
+      ? '<a href="https://albouty.saas.alkheir-platform.com/student-attendance/groups/8">group</a>' : "" };
     if (url === "/student-attendance/groups/8") return { text: async () => `
       <div data-offline-attendance-root data-sync-url="/attendance/group-sync">
         <table><tr data-offline-attendance-row data-attendance-type="student" data-attendance-entity-id="31" data-attendance-day-id="24">
@@ -263,6 +299,10 @@ test("Bouty resolves the exact source ID, active enrolment, day and group withou
   assert.deepEqual(await resolve({ studentId: "bouty:12", date: "2026-10-31", kind: "present" }), { dayId: 24, enrollmentId: 31, statusId: 5, syncUrl: "/attendance/group-sync" });
   assert.deepEqual(await resolve({ studentId: "001", studentName: "Same Name", date: "2026-10-31", kind: "absent" }), { dayId: 24, enrollmentId: 31, statusId: 2, syncUrl: "/attendance/group-sync" });
   await assert.rejects(resolve({ studentId: "003", studentName: "Same Name", date: "2026-10-31", kind: "present" }), /identity is missing/);
+  hasGroupSessions = false;
+  const beforeMissingSessions = calls.length;
+  await assert.rejects(resolve({ studentId: "001", date: "2026-10-31", kind: "present" }), /no group sessions/);
+  assert.equal(calls.slice(beforeMissingSessions).includes("/enrollments"), false);
   hasAttendanceDay = false;
   await assert.rejects(resolve({ studentId: "001", studentName: "Same Name", date: "2026-10-31", kind: "present" }), /no attendance day/);
   assert.equal(calls.includes("/attendance/offline-sync"), false);
