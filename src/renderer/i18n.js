@@ -4,9 +4,63 @@ const FONTS = ["cairo", "tajawal", "plex", "naskh"];
 
 /** English source strings. Arabic is the only other language. Names are never keys. */
 const AR = {
+  "Ashbal account and scanner.": "حساب أشبال والماسح.",
+  "Sign in with Ashbal": "تسجيل الدخول عبر أشبال",
+  "Restart Masjid Attendance and try Ashbal sign-in again.": "أعد تشغيل تطبيق حضور المسجد وحاول تسجيل الدخول عبر أشبال مرة أخرى.",
+  "Cancel sign-in": "إلغاء تسجيل الدخول",
+  "Signed in to Ashbal": "تم تسجيل الدخول إلى أشبال",
+  "Signed out of Ashbal": "تم تسجيل الخروج من أشبال",
+  "Complete sign-in in your browser.": "أكمل تسجيل الدخول في المتصفح.",
+  "Could not sign in with Ashbal. Try again.": "تعذّر تسجيل الدخول عبر أشبال. حاول مرة أخرى.",
+  "Ashbal sign-in timed out.": "انتهت مهلة تسجيل الدخول عبر أشبال.",
+  "Ashbal sign-in was declined.": "لم تتم الموافقة على تسجيل الدخول عبر أشبال.",
+  "The saved Ashbal account could not be opened.": "تعذّر فتح حساب أشبال المحفوظ.",
+  "Could not save the Ashbal account on this device.": "تعذّر حفظ حساب أشبال على هذا الجهاز.",
+  "Could not sign out of Ashbal on this device.": "تعذّر تسجيل الخروج من أشبال على هذا الجهاز.",
+  "Finish Ashbal sign-in first.": "أكمل تسجيل الدخول عبر أشبال أولاً.",
+  "Sign in with Ashbal before starting test mode.": "سجّل الدخول عبر أشبال قبل بدء وضع التجربة.",
+  "Sign in with Ashbal to record attendance.": "سجّل الدخول عبر أشبال لتسجيل الحضور.",
+  "Sign in with Ashbal to look up students.": "سجّل الدخول عبر أشبال للبحث عن الطلاب.",
+  "Sign in with Ashbal to enroll fingerprints.": "سجّل الدخول عبر أشبال لتسجيل البصمات.",
+  "Attendance is saved on this device.": "يُحفظ الحضور على هذا الجهاز.",
+  "Attendance saved on this device.": "حُفظ الحضور على هذا الجهاز.",
+  "Could not read local attendance.": "تعذّرت قراءة سجل الحضور المحلي.",
+  "Could not read the local student list.": "تعذّرت قراءة قائمة الطلاب على هذا الجهاز.",
+  "Searching students…": "جارٍ البحث عن الطلاب…",
+  "Add a local student": "إضافة طالب على هذا الجهاز",
+  "Student name": "اسم الطالب",
+  "This student has no ID.": "ليس لهذا الطالب معرّف.",
+  "Save student and fingerprint": "حفظ الطالب والبصمة",
+  "Enter a name and a numeric student ID.": "أدخل اسم الطالب ومعرّفه بالأرقام.",
+  "A student already uses this ID. Choose them from the list.": "هذا المعرّف مستخدم. اختر الطالب من القائمة.",
+  "Remove this student from today's attendance.": "إزالة الطالب من قائمة حضور اليوم.",
+  Search: "بحث",
+  Dashboard: "لوحة المعلومات",
+  "Attendance trends": "إحصاءات الحضور",
+  Back: "رجوع",
+  "No attendance history yet.": "لا يوجد سجل حضور بعد.",
+  "Software update": "تحديث التطبيق",
+  "Try again": "حاول مرة أخرى",
+  "Update check failed.": "تعذّر التحقق من وجود تحديث.",
+  "Scanner program": "برنامج الماسح",
+  "Updates are available in installed builds.": "تتوفر التحديثات في النسخ المثبّتة.",
+  "That student is not on today's list.": "هذا الطالب غير موجود في قائمة اليوم.",
+  "Student ID": "معرف الطالب",
+  "Remove": "إزالة",
   Version: "\u0627\u0644\u0625\u0635\u062f\u0627\u0631",
   Attendance: "الحضور",
   Settings: "الإعدادات",
+  "Test mode": "وضع التجربة",
+  "Test mode · Attendance stays on this device": "وضع التجربة · يُحفظ الحضور على هذا الجهاز فقط",
+  "Test attendance appears only on this device, in Today and Dashboard. Turning test mode off or closing the app discards practice marks and fingerprint changes.":
+    "يظهر الحضور التجريبي على هذا الجهاز فقط، في قائمة اليوم ولوحة المعلومات. عند إيقاف وضع التجربة أو إغلاق التطبيق، تُلغى تسجيلات الحضور التجريبية وتغييرات البصمات.",
+  "Attendance recorded in test mode.": "سُجّل الحضور في وضع التجربة.",
+  "Finish or discard the current enrollment before starting test mode.": "أكمل تسجيل البصمة الحالية أو ألغِه قبل بدء وضع التجربة.",
+  "Changing test mode. Wait for the scanner to finish.": "جارٍ تبديل وضع التجربة. انتظر حتى ينتهي الماسح.",
+  "Exit test mode to change these settings.": "أوقف وضع التجربة لتعديل هذه الإعدادات.",
+  "Open Settings to change test mode.": "افتح الإعدادات لتبديل وضع التجربة.",
+  "Could not change test mode.": "تعذّر تبديل وضع التجربة.",
+  "Remove this student from today's test attendance.": "إزالة الطالب من قائمة الحضور التجريبي لهذا اليوم.",
   "Place a finger": "ضع إصبعاً",
   Listening: "يستمع",
   "One moment": "لحظة",
@@ -18,6 +72,7 @@ const AR = {
   "No one yet": "لا أحد بعد",
   Undo: "تراجع",
   "Last match": "آخر تطابق",
+  Skip: "تخطي",
   Done: "تم",
   "New fingerprint": "بصمة جديدة",
   "Choose who this print belongs to.": "اختر صاحب هذه البصمة.",
@@ -31,41 +86,27 @@ const AR = {
     "مسار حساب الخدمة، والجدول، والمعرّف، والماسح.",
   "Service account JSON": "ملف حساب الخدمة",
   "Google account, spreadsheet, gid, and scanner.": "حساب Google والجدول ومعرّف الورقة والماسح.",
+  "Google sheet": "كشف غوغل",
   General: "عام",
   "Attendance destination": "وجهة تسجيل الحضور",
   "Daily sheet changes are waiting.": "تغييرات جدول الحضور اليومي بانتظار المزامنة.",
   "Daily attendance sheet": "جدول الحضور اليومي",
-  "Bouty website": "موقع البوطي",
   "Pages spreadsheet id": "معرّف جدول الصفحات",
   "Attendance log gid": "معرّف ورقة سجل الحضور",
   "Fingerprint sheet gid": "معرّف ورقة البصمات",
-  Bouty: "البوطي",
-  "Bouty username": "اسم مستخدم البوطي",
-  "Bouty password": "كلمة مرور البوطي",
-  "Bouty attendance settings": "إعدادات حضور البوطي",
-  "Advanced Bouty settings": "إعدادات البوطي المتقدمة",
-  "Save Bouty settings": "حفظ إعدادات البوطي",
-  "Fingerprints are not sent to Bouty.": "لا تُرسل البصمات إلى البوطي.",
   "Set each date to its existing attendance day ID and map each roster ID to its enrolment ID. Keep earlier dates until their queued scans are sent.": "أدخل معرّف يوم الحضور لكل تاريخ، واربط معرّف كل طالب بمعرّف تسجيله. احتفظ بالتواريخ السابقة حتى تُرسل سجلاتها المعلقة.",
-  "Bouty account saved.": "حُفظ حساب البوطي.",
-  "Bouty is not configured.": "لم تُضبط إعدادات البوطي.",
-  "Bouty: attendance is waiting to sync.": "البوطي: الحضور بانتظار المزامنة.",
-  "Bouty: an attendance day or student mapping is missing.": "البوطي: ينقص يوم الحضور أو ربط الطالب.",
-  "Bouty: sign in to sync attendance.": "البوطي: سجّل الدخول لمزامنة الحضور.",
-  "Bouty: attendance could not be queued.": "البوطي: تعذّر حفظ الحضور للمزامنة.",
-  "Bouty attendance day is missing or ambiguous.": "البوطي: يوم الحضور غير موجود أو غير محدد بوضوح.",
-  "Bouty enrolment is not in the attendance day.": "البوطي: تسجيل الطالب غير موجود في يوم الحضور.",
-  "Bouty student identity is missing or ambiguous.": "البوطي: تعذّر تحديد هوية الطالب بشكل واضح.",
-  "Bouty active enrolment is missing or ambiguous.": "البوطي: التسجيل النشط للطالب غير موجود أو غير محدد بوضوح.",
-  "Bouty needs the student's name to identify the enrolment.": "البوطي: يلزم اسم الطالب لتحديد تسجيله.",
-  "Bouty search is ambiguous.": "البوطي: نتائج البحث كثيرة ولا تحدد الطالب بوضوح.",
-  "Bouty student information is unavailable.": "تعذّر تحميل معلومات الطالب من البوطي.",
-  "Loading Bouty student information…": "جارٍ تحميل معلومات الطالب من البوطي…",
-  "Search Bouty for the student.": "ابحث عن الطالب في البوطي.",
-  "Searching Bouty…": "جارٍ البحث في البوطي…",
-  "Type at least two characters to search Bouty.": "أدخل حرفين على الأقل للبحث في البوطي.",
-  "Bouty: sign in to look up students.": "البوطي: سجّل الدخول للبحث عن الطلاب.",
-  "Bouty students need an unambiguous source ID.": "البوطي: يلزم معرّف مصدر واضح لكل طالب.",
+  "Sign out": "تسجيل الخروج",
+  "Loading attendance": "جارٍ تحميل الحضور",
+  "Recorded on this device": "مسجّل على هذا الجهاز",
+  "Remove one student's fingerprints from this computer.": "احذف بصمات طالب من هذا الجهاز.",
+  "Remove this student's saved fingerprints from this computer.": "احذف بصمات هذا الطالب المحفوظة على هذا الجهاز.",
+  "Remove all saved fingerprints from this computer.": "احذف جميع البصمات المحفوظة على هذا الجهاز.",
+  "Type a name or student number": "اكتب الاسم أو رقم الطالب",
+  "Student details": "بيانات الطالب",
+  Previous: "السابق",
+  Next: "التالي",
+  Refresh: "تحديث",
+  Close: "إغلاق",
   "Service account": "حساب الخدمة",
   "Import a service account": "استيراد حساب خدمة",
   "Choose the JSON key downloaded from Google Cloud. It will be encrypted for this Windows user.": "اختر ملف JSON الذي نزّلته من Google Cloud. سيُشفّر لحساب Windows الحالي.",
@@ -89,7 +130,17 @@ const AR = {
   "Prints are stored in": "البصمات محفوظة في",
   "Delete all fingerprints": "احذف كل البصمات",
   "Sync student list": "مزامنة قائمة الطلاب",
-  Dashboard: "Dashboard",
+  Fingerprints: "البصمات",
+  "Remove one student's prints from this computer and the fingerprints sheet.":
+    "أزل بصمات طالب واحد من هذا الجهاز ومن ورقة البصمات.",
+  "No fingerprints stored": "لا بصمات محفوظة",
+  Delete: "حذف",
+  "Delete this student's fingerprints?": "حذف بصمات هذا الطالب؟",
+  "This student's prints are removed from this computer and the fingerprints sheet. Attendance is not changed.":
+    "تُحذف بصمات هذا الطالب من هذا الجهاز ومن ورقة البصمات. كشف الحضور لا يتغير.",
+  "Prints deleted.": "حُذفت البصمات.",
+  "The fingerprint sheet was not cleared. Prints on this computer were kept.":
+    "لم تُمسح ورقة البصمات. بقيت البصمات على هذا الجهاز.",
   "Check for updates": "\u062a\u062d\u0642\u0642 \u0645\u0646 \u0627\u0644\u062a\u062d\u062f\u064a\u062b\u0627\u062a",
   "Update track": "مسار التحديث",
   Stable: "مستقر",
@@ -101,10 +152,7 @@ const AR = {
   "Up to date": "\u0627\u0644\u062a\u0637\u0628\u064a\u0642 \u0645\u062d\u062f\u0651\u062b",
   "Restart to update": "\u0623\u0639\u062f \u0627\u0644\u062a\u0634\u063a\u064a\u0644 \u0644\u0644\u062a\u062d\u062f\u064a\u062b",
   "Retry update": "\u0623\u0639\u062f \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629",
-  "Attendance trends": "Attendance trends",
   "By day": "By day",
-  Back: "Back",
-  "No attendance history yet.": "No attendance history yet.",
   Save: "حفظ",
   Cancel: "إلغاء",
   "Drop these scans?": "إلغاء هذه المسحات؟",
@@ -115,6 +163,10 @@ const AR = {
   "Arabic font": "خط العربية",
   "Scanned finger": "الإصبع الممسوح",
   "Remove from today?": "إزالة من اليوم؟",
+  "Mark without a finger": "سجّل بلا إصبع",
+  "Mark without a finger?": "تسجيل بلا إصبع؟",
+  "Mark present": "سجّل حاضر",
+  "Already here today.": "حاضر اليوم.",
   "Today's cell is cleared. The time logged for today is removed. Other days stay.":
     "تُمسح خلية اليوم، ويُحذف وقت اليوم من السجل. بقية الأيام تبقى.",
   Remove: "إزالة",
@@ -129,8 +181,7 @@ const AR = {
   Student: "طالب",
   Yes: "نعم",
   No: "لا",
-  "add scans": "إضافة مسحات",
-  replace: "استبدال",
+  add: "إضافة",
   "Waiting for a finger": "بانتظار إصبع",
   Waited: "انتظر",
   "Scanner ready": "الماسح جاهز",
@@ -147,6 +198,12 @@ const AR = {
   "Scanner not ready": "الماسح غير جاهز",
   Setup: "الإعداد",
   "Waiting to sync": "بانتظار المزامنة",
+  "The student list could not be loaded. The computer is offline.": "تعذّر تحميل قائمة الطلاب. الجهاز غير متصل.",
+  "The student list could not be loaded.": "تعذّر تحميل قائمة الطلاب.",
+  "The time log was not written.": "لم يُكتب سجل الوقت.",
+  "The attendance cell was not written.": "لم تُكتب خلية الحضور.",
+  "The fingerprint sheet could not be read.": "تعذّرت قراءة ورقة البصمات.",
+  "The sheet could not be updated.": "تعذّر تحديث الكشف.",
   "Google Sheets is rate limited. Trying again in a minute.": "تجاوز جداول غوغل حد القراءة. المحاولة بعد دقيقة.",
   "Marked present.": "سُجّل حاضراً.",
   "Marked present. The time log was not written.": "سُجّل حاضراً. لم يُكتب سجل الوقت.",
@@ -196,6 +253,14 @@ function ltr(value) {
   return `\u2066${value}\u2069`;
 }
 
+function prints(n) {
+  const count = Number(n);
+  if (count === 1) return "بصمة واحدة";
+  if (count === 2) return "بصمتان";
+  if (count >= 3 && count <= 10) return `${count} بصمات`;
+  return `${count} بصمة`;
+}
+
 function scans(n) {
   const count = Number(n);
   if (count === 1) return "مسحة واحدة";
@@ -217,6 +282,9 @@ function pattern(value) {
 
   match = value.match(/^Done · (\d+) scans?$/);
   if (match) return `تم · ${scans(match[1])}`;
+
+  match = value.match(/^(\d+) prints?$/);
+  if (match) return prints(match[1]);
 
   match = value.match(/^Scanner CLI not found at (.+)$/);
   if (match) return `لم يُعثر على الماسح في ${ltr(match[1])}`;
@@ -245,6 +313,29 @@ function pattern(value) {
 
   match = value.match(/^Can't load students from the sheet: (.+)$/);
   if (match) return `تعذر تحميل الطلاب من الكشف: ${translate(match[1], "ar")}`;
+
+  match = value.match(/^(.+) failed \(([^)]+)\): (.+)\.$/);
+  if (match) {
+    const operation = {
+      "Time log append": "إضافة سجل الوقت",
+      "Time log clear": "مسح سجل الوقت",
+      "Time log read": "قراءة سجل الوقت",
+      "Roster read": "قراءة قائمة الطلاب",
+      "Fingerprint sheet append": "إضافة ورقة البصمات",
+      "Fingerprint sheet read": "قراءة ورقة البصمات",
+      "Attendance cell": "خلية الحضور",
+      "Sheet append": "إضافة صف",
+      "Sheet update": "تحديث الكشف",
+      "Google request": "طلب غوغل",
+    }[match[1]] || match[1];
+    const reason = {
+      "log unavailable": "السجل غير متاح",
+      "permission denied": "لا إذن",
+      "protected range": "نطاق محمي",
+      "the request failed": "فشل الطلب",
+    }[match[3]] || match[3];
+    return `${operation} فشلت (${ltr(match[2])}): ${reason}.`;
+  }
 
   match = value.match(/^Sheet permission denied\. Share as Editor with (.+)$/);
   if (match) return `لا إذن على الكشف. شارك كمحرر مع ${ltr(match[1])}`;
@@ -277,6 +368,43 @@ export function translate(text, lang = currentLang()) {
   if (!value || lang !== "ar") return value;
   if (Object.prototype.hasOwnProperty.call(AR, value)) return AR[value];
   return pattern(value) || value;
+}
+
+const PROFILE_LABELS = {
+  "رقم الطالب": "Student number",
+  "المرحلة الدراسية": "Grade level",
+  "تاريخ الميلاد": "Date of birth",
+  "ولي الأمر": "Guardian",
+  "المدرسة": "School",
+  "هاتف الطالب": "Student phone",
+  "هاتف الأب": "Father’s phone",
+  "هاتف الأم": "Mother’s phone",
+  "هاتف المنزل": "Home phone",
+  "الجزء الحالي": "Current juz",
+  "الأجزاء المحفوظة سابقاً": "Previously memorized juz",
+  "الجنس": "Gender",
+  "الحالة": "Status",
+  "تاريخ الانضمام": "Date joined",
+  "ملاحظات": "Notes",
+  "المجموعة": "Group",
+  "الدورة": "Course",
+  "تاريخ التسجيل": "Enrollment date",
+};
+
+const PROFILE_CHOICES = {
+  "الجنس": { "ذكر": "Male", "أنثى": "Female" },
+  "الحالة": { "نشط": "Active", "غير نشط": "Inactive", "متخرج": "Graduated", "موقوف": "Blocked" },
+};
+
+export function profileFieldLabel(label, lang = currentLang()) {
+  return lang === "en" && Object.hasOwn(PROFILE_LABELS, label) ? PROFILE_LABELS[label] : label;
+}
+
+export function profileFieldValue(field, lang = currentLang()) {
+  if (field.kind === "flag") return translate(field.value, lang);
+  const choices = Object.hasOwn(PROFILE_CHOICES, field.label) ? PROFILE_CHOICES[field.label] : {};
+  if (lang === "en" && Object.hasOwn(choices, field.value)) return choices[field.value];
+  return field.value;
 }
 
 export function applyDom() {

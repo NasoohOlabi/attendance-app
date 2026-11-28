@@ -13,7 +13,7 @@ test("smoke uses the real preload and isolated built Electron app", async ({ app
   await expect(app.page.locator("#place")).toHaveAttribute("data-cue", "now");
   const log = await readFile(path.join(app.home, "Masjid/logs/attendance-2026-10-12.log"), "utf8");
   expect(log).toContain("attendance window open");
-  expect(app.sheets.requests.length).toBeGreaterThan(0);
+  expect(app.sheets.requests).toEqual([]);
 });
 
 test.describe("missing scanner", () => {
@@ -28,4 +28,5 @@ test("smoke keeps settings reachable when the scanner path is missing", async ({
   await app.page.locator("#cancel").click();
   await expect(app.page.locator("#ready")).toBeVisible();
 });
+
 });

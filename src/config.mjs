@@ -58,10 +58,21 @@ export function scannerExeInResources(resourcesPath) {
   return path.join(resourcesPath, "scanner", "zk4500.exe");
 }
 
+export function developmentConfigOptions({ projectDir, userData, localAppData, env = process.env, exists = existsSync }) {
+  const staged = scannerExeInResources(path.join(projectDir, "staging"));
+  const installed = localAppData && scannerExeInResources(path.join(localAppData, "Programs", "attendance-app", "resources"));
+  const scanner = !exists(staged) && installed && exists(installed) ? installed : staged;
+  return {
+    cwd: userData,
+    scannerDefault: scanner,
+    // A deliberate override may point to a test fixture. Never substitute a real reader for it.
+    scannerFallback: filled(env.ZK4500_CLI) ? undefined : scanner,
+    env,
+  };
+}
+
 /**
  * Env wins over attendance.config.json. Paths in the file resolve next to that file.
- * Packaged builds pass scannerDefault and scannerFallback so a missing saved path
- * uses the exe under process.resourcesPath. Dev leaves both unset.
  * @param {{ env?: NodeJS.ProcessEnv, cwd?: string, scannerDefault?: string, scannerFallback?: string, exists?: (file: string) => boolean }} [options]
  */
 export function loadConfig(options = {}) {
@@ -98,7 +109,6 @@ export function loadConfig(options = {}) {
   }
 
   return {
-    attendanceDestination: file.attendanceDestination === "bouty" ? "bouty" : "sheet",
     serviceAccountJson,
     spreadsheetId: filled(env.SPREADSHEET_ID) || filled(file.spreadsheetId) || DEFAULTS.spreadsheetId,
     sheetGid: pickGid(env.SHEET_GID, file.sheetGid),
@@ -123,13 +133,10 @@ export function loadConfig(options = {}) {
 export function requireGoogleConfig(config) {
   const missing = [];
   if (!config.serviceAccountJson) missing.push("serviceAccountJson / GOOGLE_SERVICE_ACCOUNT_JSON");
-  if (config.attendanceDestination !== "bouty" && !config.spreadsheetId) missing.push("spreadsheetId / SPREADSHEET_ID");
-  if (config.attendanceDestination !== "bouty" && (config.sheetGid === undefined || config.sheetGid === null || config.sheetGid === "")) {
+  if (!config.spreadsheetId) missing.push("spreadsheetId / SPREADSHEET_ID");
+  if (config.sheetGid === undefined || config.sheetGid === null || config.sheetGid === "") {
     missing.push("sheetGid / SHEET_GID");
   }
-  if (config.attendanceDestination === "bouty" && !config.logSpreadsheetId) missing.push("logSpreadsheetId / LOG_SPREADSHEET_ID");
-  if (config.attendanceDestination === "bouty" && (config.logSheetGid === null || config.logSheetGid === undefined)) missing.push("logSheetGid / LOG_SHEET_GID");
-  if (config.attendanceDestination === "bouty" && (config.fingerprintSheetGid === null || config.fingerprintSheetGid === undefined)) missing.push("fingerprintSheetGid / FINGERPRINT_SHEET_GID");
   if (!config.fingerprintDir) missing.push("fingerprintDir / FINGERPRINT_DIR");
   if (missing.length) {
     throw new Error(

@@ -20,6 +20,11 @@ async function jsonBody(request) {
   return body ? JSON.parse(body) : {};
 }
 
+function isRunning(pid) {
+  try { process.kill(pid, 0); return true; }
+  catch (err) { if (err.code === "ESRCH") return false; throw err; }
+}
+
 export const test = base.extend({
   fixtureOptions: [{}, { option: true }],
   app: async ({ fixtureOptions }, use, testInfo) => {
@@ -28,6 +33,13 @@ export const test = base.extend({
     const temp = path.join(root, "temp");
     const prints = path.join(home, "Masjid/v1/fingerprints");
     await Promise.all([mkdir(temp, { recursive: true }), mkdir(path.join(prints, "templates"), { recursive: true })]);
+    await writeFile(path.join(prints, "index.json"), JSON.stringify({
+      students: {
+        "bouty:9": { studentId: "bouty:9", studentName: "Website Student" },
+        "bouty:10": { studentId: "bouty:10", studentName: "Another Student" },
+      },
+      pending: null,
+    }));
     const key = path.join(root, "synthetic-key.json");
     const configPath = path.join(root, "attendance.config.json");
     await writeFile(key, JSON.stringify({ client_email: "test@example.invalid", private_key: "synthetic-not-a-real-key" }));
@@ -37,7 +49,7 @@ export const test = base.extend({
       sheetGid: 1,
       logSpreadsheetId: "pages-test",
       logSheetGid: 2,
-      fingerprintSheetGid: 3,
+      fingerprintSheetGid: null,
       zk4500Cli: scannerExe,
       scanTimeoutSeconds: 20,
       syncIntervalSeconds: 1,
@@ -51,10 +63,7 @@ export const test = base.extend({
     const transcript = [];
     const runtimeErrors = [];
     const gates = [];
-    const liveScannerPids = () => [...new Set(captures.filter((item) => item.type === "started").map((item) => item.pid))].filter((pid) => {
-      try { process.kill(pid, 0); return true; }
-      catch (error) { if (error.code === "ESRCH") return false; throw error; }
-    });
+    const liveScannerPids = () => [...new Set(captures.filter((item) => item.type === "started").map((item) => item.pid))].filter(isRunning);
     let stopping = false;
     const send = (response, value) => {
       response.writeHead(200, { "content-type": "application/json" });
@@ -131,8 +140,14 @@ export const test = base.extend({
       page = await electron.firstWindow();
       page.on("pageerror", (error) => runtimeErrors.push(error.message));
       await expect(page.locator("#settings")).toBeVisible();
+      if (fixtureOptions.signedIn !== false && !(await page.evaluate(() => window.attendance.getState())).ashbal?.name) {
+        await page.locator("#settings").click();
+        await page.locator("#sign-in-ashbal").click();
+        await expect(page.locator("#ashbal-status")).toHaveText("Signed in to Ashbal");
+        await page.locator("#cancel").click();
+      }
     };
-    const stop = async () => {
+    const stop = async ({ abrupt = false } = {}) => {
       stopping = true;
       if (page && !page.isClosed()) await page.evaluate(() => window.attendance.openSettings());
       for (const gate of gates.splice(0)) gate.release();
@@ -143,7 +158,12 @@ export const test = base.extend({
         const trace = testInfo.outputPath(`trace-${Date.now()}.zip`);
         await electron.context().tracing.stop({ path: trace }).catch((error) => runtimeErrors.push(error.message));
         await testInfo.attach("trace", { path: trace, contentType: "application/zip" });
-        await electron.close();
+        if (abrupt) {
+          // The fake scanner has exited. End this fixture's Electron main process before quit hooks run.
+          const mainPid = await electron.evaluate(() => process.pid);
+          process.kill(mainPid);
+          await expect.poll(() => isRunning(mainPid)).toBe(false);
+        } else await electron.close();
         electron = null;
       }
       await expect.poll(liveScannerPids).toEqual([]);
@@ -167,23 +187,24 @@ export const test = base.extend({
         if (response) send(response, value);
         else scripts.push(value);
       },
-      async restart() { await stop(); await connect(); },
+      async restart(options) { await stop(options); await connect(); },
       async state() { return page.evaluate(() => window.attendance.getState()); },
       async outbox() {
         try { return JSON.parse(await readFile(path.join(home, "Masjid/attendance-outbox.json"), "utf8")); }
         catch (error) { if (error.code === "ENOENT") return { items: [] }; throw error; }
       },
-      async index() { return JSON.parse(await readFile(path.join(prints, "index.json"), "utf8")); },
+      async index() {
+        try { return JSON.parse(await readFile(path.join(prints, "index.json"), "utf8")); }
+        catch (error) { if (error.code === "ENOENT") return { students: {}, pending: null }; throw error; }
+      },
       async files() { return readdir(path.join(prints, "templates")); },
       async ready() {
         await expect(page.locator("#today-count")).toHaveText("0");
-        await expect.poll(async () => (await driver.state()).syncNote).toMatch(/^Synced /);
       },
-      async mark(id = "00 00 000 001") {
+      async mark(id = "00 00 000 005") {
         driver.enqueue({ matchSid: `s-${id.replaceAll(" ", "-")}` });
       },
-      async seedPrint(id = "00 00 000 001", name = "أحمد طالب") {
-        const file = `s-${id.replaceAll(" ", "-")}.txt`;
+      async seedPrint(id = "00 00 000 005", name = "Website Student", file = "s-" + id.replace(/[: ]/g, "-") + ".txt") {
         const index = await driver.index();
         index.students[id] = { studentId: id, studentName: name, templateFile: file, capturedAt: env.ATTENDANCE_E2E_CLOCK };
         await writeFile(path.join(prints, "templates", file), "synthetic-print");
@@ -207,7 +228,7 @@ export const test = base.extend({
       }
       const disk = {};
       const logNames = await readdir(path.join(home, "Masjid/logs")).catch((error) => { if (error.code === "ENOENT") return []; throw error; });
-      for (const file of ["home/Masjid/attendance-outbox.json", "home/Masjid/scan-times.json", "home/Masjid/v1/fingerprints/index.json", ...logNames.map((name) => `home/Masjid/logs/${name}`)]) {
+      for (const file of ["home/Masjid/v1/config/local-attendance.json", "home/Masjid/scan-times.json", "home/Masjid/v1/fingerprints/index.json", ...logNames.map((name) => `home/Masjid/logs/${name}`)]) {
         try { disk[file] = await readFile(path.join(root, file), "utf8"); }
         catch (error) { if (error.code !== "ENOENT") throw error; }
       }
