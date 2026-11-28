@@ -37,7 +37,7 @@ test("a missing phone returns on rescan until Bouty confirms a saved number", as
   await number.fill("٠٩٩٣ ٠١٢ ٣٤٥");
   await app.electron.evaluate(() => { globalThis.boutyTestRejectPhone = true; });
   await save.click();
-  await expect(prompt.getByRole("alert")).toHaveText("Could not save the phone number. Try again.");
+  await expect(prompt.getByRole("alert")).toHaveText("Bouty rejected the phone number. Check it and try again.");
   await app.electron.evaluate(() => { globalThis.boutyTestRejectPhone = false; });
   await save.click();
   await expect(prompt).toBeHidden();

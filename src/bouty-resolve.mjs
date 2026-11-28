@@ -172,8 +172,10 @@ export function createBoutyResolver({ origin, page, csrf }) {
     const updated = value.components?.[0];
     if (!updated?.snapshot) throw new Error("Bouty did not return the page state.");
     ctx.snapshot = updated.snapshot;
-    ctx.data = JSON.parse(updated.snapshot).data;
+    const snapshot = JSON.parse(updated.snapshot);
+    ctx.data = snapshot.data;
     ctx.html = updated.effects?.html || ctx.html;
+    return snapshot.memo?.errors;
   }
   function hasNextPage(tree) {
     return walk(tree, (node) => /^nextPage\(/.test(attr(node, "wire:click")) &&
@@ -251,10 +253,20 @@ export function createBoutyResolver({ origin, page, csrf }) {
     if (!before.phoneMissing) return before;
     const form = walk(document(ctx.html), (node) => node.tagName === "form" && attr(node, "wire:submit") === "save")[0];
     if (!form) throw new Error("Bouty student editing is unavailable.");
-    await call(ctx, "save", { student_phone: phone });
+    function checkValidation(errors) {
+      if (!Object.keys(errors ?? {}).length) return;
+      const code = Object.hasOwn(errors, "student_phone") ? "BOUTY_PHONE_REJECTED" : "BOUTY_PROFILE_REJECTED";
+      throw Object.assign(new Error("Bouty rejected the student form."), { code });
+    }
+    // Bouty's phone field updates its Livewire state before the form submits.
+    checkValidation(await call(ctx, null, { student_phone: phone }));
+    checkValidation(await call(ctx, "save"));
     const saved = await studentById(id, studentNumber);
-    if (!saved.fields.some((field) => field.label === studentPhoneLabel)) throw new Error("Bouty did not confirm the phone number.");
-    return { ...before, phoneMissing: false, fields: [...before.fields, ...saved.fields.filter((field) => field.label === studentPhoneLabel)] };
+    const field = saved.fields.find((entry) => entry.label === studentPhoneLabel);
+    if (normalizeContactPhone(field?.value) !== phone) {
+      throw Object.assign(new Error("Bouty did not confirm the phone number."), { code: "BOUTY_PHONE_UNCONFIRMED" });
+    }
+    return withStudentPhone(before, field.value);
   }
   async function student({ studentId, studentName, studentNumber }) {
     const id = boutyProfileId(studentId);
