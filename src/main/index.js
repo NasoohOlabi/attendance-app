@@ -9,7 +9,7 @@ import { createBoutyCredentials, createBoutyQueue, createBoutyRosterCache, parse
 import { createTestWorkspace, discardTestWorkspace } from "../test-mode.mjs";
 import { createBoutySync, enqueueBoutyAttendance } from "../bouty-sync.mjs";
 import { applyBoutyProfile, boutySourceLinks, boutyStudentChoices, migrateBoutyPrintLinks, normalizeBoutySourceId, normalizeContactPhone, withStudentPhone } from "../bouty-resolve.mjs";
-import { legacyUserDataPath, loadConfig, scannerExeInResources, updateChannelPreferencePath } from "../config.mjs";
+import { developmentConfigOptions, legacyUserDataPath, loadConfig, scannerExeInResources, updateChannelPreferencePath } from "../config.mjs";
 import { createCredentialStore, credentialFile } from "../credentials.mjs";
 import { createGoogle } from "../google.mjs";
 import { appLogFile, startAppLog } from "../log.mjs";
@@ -435,7 +435,11 @@ async function updateAction() {
 }
 
 function configOptions() {
-  if (!app.isPackaged) return {};
+  if (!app.isPackaged) return developmentConfigOptions({
+    projectDir: app.getAppPath(),
+    userData: app.getPath("userData"),
+    localAppData: process.env.LOCALAPPDATA,
+  });
   const bundled = scannerExeInResources(process.resourcesPath);
   return { cwd: app.getPath("userData"), scannerDefault: bundled, scannerFallback: bundled };
 }
@@ -1231,7 +1235,8 @@ async function createWindow() {
   });
   win.setMenu(null);
   watchWindow(win);
-  if (process.env.ELECTRON_RENDERER_URL) {
+  const devServer = !app.isPackaged && process.env.ELECTRON_RENDERER_URL;
+  if (devServer) {
     win.webContents.on("before-input-event", (event, input) => {
       if (input.type === "keyDown" && input.key === "F12") {
         win.webContents.toggleDevTools();
@@ -1243,8 +1248,8 @@ async function createWindow() {
     win.show();
     console.log("attendance window open");
   });
-  if (process.env.ELECTRON_RENDERER_URL) {
-    await win.loadURL(process.env.ELECTRON_RENDERER_URL);
+  if (devServer) {
+    await win.loadFile(path.join(app.getAppPath(), "scripts/dev-renderer.html"), { query: { server: devServer } });
   } else {
     await win.loadFile(path.join(mainDir, "../renderer/index.html"));
   }
@@ -1677,8 +1682,9 @@ function registerIpc() {
   handle("saveConfig", async (_event, input) => {
     try {
       const prev = loadConfig(configOptions());
+      const scannerPath = String(input?.zk4500Cli || "").trim();
       await writeConfigFile(prev, {
-        zk4500Cli: String(input?.zk4500Cli || "").trim() || prev.zk4500Cli,
+        ...(scannerPath && scannerPath !== prev.zk4500Cli ? { zk4500Cli: scannerPath } : {}),
         scanTimeoutSeconds: prev.scanTimeoutSeconds,
         syncIntervalSeconds: prev.syncIntervalSeconds,
         updateChannel: input?.updateChannel === "nightly" ? "nightly" : "stable",
@@ -1734,9 +1740,21 @@ function registerIpc() {
 app.setPath("userData", legacyUserDataPath(app.getPath("appData")));
 
 if (!app.requestSingleInstanceLock()) {
+  if (!app.isPackaged) console.error("Close the open Masjid Attendance window, wait for its scan to finish, then run bun dev again.");
   app.quit();
 } else {
-  app.on("second-instance", () => {
+  let switchingToInstalled = false;
+  app.on("second-instance", (_event, argv) => {
+    const installed = path.join(process.env.LOCALAPPDATA || "", "Programs", "attendance-app", "Masjid Attendance.exe");
+    if (!app.isPackaged && argv[0] && path.relative(installed, argv[0]) === "") {
+      if (switchingToInstalled || quitRequested) return;
+      switchingToInstalled = true;
+      // Older installers also honor this variable. Launch them with their own renderer.
+      delete process.env.ELECTRON_RENDERER_URL;
+      app.relaunch({ execPath: installed, args: [] });
+      app.quit();
+      return;
+    }
     if (!win) return;
     if (win.isMinimized()) win.restore();
     win.show();
