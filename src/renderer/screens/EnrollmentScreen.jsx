@@ -19,7 +19,7 @@ export function EnrollmentScreen() {
       </div>
       <label>
         <span data-i18n="Search students">Search students</span>
-        <input id="search" type="search" data-i18n-placeholder="Type a name" placeholder="Type a name" autocomplete="off" />
+        <input id="search" type="search" aria-keyshortcuts="Control+F" data-i18n-placeholder="Type a name" placeholder="Type a name" autocomplete="off" />
       </label>
       <p id="empty" data-i18n="No matching students" hidden>No matching students</p>
       <ul id="list"></ul>

@@ -9,7 +9,7 @@ export function FingerprintsScreen() {
       </div>
       <label>
         <span data-i18n="Search students">Search students</span>
-        <input id="prints-search" type="search" data-i18n-placeholder="Type a name" placeholder="Type a name" autocomplete="off" />
+        <input id="prints-search" type="search" aria-keyshortcuts="Control+F" data-i18n-placeholder="Type a name" placeholder="Type a name" autocomplete="off" />
       </label>
       <p id="prints-empty" data-i18n="No fingerprints stored" hidden>No fingerprints stored</p>
       <ul id="prints-list"></ul>

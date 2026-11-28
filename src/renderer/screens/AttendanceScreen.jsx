@@ -22,11 +22,13 @@ export function AttendanceScreen(props) {
         </svg>
         <span id="place-label" class="place-label" data-i18n="One moment">One moment</span>
       </div>
-      <label class="manual-search-label">
-        <span data-i18n="Mark without a finger">Mark without a finger</span>
-        <input id="manual-search" type="search" data-i18n-placeholder="Type a name" placeholder="Type a name" autocomplete="off" />
-      </label>
-      <Button id="mark-manual" class="secondary" type="button" data-i18n="Search students">Search students</Button>
+      <div class="manual-search">
+        <label for="manual-search" data-i18n="Mark without a finger">Mark without a finger</label>
+        <div class="manual-search-controls">
+          <input id="manual-search" type="search" aria-keyshortcuts="Control+F" data-i18n-placeholder="Type a name" placeholder="Type a name" autocomplete="off" />
+          <Button id="mark-manual" class="secondary" type="button" data-i18n="Search">Search</Button>
+        </div>
+      </div>
       <div id="manual-pick" hidden>
         <p id="manual-empty" class="detail" aria-live="polite" hidden></p>
         <ul id="manual-list"></ul>

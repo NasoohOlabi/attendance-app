@@ -39,10 +39,12 @@ export function Today(props) {
   );
   return (
     <aside id="today" class="today" aria-label={t("Here today")}>
-      <p class="label">{t("Today")}</p>
-      <p class="today-count" id="today-count">
-        <span dir="ltr">{Array.isArray(names()) ? people().length : "–"}</span>
-      </p>
+      <div class="today-heading">
+        <p class="label">{t("Today")}</p>
+        <p class="today-count" id="today-count">
+          <span dir="ltr">{Array.isArray(names()) ? people().length : "–"}</span>
+        </p>
+      </div>
       <p id="today-empty" class="today-empty" hidden={people().length > 0}>
         {t(Array.isArray(names()) ? "No one yet" : "Loading attendance")}
       </p>

@@ -24,6 +24,12 @@ test("screens use the selected language and direction", async ({ app }, testInfo
     await expect(page.locator("html")).toHaveAttribute("dir", direction);
     await expect(page.locator("#config")).toBeVisible();
     await capture("settings");
+    await page.locator("#bouty-advanced summary").click();
+    await page.locator("#bouty-advanced summary").scrollIntoViewIfNeeded();
+    await capture("settings-overrides");
+    await page.locator("#bouty-advanced summary").click();
+    await page.locator("#clear-prints").scrollIntoViewIfNeeded();
+    await capture("settings-scanner");
     await page.locator("#clear-prints").click();
     await expect(page.locator("#confirm")).toBeVisible();
     await expect(page.locator("#confirm-cancel")).toBeFocused();
@@ -33,6 +39,10 @@ test("screens use the selected language and direction", async ({ app }, testInfo
     await page.locator("#cancel").click();
     await expect(page.locator("#ready")).toBeVisible();
     await capture("attendance");
+    if (lang === "ar") {
+      await page.locator("#attendance").dispatchEvent("keydown", { key: "ب", code: "KeyF", ctrlKey: true });
+      await expect(page.locator("#manual-search")).toBeFocused();
+    }
     await expect(page.locator("#dashboard")).toHaveAccessibleName(dashboard);
     await page.locator("#dashboard").click();
     await expect(page.locator("#dashboard-view")).toBeVisible();
@@ -49,4 +59,70 @@ test("screens use the selected language and direction", async ({ app }, testInfo
     await page.locator("#confirm-ok").click();
     await expect(page.locator("#ready")).toBeVisible();
   }
+});
+
+test.describe("keyboard navigation", () => {
+  test.use({ fixtureOptions: { signedIn: false } });
+
+  test("keyboard shortcuts open settings and focus the current search", async ({ app }, testInfo) => {
+    const page = app.page;
+    await page.locator("#attendance").focus();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#dashboard")).toBeFocused();
+    await page.keyboard.press("Control+f");
+    await expect(page.locator("#manual-search")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#manual-pick")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#manual-pick")).toBeHidden();
+    await page.keyboard.press("Control+,");
+    await expect(page.locator("#config")).toBeVisible();
+    await page.locator("#bouty-user").focus();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#bouty-password")).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.locator("#bouty-user")).toBeFocused();
+    const folder = process.env.ATTENDANCE_UI_EVIDENCE || testInfo.outputPath("screenshots");
+    await mkdir(folder, { recursive: true });
+    await page.screenshot({ path: path.join(folder, "en-sign-in-keyboard.png"), animations: "disabled" });
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#ready")).toBeVisible();
+    await page.locator("#prints-nav").click();
+    await page.keyboard.press("Control+f");
+    await expect(page.locator("#prints-search")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#ready")).toBeVisible();
+  });
+});
+
+test("populated screens show a matched student and local attendance", async ({ app }, testInfo) => {
+  const page = app.page;
+  const folder = process.env.ATTENDANCE_UI_EVIDENCE || testInfo.outputPath("screenshots");
+  await mkdir(folder, { recursive: true });
+  const capture = (name) => page.screenshot({ path: path.join(folder, `en-${name}.png`), animations: "disabled" });
+
+  await app.ready();
+  app.enqueue({ template: "example-student" });
+  await expect(page.locator("#pending")).toBeVisible();
+  await page.keyboard.press("Control+f");
+  await expect(page.locator("#search")).toBeFocused();
+  await page.keyboard.type("Website");
+  const choice = page.locator("#list button").filter({ hasText: "90" });
+  await expect(choice).toHaveCount(1);
+  await capture("enrollment-results");
+  await choice.click();
+  await expect(page.locator("#ready")).toBeVisible();
+  app.enqueue({ matchSid: "s-bouty-9", score: 18 });
+  await expect(page.locator("#trace .log-match")).toBeVisible();
+  await expect(page.locator("#last-name")).toHaveText("Website Student");
+  await expect(page.locator("#today-count")).toHaveText("1");
+  await capture("attendance-matched");
+  await page.locator("#dashboard").click();
+  await expect(page.locator("#trend .trend-day").filter({ hasText: "1" }).first()).toBeVisible();
+  await capture("dashboard-populated");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#ready")).toBeVisible();
+  await page.locator("#prints-nav").click();
+  await expect(page.locator("#prints-list")).toContainText("Website Student");
+  await capture("fingerprints-populated");
 });
