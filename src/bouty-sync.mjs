@@ -48,6 +48,7 @@ export function createBoutySync({ queue, credentials, client, settings, studentN
       let enrollmentId = mapping.get(studentId) || mapping.get(item.studentId) || migratedMapping.get(studentId);
       let dayId = config.days?.[date];
       let statusId = item.kind === "absent" ? config.absentStatusId : config.presentStatusId;
+      let syncUrl;
       if ((!enrollmentId || !dayId || !statusId) && typeof api.resolve === "function") {
         if (link === null) {
           blocked.add(key);
@@ -55,7 +56,7 @@ export function createBoutySync({ queue, credentials, client, settings, studentN
           continue;
         }
         try {
-          ({ enrollmentId, dayId, statusId } = await api.resolve({ studentId,
+          ({ enrollmentId, dayId, statusId, syncUrl } = await api.resolve({ studentId,
             studentName: item.studentName || await studentName(item.studentId), date, kind: item.kind }));
         } catch (error) {
           if (/^Bouty (has no attendance day|attendance day is missing or ambiguous)/.test(error?.message || "")) unavailableDays.add(date);
@@ -66,7 +67,7 @@ export function createBoutySync({ queue, credentials, client, settings, studentN
         }
       }
       if (!enrollmentId || !dayId || !statusId) { onStatus("Bouty: an attendance day or student mapping is missing."); return; }
-      await api.mark({ dayId, enrollmentId, statusId, changedAt: item.at, operationId: item.id });
+      await api.mark({ dayId, enrollmentId, statusId, changedAt: item.at, operationId: item.id, ...(syncUrl && { syncUrl }) });
       await queue.confirm(item.id);
     }
     onStatus(warning);

@@ -7,9 +7,29 @@ function walk(node, test, out = []) {
   return out;
 }
 function attr(node, name) { return node.attrs?.find((item) => item.name === name)?.value || ""; }
+function hasAttr(node, name) { return node.attrs?.some((item) => item.name === name); }
 function content(node) { return node.nodeName === "#text" ? node.value : (node.childNodes || []).map(content).join(" "); }
 function plainText(node) { return content(node).replace(/\s+/g, " ").trim(); }
 function document(html) { return parse(html); }
+
+function attendanceStatuses(row, nativeRow) {
+  const choices = walk(row, (node) => hasAttr(node, "data-offline-attendance-choice"));
+  const selects = walk(row, (node) => node.tagName === "select" && (!nativeRow || hasAttr(node, "data-offline-attendance-select")));
+  const options = selects.flatMap((select) => walk(select, (node) => node.tagName === "option"));
+  const ids = { present: new Set(), absent: new Set() };
+  for (const control of [...choices, ...options]) {
+    const statusId = Number(attr(control, "data-attendance-status-id") || attr(control, "value"));
+    if (!Number.isSafeInteger(statusId) || statusId < 1) continue;
+    const labels = [plainText(control), attr(control, "aria-label"), attr(control, "title")].map((label) => label.trim().toLowerCase());
+    if (labels.some((label) => ["present", "حاضر"].includes(label))) ids.present.add(statusId);
+    if (labels.some((label) => ["absent", "غائب"].includes(label))) ids.absent.add(statusId);
+  }
+  return {
+    present: ids.present.size === 1 ? [...ids.present][0] : undefined,
+    absent: ids.absent.size === 1 ? [...ids.absent][0] : undefined,
+  };
+}
+
 function component(html, name) {
   for (const node of walk(document(html), (entry) => Boolean(attr(entry, "wire:snapshot")))) {
     const snapshot = attr(node, "wire:snapshot");
@@ -329,27 +349,32 @@ export function createBoutyResolver({ origin, page, csrf }) {
     for (const group of new Set(links)) {
       let cached = groupCache.get(group);
       if (!cached || cached.until <= Date.now()) {
-        const html = await (await page(`/student-attendance/groups/${group}`)).text();
+        const tree = document(await (await page(`/student-attendance/groups/${group}`)).text());
+        const root = walk(tree, (node) => hasAttr(node, "data-offline-attendance-root"))[0];
+        const body = walk(tree, (node) => node.tagName === "body")[0];
+        const syncUrl = (root && attr(root, "data-sync-url")) || attr(body, "data-attendance-sync-url");
         const entries = new Map();
-        for (const row of walk(document(html), (node) => attr(node, "data-attendance-type") === "student" && attr(node, "data-attendance-entity-id"))) {
+        for (const row of walk(root || tree, (node) => attr(node, "data-attendance-type") === "student" && attr(node, "data-attendance-entity-id"))) {
           const id = attr(row, "data-attendance-entity-id");
-          const statuses = {};
-          for (const option of walk(row, (node) => node.tagName === "option")) {
-            const label = content(option).trim().toLowerCase();
-            if (["present", "حاضر"].includes(label)) statuses.present = Number(attr(option, "value"));
-            if (["absent", "غائب"].includes(label)) statuses.absent = Number(attr(option, "value"));
-          }
-          entries.set(id, entries.has(id) ? null : statuses);
+          const nativeRow = hasAttr(row, "data-offline-attendance-row");
+          const dayId = Number(attr(row, "data-attendance-day-id"));
+          const invalidDay = nativeRow && (!Number.isSafeInteger(dayId) || dayId < 1);
+          entries.set(id, entries.has(id) || invalidDay ? null : { dayId, statuses: attendanceStatuses(row, nativeRow) });
         }
         // ponytail: short cache avoids loading every group for every scan; expiry refreshes changes.
-        cached = { until: Date.now() + 30000, entries };
+        cached = { until: Date.now() + 30000, entries, syncUrl };
         groupCache.set(group, cached);
       }
-      const status = cached.entries.get(String(enrolled.id))?.[kind === "absent" ? "absent" : "present"];
-      if (status) matches.push(status);
+      if (cached.entries.has(String(enrolled.id))) {
+        const entry = cached.entries.get(String(enrolled.id));
+        const statusId = entry?.statuses[kind === "absent" ? "absent" : "present"];
+        matches.push(statusId ? { dayId: entry.dayId || days[0], statusId, syncUrl: cached.syncUrl } : null);
+      }
     }
-    if (matches.length !== 1 || !Number.isSafeInteger(matches[0]) || matches[0] < 1) throw new Error("Bouty enrolment is not in the attendance day.");
-    return { dayId: days[0], enrollmentId: enrolled.id, statusId: matches[0] };
+    const [match] = matches;
+    if (matches.length !== 1 || !match) throw new Error("Bouty enrolment is not in the attendance day.");
+    const { dayId, statusId, syncUrl } = match;
+    return { dayId, enrollmentId: enrolled.id, statusId, ...(syncUrl && { syncUrl }) };
   }
   async function withEnrollment(profile) {
     try {

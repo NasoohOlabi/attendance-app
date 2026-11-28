@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { createBoutyResolver, normalizeContactPhone } from "./bouty-resolve.mjs";
 
-// This endpoint is the one used by the site's manual attendance controls.
 const ORIGIN = "https://albouty.saas.alkheir-platform.com";
+const DEFAULT_SYNC_PATH = "/attendance/offline-sync";
 
 function positiveInteger(value, field) {
   const number = Number(value);
@@ -14,6 +14,7 @@ function positiveInteger(value, field) {
 export function createBoutyClient(fetch) {
   let csrf = "";
   let userId = "";
+  let attendanceSyncUrl = "";
 
   async function page(path, options = {}) {
     const expired = () => Object.assign(new Error("Bouty session expired."), { code: "BOUTY_SESSION_EXPIRED" });
@@ -33,6 +34,7 @@ export function createBoutyClient(fetch) {
       const token = csrf;
       csrf = "";
       userId = "";
+      attendanceSyncUrl = "";
       if (!token) return;
       await fetch(`${ORIGIN}/logout`, {
         method: "POST", credentials: "include", redirect: "manual",
@@ -44,6 +46,7 @@ export function createBoutyClient(fetch) {
     async login(username, password) {
       csrf = "";
       userId = "";
+      attendanceSyncUrl = "";
       if (!String(username || "").trim() || !password) throw new Error("Enter the Bouty username and password.");
       const login = await (await page("/login")).text();
       const token = login.match(/<input\b[^>]*name=["']_token["'][^>]*value=["']([^"']+)["']/i)?.[1];
@@ -75,6 +78,7 @@ export function createBoutyClient(fetch) {
       if (!nextCsrf || !nextUser) throw new Error("Bouty attendance page is unavailable.");
       csrf = nextCsrf;
       userId = nextUser;
+      attendanceSyncUrl = attendance.match(/<body\b[^>]*\bdata-attendance-sync-url=["']([^"']+)["']/i)?.[1] || "";
     },
 
     async resolve(input) {
@@ -107,7 +111,7 @@ export function createBoutyClient(fetch) {
       if (!phone) throw new Error("Enter a valid phone number.");
       return resolve.saveMissingPhone(positiveInteger(id, "student ID"), phone, studentNumber);
     },
-    async mark({ dayId, enrollmentId, statusId, changedAt, operationId }) {
+    async mark({ dayId, enrollmentId, statusId, changedAt, operationId, syncUrl }) {
       if (!csrf || !userId) throw new Error("Sign in to Bouty first.");
       const day = positiveInteger(dayId, "attendance day");
       const entity = positiveInteger(enrollmentId, "enrolment");
@@ -128,7 +132,9 @@ export function createBoutyClient(fetch) {
         queued_offline: true,
         state: "pending",
       };
-      const response = await page("/attendance/offline-sync", {
+      const endpoint = new URL(syncUrl || attendanceSyncUrl || DEFAULT_SYNC_PATH, ORIGIN);
+      if (endpoint.origin !== ORIGIN || endpoint.username || endpoint.password) throw new Error("Bouty returned an unexpected attendance sync URL.");
+      const response = await page(endpoint.pathname + endpoint.search, {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json", "X-CSRF-TOKEN": csrf },
         body: JSON.stringify({ operations: [operation] }),

@@ -100,7 +100,7 @@ test("Bouty roster can refresh, open a profile, and mark attendance on the websi
   await app.page.locator("#confirm-ok").click();
   await expect(app.page.locator("#last-name")).toHaveText("Website Student");
   await expect.poll(() => app.electron.evaluate(() => globalThis.boutyTestAttendance)).toEqual([
-    expect.objectContaining({ day_id: 22, entity_id: 31, status_id: 1 }),
+    expect.objectContaining({ day_id: 24, entity_id: 31, status_id: 1 }),
   ]);
   await expect(app.page.locator("#today-list")).toContainText("Website Student");
   await expect(app.page.locator("#last-fields")).toContainText("Website School");
