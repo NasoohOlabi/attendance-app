@@ -14,6 +14,8 @@ bun dev
 
 Use `bun dev` (or `bun start`) for subsequent launches. It closes the installed window normally and waits for it to exit. Opening the installed shortcut switches back. Closing either window ends its practice session. Renderer edits reload live. For main or preload edits, close the dev window and run `bun dev` again.
 
+See [Development](docs/development.md) for the Solid renderer, IPC, localization, and fixture-backed UI tests.
+
 Both apps use the same Windows profile, including language and font preferences, and read and save `%APPDATA%\attendance-service\attendance.config.json`. They share the Bouty sign-in, roster, queue, and fingerprints under `~/Masjid/v1/`. Dev scans and attendance changes are live. Use **Settings → Test mode** for practice.
 
 Development uses the configured scanner when available. Otherwise it looks in `staging/scanner/` and then in the installed app's resources. To develop without an installed scanner or to test scanner source edits, install the .NET 9 SDK, the compatible ZK4500 driver and the registered x86 Biokey ActiveX SDK. Supply the authorized `Interop.ZKFPEngXControl.dll` and `AxInterop.ZKFPEngXControl.dll` in `scanner/`, then run `node scripts/scanner-release.mjs` with both apps closed. To select that build for a dev session, set `$env:ZK4500_CLI = (Resolve-Path staging/scanner/zk4500.exe).Path` before running `bun dev`.
