@@ -56,9 +56,17 @@ export function mockBouty(session) {
     if (pathname === "/enrollments") return new Response(enrollments);
     if (pathname === "/attendance/days/students/22") return new Response('<a href="/student-attendance/groups/8">group</a>');
     if (pathname === "/student-attendance/groups/8") {
-      return new Response('<table><tr data-attendance-type="student" data-attendance-entity-id="31"><td><select><option value="1">حاضر</option><option value="2">غائب</option></select></td></tr></table>');
+      return new Response(`<div data-offline-attendance-root data-sync-url="/attendance/group-sync">
+        <table><tr data-offline-attendance-row data-attendance-type="student" data-attendance-day-id="24" data-attendance-entity-id="31">
+          <td><button data-offline-attendance-choice data-attendance-status-id="1">حاضر</button>
+          <button data-offline-attendance-choice data-attendance-status-id="2">غائب</button></td>
+        </tr></table>
+      </div>`);
     }
     if (pathname === "/attendance/offline-sync") {
+      throw new Error("Expected the attendance group's sync URL");
+    }
+    if (pathname === "/attendance/group-sync") {
       if (globalThis.boutyTestOffline) throw new Error("Synthetic network unavailable");
       const [operation] = JSON.parse(opts.body).operations;
       globalThis.boutyTestAttendance.push(operation);

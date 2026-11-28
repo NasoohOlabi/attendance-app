@@ -20,7 +20,7 @@ test("manual attendance sends only the enrolment operation and requires confirma
     let finalUrl = url;
     if (url.endsWith("/login") && options.method !== "POST") body = '<input name="_token" value="login-token">';
     else if (url.endsWith("/login")) finalUrl = `${origin}/dashboard`;
-    else if (url.endsWith("/attendance")) body = '<meta name="csrf-token" content="session-token"><body data-current-user-id="7">';
+    else if (url.endsWith("/attendance")) body = '<meta name="csrf-token" content="session-token"><body data-current-user-id="7" data-attendance-sync-url="/attendance/site-sync">';
     else {
       const operation = JSON.parse(options.body).operations[0];
       body = JSON.stringify({ results: [{ client_operation_id: operation.client_operation_id, status: "synced" }] });
@@ -33,15 +33,18 @@ test("manual attendance sends only the enrolment operation and requires confirma
   await client.login("teacher", "example");
   await client.mark({ dayId: 4, enrollmentId: 8, statusId: 1, changedAt: "2026-10-31T07:01:00Z", operationId: "test-operation" });
   const request = requests.at(-1);
-  assert.equal(request.url, `${origin}/attendance/offline-sync`);
+  assert.equal(request.url, `${origin}/attendance/site-sync`);
   assert.equal(request.options.headers["X-CSRF-TOKEN"], "session-token");
   assert.deepEqual(JSON.parse(request.options.body).operations[0], {
     key: "7:student:4:8", client_operation_id: "test-operation", user_id: "7", type: "student", day_id: 4,
     entity_id: 8, status_id: 1, changed_at: "2026-10-31T07:01:00.000Z", queued_offline: true, state: "pending",
   });
+  await assert.rejects(client.mark({ dayId: 4, enrollmentId: 8, statusId: 1, changedAt: new Date(),
+    syncUrl: "https://example.test/attendance/sync" }), /unexpected attendance sync URL/);
+  assert.equal(requests.at(-1), request);
   await assert.rejects(client.mark({ dayId: 4, enrollmentId: 0, statusId: 1, changedAt: new Date() }), /Invalid enrolment/);
   const failing = createBoutyClient(async (url, options) => {
-    if (url.endsWith("/attendance/offline-sync")) return { ok: true, url, json: async () => ({ results: [] }) };
+    if (url.endsWith("/attendance/site-sync")) return { ok: true, url, json: async () => ({ results: [] }) };
     return fetch(url, options);
   });
   await failing.login("teacher", "example");
@@ -182,13 +185,14 @@ test("Bouty automatically resolves the student and day from a queued scan", asyn
   const sync = createBoutySync({ queue,
     credentials: { read: async () => ({ username: "user", password: "secret" }) },
     settings: async () => ({ mapping: [], days: {} }),
-    client: { login: async () => {}, resolve: async (query) => { calls.push(query); return { dayId: 9, enrollmentId: 7, statusId: 1 }; },
+    client: { login: async () => {}, resolve: async (query) => { calls.push(query); return { dayId: 9, enrollmentId: 7, statusId: 1, syncUrl: "/attendance/group-sync" }; },
       mark: async (item) => calls.push(item) },
   });
   await sync.enqueue("001", "present", "2026-10-31T06:15:00Z", "One");
   await sync.sync();
   assert.deepEqual(calls[0], { studentId: "001", studentName: "One", date: "2026-10-31", kind: "present" });
   assert.equal(calls[1].enrollmentId, 7);
+  assert.equal(calls[1].syncUrl, "/attendance/group-sync");
   assert.equal((await queue.list()).length, 0);
 });
 
@@ -229,7 +233,13 @@ test("Bouty resolves the exact source ID, active enrolment, day and group withou
     if (url === "/enrollments") return { text: async () => enrollments };
     if (url === "/attendance") return { text: async () => attendance };
     if (url === "/attendance/days/students/22") return { text: async () => '<a href="https://albouty.saas.alkheir-platform.com/student-attendance/groups/8">group</a>' };
-    if (url === "/student-attendance/groups/8") return { text: async () => '<table><tr data-attendance-type="student" data-attendance-entity-id="31"><td><select><option value="1">Present</option><option value="2">Absent</option></select></td></tr></table>' };
+    if (url === "/student-attendance/groups/8") return { text: async () => `
+      <div data-offline-attendance-root data-sync-url="/attendance/group-sync">
+        <table><tr data-offline-attendance-row data-attendance-type="student" data-attendance-entity-id="31" data-attendance-day-id="24">
+          <td><button data-offline-attendance-choice data-attendance-status-id="5" aria-label="Present"></button>
+          <select data-offline-attendance-select><option value="2">Absent</option></select></td>
+        </tr></table>
+      </div>` };
     assert.equal(url, "/livewire-test/update");
     const body = JSON.parse(opts.body), request = body.components[0], state = JSON.parse(request.snapshot);
     const method = request.calls[0]?.method, id = request.calls[0]?.params[0];
@@ -249,9 +259,9 @@ test("Bouty resolves the exact source ID, active enrolment, day and group withou
       { label: "الدورة", value: "Winter", kind: "chip" },
     ],
   });
-  assert.deepEqual(await resolve({ studentId: "001", studentName: "Same Name", date: "2026-10-31", kind: "present" }), { dayId: 22, enrollmentId: 31, statusId: 1 });
-  assert.deepEqual(await resolve({ studentId: "bouty:12", date: "2026-10-31", kind: "present" }), { dayId: 22, enrollmentId: 31, statusId: 1 });
-  assert.deepEqual(await resolve({ studentId: "001", studentName: "Same Name", date: "2026-10-31", kind: "absent" }), { dayId: 22, enrollmentId: 31, statusId: 2 });
+  assert.deepEqual(await resolve({ studentId: "001", studentName: "Same Name", date: "2026-10-31", kind: "present" }), { dayId: 24, enrollmentId: 31, statusId: 5, syncUrl: "/attendance/group-sync" });
+  assert.deepEqual(await resolve({ studentId: "bouty:12", date: "2026-10-31", kind: "present" }), { dayId: 24, enrollmentId: 31, statusId: 5, syncUrl: "/attendance/group-sync" });
+  assert.deepEqual(await resolve({ studentId: "001", studentName: "Same Name", date: "2026-10-31", kind: "absent" }), { dayId: 24, enrollmentId: 31, statusId: 2, syncUrl: "/attendance/group-sync" });
   await assert.rejects(resolve({ studentId: "003", studentName: "Same Name", date: "2026-10-31", kind: "present" }), /identity is missing/);
   hasAttendanceDay = false;
   await assert.rejects(resolve({ studentId: "001", studentName: "Same Name", date: "2026-10-31", kind: "present" }), /no attendance day/);
