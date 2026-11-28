@@ -105,6 +105,10 @@ That runs `dotnet publish` self-contained for `win-x86`, with single-file and tr
 
 ## Common bugs
 
+### Keyboard focus disappears on each retry
+
+An off-screen, transparent WinForms host can still activate when shown. Keep `ShowWithoutActivation` and `WS_EX_NOACTIVATE` on `ScannerForm` so the ActiveX message pump can run while the foreground app keeps keyboard focus.
+
 ### Same finger scores 0
 
 `VerFingerFromStr` and `GetVerScore` return 0 for these `GetTemplateAsString` captures. Both argument orders do that. The registered template is the first argument; the order was not the bug.

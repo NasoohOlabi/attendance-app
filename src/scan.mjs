@@ -209,7 +209,7 @@ async function runZk(exe, args, timeoutSeconds, onLine) {
   const timeoutMs = Number(timeoutSeconds) * 1000;
   const graceMs = SCAN_GRACE_SECONDS * 1000;
   return new Promise((resolve) => {
-    const child = spawn(exe, args, { cwd: path.dirname(exe), windowsHide: false, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(exe, args, { cwd: path.dirname(exe), windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let pending = "";
     let settled = false;
