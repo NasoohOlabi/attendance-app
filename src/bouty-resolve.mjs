@@ -341,10 +341,11 @@ export function createBoutyResolver({ origin, page, csrf }) {
     }
     if (!days.length) throw new Error("Bouty has no attendance day for this date.");
     if (days.length > 1) throw new Error("Bouty attendance day is missing or ambiguous.");
-    const matched = await student({ studentId, studentName });
-    const enrolled = await enrollment(matched);
     const detail = await (await page(`/attendance/days/students/${days[0]}`)).text();
     const links = walk(document(detail), (node) => node.tagName === "a").map((node) => attr(node, "href").match(/\/student-attendance\/groups\/(\d+)(?:[?#]|$)/)?.[1]).filter(Boolean);
+    if (!links.length) throw new Error("Bouty has no group sessions for this attendance day. Add the groups in Bouty to sync queued marks.");
+    const matched = await student({ studentId, studentName });
+    const enrolled = await enrollment(matched);
     const matches = [];
     for (const group of new Set(links)) {
       let cached = groupCache.get(group);

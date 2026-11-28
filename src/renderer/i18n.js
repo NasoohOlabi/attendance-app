@@ -115,6 +115,7 @@ const AR = {
   "Bouty: attendance could not be queued.": "البوطي: تعذّر حفظ الحضور للمزامنة.",
   "Bouty attendance day is missing or ambiguous.": "البوطي: يوم الحضور غير موجود أو غير محدد بوضوح.",
   "Bouty has no attendance day for this date.": "البوطي: لا يوجد يوم حضور لهذا التاريخ.",
+  "Bouty has no group sessions for this attendance day. Add the groups in Bouty to sync queued marks.": "البوطي: لا توجد جلسات مجموعات لهذا اليوم. أضف المجموعات في البوطي لمزامنة سجلات الحضور المعلّقة.",
   "Bouty connection failed.": "تعذّر الاتصال بالبوطي.",
   "Bouty could not verify the sign-in.": "تعذّر التحقق من تسجيل الدخول إلى البوطي.",
   "Bouty login failed.": "تعذّر تسجيل الدخول إلى البوطي.",
