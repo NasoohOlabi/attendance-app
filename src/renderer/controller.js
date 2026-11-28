@@ -697,6 +697,10 @@ for (const [selector, action] of [
     const button = event.currentTarget;
     button.disabled = true;
     try { await window.attendance[action](); }
+    catch {
+      error.hidden = false;
+      error.textContent = translate("Restart Masjid Attendance and try Ashbal sign-in again.");
+    }
     finally { button.disabled = false; }
   });
 }

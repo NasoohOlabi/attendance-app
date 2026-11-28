@@ -6,6 +6,7 @@
     "a timed-out capture neither marks attendance nor opens enrollment, and the next capture works",
     "an unknown print can enroll a new local student",
     "Ashbal browser sign-in validates the callback and persists only local identity",
+    "Ashbal sign-in shows restart guidance when the main process lacks the handler",
     "assigning an unknown print links the local student and matches it later",
     "Browse places the chosen executable path in the scanner field",
     "cancel confirmation drops pending scans and keeps prints already enrolled",

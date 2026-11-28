@@ -4,6 +4,15 @@ import { test, expect } from "./fixtures/app.mjs";
 
 test.use({ fixtureOptions: { signedIn: false } });
 
+test("Ashbal sign-in shows restart guidance when the main process lacks the handler", async ({ app }) => {
+  await app.electron.evaluate(({ ipcMain }) => ipcMain.removeHandler("signInAshbal"));
+  await app.page.locator("#settings").click();
+  const signIn = app.page.locator("#sign-in-ashbal");
+  await signIn.click();
+  await expect(app.page.locator("#error")).toHaveText("Restart Masjid Attendance and try Ashbal sign-in again.");
+  await expect(signIn).toBeEnabled();
+});
+
 test("Ashbal browser sign-in validates the callback and persists only local identity", async ({ app }) => {
   const { page } = app;
   await app.electron.evaluate(() => { globalThis.ashbalTestHold = true; });

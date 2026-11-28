@@ -6,6 +6,7 @@ const FONTS = ["cairo", "tajawal", "plex", "naskh"];
 const AR = {
   "Ashbal account and scanner.": "حساب أشبال والماسح.",
   "Sign in with Ashbal": "تسجيل الدخول عبر أشبال",
+  "Restart Masjid Attendance and try Ashbal sign-in again.": "أعد تشغيل تطبيق حضور المسجد وحاول تسجيل الدخول عبر أشبال مرة أخرى.",
   "Cancel sign-in": "إلغاء تسجيل الدخول",
   "Signed in to Ashbal": "تم تسجيل الدخول إلى أشبال",
   "Signed out of Ashbal": "تم تسجيل الخروج من أشبال",
