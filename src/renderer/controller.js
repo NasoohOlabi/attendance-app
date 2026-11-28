@@ -936,13 +936,8 @@ async function confirmManual(student) {
 }
 
 markManual.addEventListener("click", () => {
-  manualPick.hidden = !manualPick.hidden;
-  if (manualPick.hidden) {
-    closeManualPick();
-    return;
-  }
   manualSearch.focus();
-  refreshManual();
+  searchAttendance();
 });
 manualSearch.addEventListener("input", () => {
   manualPick.hidden = false;
@@ -957,6 +952,47 @@ manualSearch.addEventListener("input", () => {
 boutyRosterPrev.addEventListener("click", () => { boutyRosterPage -= 1; void refreshManual(); });
 boutyRosterNext.addEventListener("click", () => { boutyRosterPage += 1; void refreshManual(); });
 boutyRosterRefresh.addEventListener("click", () => { boutyRosterPage = 1; void refreshManual(true); });
+
+function searchAttendance() {
+  clearTimeout(manualSearchTimer);
+  manualPick.hidden = false;
+  void refreshManual();
+}
+
+manualSearch.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.isComposing) return;
+  event.preventDefault();
+  searchAttendance();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.isComposing || event.repeat ||
+      document.querySelector("#confirm, dialog[open], #phone-prompt:not([hidden]), #update-dialog:not([hidden])")) return;
+  if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+    const currentSearch = !pending.hidden ? search : !printsPage.hidden ? printsSearch : !ready.hidden ? manualSearch : null;
+    if ((event.code === "KeyF" || event.key.toLowerCase() === "f") && currentSearch && !currentSearch.disabled) {
+      event.preventDefault();
+      currentSearch.focus();
+      currentSearch.select();
+    } else if ((event.code === "Comma" || event.key === ",") && !settings.hidden) {
+      event.preventDefault();
+      settings.click();
+    }
+  } else if (event.key === "Escape" && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+    if (!ready.hidden && !manualPick.hidden) {
+      event.preventDefault();
+      closeManualPick();
+      manualSearch.focus();
+      return;
+    }
+    const close = !dashboardView.hidden ? dashboardClose : !config.hidden && !cancel.hidden ? cancel :
+      !printsPage.hidden ? attendance : null;
+    if (close) {
+      event.preventDefault();
+      close.click();
+    }
+  }
+});
 
 for (const button of document.querySelectorAll("[data-lang]")) {
   button.addEventListener("click", () => chooseLang(button.dataset.lang));

@@ -19,6 +19,8 @@
     "assigning an unknown print links the Bouty student and matches it later",
     "cancel confirmation drops pending scans and keeps prints already enrolled",
     "screens use the selected language and direction",
+    "keyboard shortcuts open settings and focus the current search",
+    "populated screens show a matched student and local attendance",
     "deleting one student's fingerprints preserves the other student's local files",
     "each Arabic font is selectable and the latest choice survives restart",
     "fingerprint deletion confirmation can be canceled three ways",

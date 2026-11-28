@@ -4,6 +4,7 @@ const FONTS = ["cairo", "tajawal", "plex", "naskh"];
 
 /** English source strings. Arabic is the only other language. Names are never keys. */
 const AR = {
+  Search: "بحث",
   Dashboard: "لوحة المعلومات",
   "Attendance trends": "إحصاءات الحضور",
   Back: "رجوع",

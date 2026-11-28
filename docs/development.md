@@ -13,6 +13,8 @@ Start with the Windows setup in the [README](../README.md#set-up-development). `
 
 For a UI change, edit the owning screen or shared control and watch the Electron window reload. Press F12 to inspect the renderer. Restart `bun dev` after a main or preload change. When a scan or IPC call fails, check `~/Masjid/logs/attendance-YYYY-MM-DD.log` and the dev terminal.
 
+Use Tab and Shift+Tab to move through controls. Ctrl+F focuses the current search, Enter runs attendance search, and Ctrl+, opens Settings. Escape dismisses confirmations and backs out of Settings, Dashboard, Fingerprints, or the attendance search.
+
 ```powershell
 bun run lint
 bun run test

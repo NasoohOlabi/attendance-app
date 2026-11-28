@@ -8,11 +8,11 @@ export function DashboardScreen() {
   return (
     <section id="dashboard-view" hidden>
       <div class="dashboard-head">
-        <Button id="dashboard-close" class="secondary" type="button" data-i18n="Back">Back</Button>
         <div class="dashboard-title">
           <p class="kicker" data-i18n="Attendance trends">Attendance trends</p>
           <h1 data-i18n="Recorded on this device">Recorded on this device</h1>
         </div>
+        <Button id="dashboard-close" class="secondary" type="button" data-i18n="Back">Back</Button>
       </div>
       <div class="trend-frame">
         <div id="trend" class="trend">
