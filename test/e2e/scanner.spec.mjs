@@ -13,7 +13,7 @@ test("score seven opens enrollment, while score eight matches even when the scan
   await expect(app.page.locator("#ready")).toBeVisible();
 
   app.enqueue({ matchSid: "s-00-00-000-005", score: 8, exitCode: 1 });
-  await expect(app.page.locator("#last-name")).toHaveText("Website Student");
+  await expect(app.page.locator("#last-name")).toHaveText("Ahmed Student");
   await expect(app.page.locator("#today-count")).toHaveText("1");
   await expect(app.page.locator("#pending")).toBeHidden();
 });
@@ -25,7 +25,6 @@ test("fragmented UTF-8 scanner output still identifies an Arabic roster name", a
   await app.restart();
   await app.ready();
 
-  await app.electron.evaluate((_electron, parts) => { globalThis.boutyTestProfileName = parts; }, name.split(" "));
   app.enqueue({ matchSid: "s-00-00-000-005", score: 24, fragmentUtf8: true });
   await expect(app.page.locator("#last-name")).toHaveText(name);
   await expect(app.page.locator("#last-name")).toHaveAttribute("dir", "auto");
@@ -45,7 +44,7 @@ test("a timed-out capture neither marks attendance nor opens enrollment, and the
   await expect(app.page.locator("#today-count")).toHaveText("0");
 
   app.enqueue({ matchSid: "s-00-00-000-005", score: 20 });
-  await expect(app.page.locator("#last-name")).toHaveText("Website Student");
+  await expect(app.page.locator("#last-name")).toHaveText("Ahmed Student");
   await expect(app.page.locator("#today-count")).toHaveText("1");
 });
 

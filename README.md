@@ -1,57 +1,44 @@
 # Masjid Attendance
 
-Windows attendance app for the Bouty mosque roster. A ZK4500 scan identifies a student by their Bouty ID and queues attendance for Bouty. The app can back up saved fingerprint templates to Google Sheets.
+Windows app for recording mosque attendance with a ZK4500 fingerprint reader. Sign in with Ashbal in your browser, then record attendance on this device. The app can back up linked fingerprint templates to Google Sheets.
 
 ## Set up development
 
-Use Windows, Node.js 22.12 or later, Bun 1.4, and the .NET 9 SDK for the scanner project. Install the compatible ZK4500 USB driver and registered x86 Biokey ActiveX SDK from an authorized supplier. The app uses ZKFPEngX; a libzkfp-only SDK is not a replacement.
+On the Windows machine where you use Masjid Attendance, install Node.js 22.12 or later and Bun 1.4. From the repository, run:
 
-1. Supply `scanner/Interop.ZKFPEngXControl.dll` and `scanner/AxInterop.ZKFPEngXControl.dll` from your authorized SDK/tooling. These interop wrappers are ignored by Git. The registered Biokey OCX and driver are also required on the scanning computer.
-2. Install dependencies and publish the local scanner:
+```powershell
+bun install --frozen-lockfile
+bun run setup:hooks
+bun dev
+```
 
-   ```powershell
-   bun install --frozen-lockfile
-   node scripts/scanner-release.mjs
-   Copy-Item attendance.config.example.json attendance.config.json
-   ```
+Use `bun dev` (or `bun start`) for subsequent launches. It closes the installed window normally and waits for it to exit. Opening the installed shortcut switches back. Closing either window ends its practice session. Renderer edits reload live. For main or preload edits, close the dev window and run `bun dev` again.
 
-3. Set `zk4500Cli` to `staging/scanner/zk4500.exe` in `attendance.config.json`.
-4. Run `bun start` and sign in to Bouty in Settings.
+See [Development](docs/development.md) for the Solid renderer, IPC, localization, and fixture-backed UI tests.
+
+Both apps use the same Windows profile, including language and font preferences, and read and save `%APPDATA%\attendance-service\attendance.config.json`. They share the Ashbal sign-in, local roster, attendance, and fingerprints under `~/Masjid/v1/`. Dev scans and attendance changes are live. Use **Settings → Test mode** for practice.
+
+Development uses the configured scanner when available. Otherwise it looks in `staging/scanner/` and then in the installed app's resources. To develop without an installed scanner or to test scanner source edits, install the .NET 9 SDK, the compatible ZK4500 driver and the registered x86 Biokey ActiveX SDK. Supply the authorized `Interop.ZKFPEngXControl.dll` and `AxInterop.ZKFPEngXControl.dll` in `scanner/`, then run `node scripts/scanner-release.mjs` with both apps closed. To select that build for a dev session, set `$env:ZK4500_CLI = (Resolve-Path staging/scanner/zk4500.exe).Path` before running `bun dev`.
 
 Never commit credentials, real roster data, fingerprint templates, or local configuration.
 
 ## Use the app
 
-Sign in once in **Settings**. The app verifies the account on Bouty and saves the credentials with Windows encryption. It reuses one session for roster lookups and writes, and reconnects with the saved account after restarting or when the website session expires. Use **Sign out** to clear the saved account and cookies. Pending attendance is kept for the original account and resumes after signing back in.
+Open **Settings → Sign in with Ashbal** and approve access in your default browser. The app saves your verified account ID and display name with Windows encryption. **Sign out** clears the local sign-in. See the [Ashbal desktop OAuth guide](https://github.com/NasoohOlabi/Ashbal/blob/main/docs/attendance-app-oauth.md).
 
-On **Attendance**, use **Search students** to find students by name or number. Page through the roster or select **Refresh** to reload it. Select a student to view their profile or mark them present. Fingerprint enrollment and automatic attendance use the Bouty student ID. When the complete roster is available, the app uses the Marif source ID in the student's Bouty notes to migrate unambiguous legacy links. The existing template files stay where they are. The active course needs an existing attendance day with group sessions.
+**Attendance → Search students** searches this device's roster. Select a student to mark them present, or scan a linked finger. On an unknown scan, choose a student from the list or use **Add a local student** with a name and numeric ID.
 
-After the first successful roster download, the app keeps an encrypted copy for offline student search, fingerprint enrollment, and manual attendance. Attendance waits in the queue until Bouty is reachable. **Refresh** replaces the saved list after a complete download, and signing out clears it.
+Today and Dashboard reflect this device's attendance for the signed-in account. **Undo** removes the selected student from today's attendance. Ashbal's desktop grant provides account identity only. The local roster and marks stay on the device, and the old Bouty queue is left on disk for recovery.
 
-Today and the dashboard reflect attendance recorded by this installation. The arrival clock shows the local scan time. Manage corrections and view attendance from other devices on Bouty.
+Turn on **Test mode** in Settings to practice. Turning it off or closing the app discards practice marks and fingerprint changes.
 
-To practice, sign in and turn on **Test mode** in **Settings**. Scan a finger, link it to a roster student, or mark and undo attendance manually. Today, Dashboard, and Fingerprints show your practice changes. Bouty and the Google Sheets backup receive no practice writes. Turning the switch off or closing the app discards the session and restores the live view.
-
-The advanced settings allow explicit IDs when automatic lookup is unavailable:
-
-```json
-{
-  "mapping": [{ "studentId": "bouty:42", "enrollmentId": 123 }],
-  "days": { "2026-10-31": 456 },
-  "presentStatusId": 1,
-  "absentStatusId": 2
-}
-```
-
-Use the IDs shown on Bouty. Keep earlier dates in the mapping until their queued scans have synced. Adding a group session on Bouty can mark the entire group present, so review the defaults before creating one. **Undo** sends an Absent status for the selected student.
-
-Local templates live in `~/Masjid/v1/fingerprints/templates/`. Delete individual templates from **Fingerprints**, or clear them all in **Settings**. Those actions remove local copies. Existing Sheets backup rows are retained. Bouty credentials and the attendance queue live in `~/Masjid/v1/config/`.
+Templates live in the Masjid fingerprint folder. **Fingerprints** deletes a student's local templates, and **Settings** can delete all local templates while keeping the roster. Existing Sheets backup rows are retained.
 
 ### Fingerprint backup
 
 Set `logSpreadsheetId` and `fingerprintSheetGid` in the local `attendance.config.json` to use the existing fingerprint tab. Installed builds read that file from `%APPDATA%\attendance-service`. Give the backup service account edit access to the sheet. The app reuses the imported Windows-encrypted account if present, or reads the key from the private `serviceAccountJson` path. A new backup tab can start empty. The app adds the `student_id`, `fingerprint`, and `created_at` headers.
 
-The backup copies linked local samples on startup and after enrollment or migration. The app retries after a network failure and preserves previous rows. New rows use the Bouty ID when the fingerprint is linked to one. Restrict access to the backup sheet because it contains fingerprint templates. Attendance and roster lookup use Bouty.
+The backup copies linked local samples on startup and after enrollment. The app retries after a network failure and preserves previous rows. Backup rows use the ID in the local fingerprint index. Restrict access to the backup sheet because it contains fingerprint templates.
 
 ## Verify and build
 

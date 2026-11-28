@@ -1,0 +1,124 @@
+import { test, expect } from "./fixtures/app.mjs";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+
+test("screens use the selected language and direction", async ({ app }, testInfo) => {
+  const page = app.page;
+  const folder = process.env.ATTENDANCE_UI_EVIDENCE || testInfo.outputPath("screenshots");
+  await mkdir(folder, { recursive: true });
+  for (const [lang, direction, dashboard] of [["en", "ltr", "Dashboard"], ["ar", "rtl", "لوحة المعلومات"]]) {
+    async function capture(name) {
+      if (lang === "ar") {
+        const untranslated = await page.locator("[data-i18n]:visible").evaluateAll((elements) => elements
+          .map((element) => ({ displayed: element.textContent.trim(), source: element.dataset.i18n }))
+          .filter(({ displayed, source }) => displayed === source)
+          .map(({ source }) => source));
+        expect(untranslated).toEqual([]);
+      }
+      await page.screenshot({ path: path.join(folder, `${lang}-${name}.png`), animations: "disabled" });
+    }
+
+    await page.locator("#settings").click();
+    await page.locator("#lang-" + lang).click();
+    await expect(page.locator("html")).toHaveAttribute("lang", lang);
+    await expect(page.locator("html")).toHaveAttribute("dir", direction);
+    await expect(page.locator("#config")).toBeVisible();
+    await capture("settings");
+    await page.locator("#clear-prints").scrollIntoViewIfNeeded();
+    await capture("settings-scanner");
+    await page.locator("#clear-prints").click();
+    await expect(page.locator("#confirm")).toBeVisible();
+    await expect(page.locator("#confirm-cancel")).toBeFocused();
+    await capture("confirmation");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#confirm")).toBeHidden();
+    await page.locator("#cancel").click();
+    await expect(page.locator("#ready")).toBeVisible();
+    await capture("attendance");
+    if (lang === "ar") {
+      await page.locator("#attendance").dispatchEvent("keydown", { key: "ب", code: "KeyF", ctrlKey: true });
+      await expect(page.locator("#manual-search")).toBeFocused();
+    }
+    await expect(page.locator("#dashboard")).toHaveAccessibleName(dashboard);
+    await page.locator("#dashboard").click();
+    await expect(page.locator("#dashboard-view")).toBeVisible();
+    await capture("dashboard");
+    await page.locator("#dashboard-close").click();
+    await page.locator("#prints-nav").click();
+    await expect(page.locator("#prints")).toBeVisible();
+    await capture("fingerprints");
+    await page.locator("#attendance").click();
+    app.enqueue({ template: `example-${lang}` });
+    await expect(page.locator("#pending")).toBeVisible();
+    await capture("enrollment");
+    await page.locator("#discard-scans").click();
+    await page.locator("#confirm-ok").click();
+    await expect(page.locator("#ready")).toBeVisible();
+  }
+});
+
+test.describe("keyboard navigation", () => {
+  test.use({ fixtureOptions: { signedIn: false } });
+
+  test("keyboard shortcuts open settings and focus the current search", async ({ app }, testInfo) => {
+    const page = app.page;
+    await page.locator("#attendance").focus();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#dashboard")).toBeFocused();
+    await page.keyboard.press("Control+f");
+    await expect(page.locator("#manual-search")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#manual-pick")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#manual-pick")).toBeHidden();
+    await page.keyboard.press("Control+,");
+    await expect(page.locator("#config")).toBeVisible();
+    await page.locator("#sign-in-ashbal").focus();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#lang-en")).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.locator("#sign-in-ashbal")).toBeFocused();
+    const folder = process.env.ATTENDANCE_UI_EVIDENCE || testInfo.outputPath("screenshots");
+    await mkdir(folder, { recursive: true });
+    await page.screenshot({ path: path.join(folder, "en-sign-in-keyboard.png"), animations: "disabled" });
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#ready")).toBeVisible();
+    await page.locator("#prints-nav").click();
+    await page.keyboard.press("Control+f");
+    await expect(page.locator("#prints-search")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#ready")).toBeVisible();
+  });
+});
+
+test("populated screens show a matched student and local attendance", async ({ app }, testInfo) => {
+  const page = app.page;
+  const folder = process.env.ATTENDANCE_UI_EVIDENCE || testInfo.outputPath("screenshots");
+  await mkdir(folder, { recursive: true });
+  const capture = (name) => page.screenshot({ path: path.join(folder, `en-${name}.png`), animations: "disabled" });
+
+  await app.ready();
+  app.enqueue({ template: "example-student" });
+  await expect(page.locator("#pending")).toBeVisible();
+  await page.keyboard.press("Control+f");
+  await expect(page.locator("#search")).toBeFocused();
+  await page.keyboard.type("Website");
+  const choice = page.locator("#list button").filter({ hasText: "Website Student" });
+  await expect(choice).toHaveCount(1);
+  await capture("enrollment-results");
+  await choice.click();
+  await expect(page.locator("#ready")).toBeVisible();
+  app.enqueue({ matchSid: "s-bouty-9", score: 18 });
+  await expect(page.locator("#trace .log-match")).toBeVisible();
+  await expect(page.locator("#last-name")).toHaveText("Website Student");
+  await expect(page.locator("#today-count")).toHaveText("1");
+  await capture("attendance-matched");
+  await page.locator("#dashboard").click();
+  await expect(page.locator("#trend .trend-day").filter({ hasText: "1" }).first()).toBeVisible();
+  await capture("dashboard-populated");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#ready")).toBeVisible();
+  await page.locator("#prints-nav").click();
+  await expect(page.locator("#prints-list")).toContainText("Website Student");
+  await capture("fingerprints-populated");
+});

@@ -24,7 +24,7 @@ async function markManually(app, name) {
 
 test("test scans and manual attendance are discarded before live attendance resumes", async ({ app }) => {
   await app.ready();
-  await app.seedPrint();
+  await app.seedPrint("bouty:9");
   await app.restart();
   await app.ready();
   const { page } = app;
@@ -35,7 +35,7 @@ test("test scans and manual attendance are discarded before live attendance resu
   const liveFiles = await app.files();
   const liveSample = path.join(app.prints, "templates", liveFiles[0]);
   const originalSample = await readFile(liveSample, "utf8");
-  const writes = () => app.electron.evaluate(() => globalThis.boutyTestAttendance);
+  const attendance = async () => readFile(path.join(app.home, "Masjid/v1/config/local-attendance.json"), "utf8");
 
   await switchMode(app, true);
   app.enqueue({ template: "practice-sample" });
@@ -64,7 +64,7 @@ test("test scans and manual attendance are discarded before live attendance resu
   await page.locator("#today-list li").filter({ hasText: "Another Student" }).getByRole("button", { name: "Undo" }).click();
   await page.locator("#confirm-ok").click();
   await expect(page.locator("#today-count")).toHaveText("1");
-  expect(await writes()).toEqual([]);
+  await expect(attendance()).rejects.toMatchObject({ code: "ENOENT" });
   expect(backupRows()).toEqual(liveBackup);
   expect(await app.files()).toEqual(liveFiles);
   expect(await app.index()).toEqual(liveIndex);
@@ -74,50 +74,34 @@ test("test scans and manual attendance are discarded before live attendance resu
   expect(await app.files()).toEqual(liveFiles);
   expect(await app.index()).toEqual(liveIndex);
   expect(await readFile(liveSample, "utf8")).toBe(originalSample);
-  expect(await writes()).toEqual([]);
+  await expect(attendance()).rejects.toMatchObject({ code: "ENOENT" });
   await markManually(app, "Website Student");
-  await expect.poll(writes).toEqual([expect.objectContaining({ entity_id: 31, status_id: 1 })]);
+  expect(JSON.parse(await attendance())).toEqual([expect.objectContaining({ studentId: "bouty:9", kind: "present" })]);
   expect(backupRows()).toEqual(liveBackup);
 });
 
-test("a queued live mark survives a practice undo and syncs after exit", async ({ app }) => {
+test("a local mark survives a practice undo", async ({ app }) => {
   await app.ready();
   const { page } = app;
-  const queueFile = path.join(app.home, "Masjid/v1/config/bouty-outbox.json");
-  const queue = async () => JSON.parse(await readFile(queueFile, "utf8"));
-  const writes = () => app.electron.evaluate(() => globalThis.boutyTestAttendance);
-  await app.electron.evaluate(() => { globalThis.boutyTestOffline = true; });
+  const attendance = async () => JSON.parse(await readFile(path.join(app.home, "Masjid/v1/config/local-attendance.json"), "utf8"));
   await markManually(app, "Website Student");
-  await expect(page.locator("#sync")).toHaveText("Bouty connection failed.");
-  const before = await queue();
-  expect(before.items).toHaveLength(1);
-  expect(before.items[0]).toMatchObject({ studentId: "bouty:9", kind: "present" });
+  const before = await attendance();
+  expect(before).toHaveLength(1);
+  expect(before[0]).toMatchObject({ studentId: "bouty:9", kind: "present" });
 
   await switchMode(app, true);
-  await expect(page.locator("#sync")).toBeEmpty();
   await page.locator("#today-list .today-undo").click();
   await page.locator("#confirm-ok").click();
   await expect(page.locator("#today-count")).toHaveText("0");
   await markManually(app, "Another Student");
   const blocked = await page.evaluate(() => Promise.all([
-    window.attendance.signOutBouty(),
+    window.attendance.signOutAshbal(),
     window.attendance.saveConfig({ updateChannel: "nightly" }),
   ]));
   for (const result of blocked) expect(result).toEqual({ ok: false, error: "Exit test mode to change these settings." });
-  await app.electron.evaluate(async () => {
-    globalThis.boutyTestOffline = false;
-    // Allow the fixture's one-second live sync timer to fire while test mode is active.
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-  });
-  expect(await writes()).toEqual([]);
-  expect(await queue()).toEqual(before);
+  expect(await attendance()).toEqual(before);
 
   await switchMode(app, false);
   await expect(page.locator("#today-list .today-name")).toHaveText("Website Student");
-  await expect.poll(writes).toEqual([expect.objectContaining({
-    client_operation_id: before.items[0].id,
-    entity_id: 31,
-    status_id: 1,
-  })]);
-  await expect.poll(queue).toEqual({ items: [], confirmed: before.items });
+  expect(await attendance()).toEqual(before);
 });

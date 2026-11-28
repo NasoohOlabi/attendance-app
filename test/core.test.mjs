@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { legacyUserDataPath, LEGACY_USER_DATA_DIR, loadConfig, requireGoogleConfig, updateChannelPreferencePath } from "../src/config.mjs";
+import { developmentConfigOptions, legacyUserDataPath, LEGACY_USER_DATA_DIR, loadConfig, requireGoogleConfig, updateChannelPreferencePath } from "../src/config.mjs";
 import { appendAppLog, appLogFile, appLogLine } from "../src/log.mjs";
 import { updaterChannel, updaterErrorDetails, updaterInfoDetails, updaterShouldOffer } from "../src/update.mjs";
 import { attendanceTrend } from "../src/trend.mjs";
@@ -1323,6 +1323,26 @@ test("default paths stay fixed unless FINGERPRINT_DIR is set", async () => {
     env: { FINGERPRINT_DIR: path.join(dir, "prints") },
   });
   assert.equal(overridden.fingerprintDir, path.join(dir, "prints"));
+});
+
+test("development reads the installed settings even when the repo has a config", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "attendance-dev-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const userData = legacyUserDataPath(root);
+  const installed = path.join(root, "Programs", "attendance-app", "resources", "scanner", "zk4500.exe");
+  const staged = path.join(root, "staging", "scanner", "zk4500.exe");
+  const options = { projectDir: root, localAppData: root, userData, env: {}, exists: file => file === installed };
+  await writeFile(path.join(root, "attendance.config.json"), "invalid repo config");
+  const profile = path.join(userData, "attendance.config.json");
+  assert.equal(loadConfig(developmentConfigOptions(options)).configPath, profile);
+  await mkdir(userData);
+  await writeFile(profile, JSON.stringify({ scanTimeoutSeconds: 17, zk4500Cli: "missing.exe" }));
+  const config = loadConfig(developmentConfigOptions(options));
+  assert.equal(config.scanTimeoutSeconds, 17);
+  assert.equal(config.zk4500Cli, installed);
+  assert.equal(loadConfig(developmentConfigOptions({ ...options, exists: () => true })).zk4500Cli, staged);
+  const override = { ZK4500_CLI: path.join(root, "fake.exe") };
+  assert.equal(loadConfig(developmentConfigOptions({ ...options, env: override })).zk4500Cli, override.ZK4500_CLI);
 });
 
 test("packaged app uses the bundled scanner when the saved path is missing", async () => {

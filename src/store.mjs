@@ -55,7 +55,7 @@ export function studentTemplateNames(student, existingNames) {
 }
 
 export function enrollmentTemplateFile(student) {
-  return (boutyProfileId(student?.studentId) && student.templateFile) || templateFileForStudent(student);
+  return isRosterTemplate(student?.templateFile) ? student.templateFile : templateFileForStudent(student);
 }
 
 /** Filenames for scans saved together, in order. The first free name is the primary template. */
@@ -129,7 +129,8 @@ export async function listTemplateFiles(dir) {
 }
 
 /** Delete every saved print and the pending scan. The directory stays. Returns how many template files were removed. */
-export async function clearFingerprints(dir) {
+export async function clearFingerprints(dir, { keepStudents = false } = {}) {
+  const students = keepStudents ? (await loadIndex(dir)).students : {};
   const templates = path.join(dir, "templates");
   let names = [];
   try {
@@ -146,7 +147,11 @@ export async function clearFingerprints(dir) {
     removed += 1;
   }
   await rm(pendingPath(dir), { force: true });
-  await saveIndex(dir, { students: {}, pending: null });
+  for (const student of Object.values(students)) {
+    student.templateFile = "";
+    student.capturedAt = "";
+  }
+  await saveIndex(dir, { students, pending: null });
   return removed;
 }
 
@@ -382,14 +387,14 @@ export function canonicalStudentId(value) {
   return text;
 }
 
-export function boutyProfileId(value) {
+function legacyBoutyStudentId(value) {
   const match = /^bouty:([1-9]\d*)$/.exec(String(value ?? ""));
   const id = Number(match?.[1]);
   return Number.isSafeInteger(id) ? id : null;
 }
 
 export function canonicalPrintStudentId(value) {
-  const id = boutyProfileId(value);
+  const id = legacyBoutyStudentId(value);
   return id ? `bouty:${id}` : canonicalStudentId(value);
 }
 
