@@ -4,6 +4,21 @@ const FONTS = ["cairo", "tajawal", "plex", "naskh"];
 
 /** English source strings. Arabic is the only other language. Names are never keys. */
 const AR = {
+  Dashboard: "لوحة المعلومات",
+  "Attendance trends": "إحصاءات الحضور",
+  Back: "رجوع",
+  "No attendance history yet.": "لا يوجد سجل حضور بعد.",
+  "Software update": "تحديث التطبيق",
+  "Try again": "حاول مرة أخرى",
+  "Update check failed.": "تعذّر التحقق من وجود تحديث.",
+  "Scanner program": "برنامج الماسح",
+  "Bouty: attendance synced.": "البوطي: تمت مزامنة الحضور.",
+  "Bouty settings could not be read.": "تعذّرت قراءة إعدادات البوطي.",
+  "Bouty account could not be opened.": "تعذّر فتح حساب البوطي.",
+  "Updates are available in installed builds.": "تتوفر التحديثات في النسخ المثبّتة.",
+  "That student is not on today's list.": "هذا الطالب غير موجود في قائمة اليوم.",
+  "Bouty is signing out.": "جارٍ تسجيل الخروج من البوطي.",
+  "Bouty account changed.": "تغيّر حساب البوطي.",
   "Manual attendance overrides": "تحديد بيانات الحضور يدوياً",
   "Bouty finds attendance days and student enrolments automatically.": "يحدد البوطي أيام الحضور وتسجيلات الطلاب تلقائياً.",
   "Usually leave these empty. A manual override is used only when both a student link and a date are listed here. Otherwise Bouty finds the attendance details automatically.": "اترك هذه القوائم فارغة عادةً. تُستخدم البيانات اليدوية فقط عند إضافة ربط الطالب والتاريخ معاً هنا. وإلا يحدد البوطي تفاصيل الحضور تلقائياً.",
@@ -155,7 +170,6 @@ const AR = {
   "Prints are stored in": "البصمات محفوظة في",
   "Delete all fingerprints": "احذف كل البصمات",
   "Sync student list": "مزامنة قائمة الطلاب",
-  Dashboard: "Dashboard",
   Fingerprints: "البصمات",
   "Remove one student's prints from this computer and the fingerprints sheet.":
     "أزل بصمات طالب واحد من هذا الجهاز ومن ورقة البصمات.",
@@ -178,10 +192,7 @@ const AR = {
   "Up to date": "\u0627\u0644\u062a\u0637\u0628\u064a\u0642 \u0645\u062d\u062f\u0651\u062b",
   "Restart to update": "\u0623\u0639\u062f \u0627\u0644\u062a\u0634\u063a\u064a\u0644 \u0644\u0644\u062a\u062d\u062f\u064a\u062b",
   "Retry update": "\u0623\u0639\u062f \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629",
-  "Attendance trends": "Attendance trends",
   "By day": "By day",
-  Back: "Back",
-  "No attendance history yet.": "No attendance history yet.",
   Save: "حفظ",
   Cancel: "إلغاء",
   "Drop these scans?": "إلغاء هذه المسحات؟",
@@ -398,6 +409,43 @@ export function translate(text, lang = currentLang()) {
   if (!value || lang !== "ar") return value;
   if (Object.prototype.hasOwnProperty.call(AR, value)) return AR[value];
   return pattern(value) || value;
+}
+
+const PROFILE_LABELS = {
+  "رقم الطالب": "Student number",
+  "المرحلة الدراسية": "Grade level",
+  "تاريخ الميلاد": "Date of birth",
+  "ولي الأمر": "Guardian",
+  "المدرسة": "School",
+  "هاتف الطالب": "Student phone",
+  "هاتف الأب": "Father’s phone",
+  "هاتف الأم": "Mother’s phone",
+  "هاتف المنزل": "Home phone",
+  "الجزء الحالي": "Current juz",
+  "الأجزاء المحفوظة سابقاً": "Previously memorized juz",
+  "الجنس": "Gender",
+  "الحالة": "Status",
+  "تاريخ الانضمام": "Date joined",
+  "ملاحظات": "Notes",
+  "المجموعة": "Group",
+  "الدورة": "Course",
+  "تاريخ التسجيل": "Enrollment date",
+};
+
+const PROFILE_CHOICES = {
+  "الجنس": { "ذكر": "Male", "أنثى": "Female" },
+  "الحالة": { "نشط": "Active", "غير نشط": "Inactive", "متخرج": "Graduated", "موقوف": "Blocked" },
+};
+
+export function profileFieldLabel(label, lang = currentLang()) {
+  return lang === "en" && Object.hasOwn(PROFILE_LABELS, label) ? PROFILE_LABELS[label] : label;
+}
+
+export function profileFieldValue(field, lang = currentLang()) {
+  if (field.kind === "flag") return translate(field.value, lang);
+  const choices = Object.hasOwn(PROFILE_CHOICES, field.label) ? PROFILE_CHOICES[field.label] : {};
+  if (lang === "en" && Object.hasOwn(choices, field.value)) return choices[field.value];
+  return field.value;
 }
 
 export function applyDom() {

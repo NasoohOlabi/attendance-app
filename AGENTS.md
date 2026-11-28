@@ -20,11 +20,11 @@ The original working history contains vendor DLLs. Publish from a new filtered c
 
 ## Stack
 
-Node ESM, Bun, electron-vite (Vite 6), Electron 44, vanilla renderer (no React). `bun start` serves the renderer at `http://localhost:5173/` and opens the window. Tests: `bun test` (`node --test test/core.test.mjs`).
+Node ESM, Bun, electron-vite (Vite 6), Electron 44, SolidJS and Kobalte. `bun dev` serves the renderer at `http://127.0.0.1:5173/` and opens the window. Run `bun run test` for unit and integration tests and `bun run test:e2e` for Electron tests.
 
 - Main process: `src/main/index.js`
 - Preload: `src/preload/`
-- Renderer: `src/renderer/index.html`, `style.css`, `renderer.js`, `view.js`
+- Renderer: SolidJS screens and Kobalte controls in `src/renderer/`. Read [Development](docs/development.md) for UI changes, localization, and Electron verification.
 - Scan loop and zk4500 stdout: `src/scan.mjs`
 - Bouty login, roster, and writes: `src/bouty.mjs` and `src/bouty-resolve.mjs`
 - Persistent attendance queue and credentials: `src/bouty-sync.mjs` and `src/bouty-storage.mjs`

@@ -110,10 +110,11 @@ test("fingerprint deletion confirmation can be canceled three ways", async ({ ap
   await expect(confirm).toBeVisible();
   await app.page.keyboard.press("Escape");
   await expect(confirm).toBeHidden();
+  await expect(app.page.locator("#clear-prints")).toBeFocused();
 
   await app.page.locator("#clear-prints").click();
   await expect(confirm).toBeVisible();
-  await confirm.click({ position: { x: 4, y: 4 } });
+  await app.page.locator(".confirm-overlay").click({ position: { x: 4, y: 4 } });
   await expect(confirm).toBeHidden();
 
   await app.page.locator("#clear-prints").click();

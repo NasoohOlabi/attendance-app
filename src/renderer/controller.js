@@ -1,6 +1,7 @@
-﻿import "./style.css";
-import { applyDom, setFont, setLang, translate } from "./i18n.js";
-import { fingerCue, matchTime, presentTrace, screenForPhase } from "./view.js";
+import { askConfirm, closeConfirm } from "./ConfirmationDialog.jsx";
+import { setAttendanceState, setLanguage } from "./state.js";
+import { applyDom, profileFieldLabel, profileFieldValue, setFont, setLang, translate } from "./i18n.js";
+import { fingerCue, matchTime, screenForPhase } from "./view.js";
 
 const ready = document.querySelector("#ready");
 const pending = document.querySelector("#pending");
@@ -10,7 +11,6 @@ const place = document.querySelector("#place");
 const placeLabel = document.querySelector("#place-label");
 const PLACE_LABEL = { now: "Place your finger", hold: "Hold still", wait: "One moment" };
 const detail = document.querySelector("#detail");
-const trace = document.querySelector("#trace");
 const fingerReady = document.querySelector("#finger-ready");
 const printsReady = document.querySelector("#prints-ready");
 const printsPending = document.querySelector("#prints-pending");
@@ -29,9 +29,6 @@ const phoneStudent = document.querySelector("#phone-student");
 let phoneScan = null;
 let phoneSkipped = false;
 let phoneSaving = false;
-const todayCount = document.querySelector("#today-count");
-const todayEmpty = document.querySelector("#today-empty");
-const todayList = document.querySelector("#today-list");
 const pendingDetail = document.querySelector("#pending-detail");
 const search = document.querySelector("#search");
 const list = document.querySelector("#list");
@@ -57,12 +54,6 @@ const testModeIndicator = document.querySelector("#test-mode-indicator");
 const testModeProgress = document.querySelector("#test-mode-progress");
 const persistentSettings = document.querySelector("#persistent-settings");
 let switchingTestMode = false;
-const confirm = document.querySelector("#confirm");
-const confirmTitle = document.querySelector("#confirm-title");
-const confirmWho = document.querySelector("#confirm-who");
-const confirmName = document.querySelector("#confirm-name");
-const confirmId = document.querySelector("#confirm-id");
-const confirmDetail = document.querySelector("#confirm-detail");
 const markManual = document.querySelector("#mark-manual");
 const manualPick = document.querySelector("#manual-pick");
 const manualSearch = document.querySelector("#manual-search");
@@ -72,15 +63,9 @@ const boutyRosterActions = document.querySelector("#bouty-roster-actions");
 const boutyRosterPrev = document.querySelector("#bouty-roster-prev");
 const boutyRosterNext = document.querySelector("#bouty-roster-next");
 const boutyRosterRefresh = document.querySelector("#bouty-roster-refresh");
-const confirmProfileChips = document.querySelector("#confirm-profile-chips");
-const confirmProfileFields = document.querySelector("#confirm-profile-fields");
-const confirmCancel = document.querySelector("#confirm-cancel");
-const confirmOk = document.querySelector("#confirm-ok");
 const dashboard = document.querySelector("#dashboard");
 const dashboardView = document.querySelector("#dashboard-view");
 const dashboardClose = document.querySelector("#dashboard-close");
-const trend = document.querySelector("#trend");
-const trendEmpty = document.querySelector("#trend-empty");
 
 let picker = false;
 let configOpen = false;
@@ -88,7 +73,6 @@ let filterGen = 0;
 let linking = false;
 let listLoading = false;
 let lastState = null;
-let confirmRequest = null;
 let dashboardOpen = false;
 let printsSeen = false;
 let printsGen = 0;
@@ -126,27 +110,6 @@ function renderUpdate(updateState) {
       : info.error || translate(labels[info.status] || labels.idle);
     updateDialogAction.textContent = translate(info.status === "downloaded" ? "Restart to update" : info.status === "available" ? "Download update" : info.status === "error" ? "Try again" : "Check for updates");
     updateDialogAction.hidden = info.status === "checking" || info.status === "downloading";
-  }
-}
-
-function renderDashboard(days) {
-  trend.replaceChildren();
-  const values = Array.isArray(days) ? days : [];
-  trendEmpty.hidden = values.length !== 0;
-  const max = Math.max(1, ...values.map((day) => Number(day.count) || 0));
-  for (const day of values) {
-    const item = document.createElement("div");
-    item.className = "trend-day";
-    const bar = document.createElement("div");
-    bar.className = "trend-bar";
-    bar.style.height = `${Math.max(4, ((Number(day.count) || 0) / max) * 100)}%`;
-    bar.title = `${day.label}: ${day.count}`;
-    const count = document.createElement("strong");
-    count.textContent = day.count;
-    const label = document.createElement("span");
-    label.textContent = day.label;
-    item.append(bar, count, label);
-    trend.append(item);
   }
 }
 
@@ -393,145 +356,7 @@ function fillConfig(state) {
   cancel.hidden = !state.canCloseSettings;
 }
 
-const ICONS = {
-  wait: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 18.5V15"/><path d="M9.2 16.2c.2-1.6.7-2.5.7-4.4a2.1 2.1 0 0 1 4.2 0c0 1.8.3 2.6.5 3.8"/><path d="M6.6 15c.3-1.5.8-2.4.8-4.8a4.6 4.6 0 0 1 9.2 0c0 2 .2 3 .5 4.2"/></svg>`,
-  listen: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><path d="M8.4 8.4a5.1 5.1 0 0 1 7.2 0"/><path d="M8.4 15.6a5.1 5.1 0 0 0 7.2 0"/><path d="M5.6 5.6a9 9 0 0 1 12.8 0"/><path d="M5.6 18.4a9 9 0 0 0 12.8 0"/></svg>`,
-  again: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2-5.1"/><path d="M19.5 4.5V9H15"/></svg>`,
-  ready: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 12.5 10 16l7.5-8"/></svg>`,
-  down: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 18.5V15"/><path d="M9.2 16.2c.2-1.6.7-2.5.7-4.4a2.1 2.1 0 0 1 4.2 0c0 1.8.3 2.6.5 3.8"/><path d="M6.6 15c.3-1.5.8-2.4.8-4.8a4.6 4.6 0 0 1 9.2 0c0 2 .2 3 .5 4.2"/></svg>`,
-  saved: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 12.5 10 16l7.5-8"/></svg>`,
-  picture: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.1" fill="currentColor" stroke="none"/><path d="m4 16 4.2-3.6 2.8 2.4 2-1.6L20 17.5"/></svg>`,
-  match: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 12.5 10 16l7.5-8"/></svg>`,
-  miss: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><path d="M9 12h6"/></svg>`,
-  idle: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="7"/></svg>`,
-  trouble: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><path d="M12 8.2v5"/><circle cx="12" cy="16.2" r="0.7" fill="currentColor" stroke="none"/></svg>`,
-  quiet: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/></svg>`,
-};
-
-function renderTrace(lines) {
-  const steps = presentTrace(lines);
-  trace.hidden = steps.length === 0;
-  trace.replaceChildren(
-    ...steps.map((step) => {
-      const item = document.createElement("li");
-      item.className = `log-${step.tone}${step.live ? " log-now" : ""}`;
-      const icon = document.createElement("span");
-      icon.className = "log-icon";
-      icon.setAttribute("aria-hidden", "true");
-      icon.innerHTML = ICONS[step.tone] || ICONS.quiet;
-      const title = document.createElement("span");
-      title.className = "log-title";
-      if (step.tone === "match" && step.title.startsWith("Matched ")) {
-        title.append(translate("Matched"));
-        title.append(" ");
-        const name = document.createElement("span");
-        name.dir = "auto";
-        name.textContent = step.title.slice("Matched ".length);
-        title.append(name);
-      } else {
-        title.textContent = translate(step.title);
-      }
-      item.append(icon, title);
-      if (step.meta) {
-        const meta = document.createElement("span");
-        meta.className = "log-meta";
-        meta.dir = "ltr";
-        meta.textContent = step.meta;
-        item.append(meta);
-      }
-      return item;
-    }),
-  );
-}
-
-let todayKey = "";
-
-function presentItem(item) {
-  if (typeof item === "string") return { name: item, studentId: "", rowNumber: 0, time: "", logRow: 0 };
-  return {
-    name: item?.name || "",
-    studentId: item?.studentId || "",
-    rowNumber: Number(item?.rowNumber) || 0,
-    time: item?.time || "",
-    logRow: Number(item?.logRow) || 0,
-  };
-}
-
-function renderToday(names) {
-  const known = Array.isArray(names);
-  const list = known ? names.map(presentItem).filter((item) => item.name) : [];
-  let digits = todayCount.querySelector("span");
-  if (!digits) {
-    digits = document.createElement("span");
-    digits.dir = "ltr";
-    todayCount.replaceChildren(digits);
-  }
-  digits.textContent = known ? String(list.length) : "–";
-  todayEmpty.hidden = list.length > 0;
-  todayEmpty.textContent = translate(known ? "No one yet" : "Loading attendance");
-  const key = JSON.stringify(list);
-  if (key === todayKey) return;
-  todayKey = key;
-  todayList.replaceChildren(
-    ...list.map((person) => {
-      const item = document.createElement("li");
-      const name = document.createElement("span");
-      name.className = "today-name";
-      name.dir = "auto";
-      name.textContent = person.name;
-      const time = document.createElement("span");
-      time.className = "today-time";
-      time.textContent = person.time;
-      time.dir = "ltr";
-      const undo = document.createElement("button");
-      undo.className = "today-undo";
-      undo.type = "button";
-      undo.textContent = translate("Undo");
-      undo.addEventListener("click", () => undoToday(person));
-      item.append(name, time, undo);
-      return item;
-    }),
-  );
-}
-
-let confirmResolve = null;
-
-function paintConfirm() {
-  if (!confirmRequest || confirm.hidden) return;
-  confirmTitle.textContent = translate(confirmRequest.title);
-  confirmWho.hidden = !confirmRequest.name;
-  confirmName.textContent = confirmRequest.name || "";
-  confirmId.hidden = !confirmRequest.id;
-  confirmId.textContent = confirmRequest.id || "";
-  confirmDetail.hidden = !confirmRequest.detail;
-  confirmDetail.textContent = translate(confirmRequest.detail || "");
-  confirmOk.textContent = translate(confirmRequest.confirmLabel);
-  confirmOk.hidden = confirmRequest.canConfirm === false;
-  confirmCancel.textContent = translate(confirmRequest.canConfirm === false ? "Close" : "Cancel");
-  confirmOk.className = confirmRequest.tone === "primary" ? "primary" : "danger";
-  renderProfile(confirmRequest.fields, confirmProfileChips, confirmProfileFields);
-}
-
-function askConfirm(request) {
-  return new Promise((resolve) => {
-    confirmResolve = resolve;
-    confirmRequest = request;
-    confirm.hidden = false;
-    paintConfirm();
-    confirmCancel.focus();
-  });
-}
-
-function closeConfirm(accepted) {
-  if (!confirmResolve) return;
-  const resolve = confirmResolve;
-  confirmResolve = null;
-  confirmRequest = null;
-  confirm.hidden = true;
-  resolve(accepted);
-}
-
-async function undoToday(person) {
+export async function undoToday(person) {
   if (typeof window.attendance.undoAttendance !== "function") {
     error.hidden = false;
     error.textContent = translate("Close the app and open it again, then undo.");
@@ -555,9 +380,10 @@ function renderProfile(fields, chips = lastChips, lines = lastFields) {
   chips.replaceChildren();
   lines.replaceChildren();
   for (const field of Array.isArray(fields) ? fields : []) {
-    const value = translate(field.value);
+    const value = profileFieldValue(field);
     const dt = document.createElement("dt");
-    dt.textContent = field.label;
+    dt.dir = "auto";
+    dt.textContent = profileFieldLabel(field.label);
     const dd = document.createElement("dd");
     dd.dir = field.kind === "phone" ? "ltr" : "auto";
     dd.textContent = value;
@@ -634,7 +460,6 @@ function render(state) {
     printsList.replaceChildren();
     search.value = "";
     printsSearch.value = "";
-    todayKey = "";
   }
   lastState = state;
   renderPhoneReminder(state.lastMatch);
@@ -665,8 +490,7 @@ function render(state) {
   printsSeen = mode === "prints";
   linking = state.phase === "linking";
   show(mode);
-  renderToday(state.present);
-  renderDashboard(state.dashboard);
+  setAttendanceState(state);
   if (dashboardOpen) return;
   if (mode === "ready") {
     headline.textContent = translate(state.headline || "Place a finger");
@@ -674,7 +498,6 @@ function render(state) {
     const cue = fingerCue(state.trace);
     place.dataset.cue = cue;
     placeLabel.textContent = translate(PLACE_LABEL[cue]);
-    renderTrace(state.trace);
     showFingers(fingerReady, printsReady, state.scanImages, state.scanImage);
     const enrollActions = document.querySelector("#enroll-actions");
     enrollActions.hidden = !state.enroll;
@@ -1025,21 +848,9 @@ for (const button of document.querySelectorAll("[data-pick]")) {
   });
 }
 
-confirmCancel.addEventListener("click", () => closeConfirm(false));
-confirmOk.addEventListener("click", () => closeConfirm(true));
-confirm.addEventListener("click", (event) => {
-  if (event.target === confirm) closeConfirm(false);
-});
-document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || confirm.hidden) return;
-  event.preventDefault();
-  closeConfirm(false);
-});
-
 function chooseLang(lang) {
   setLang(lang);
-  todayKey = "";
-  paintConfirm();
+  setLanguage(lang);
   if (!printsPage.hidden) refreshPrints();
   if (lastState) render(lastState);
 }
