@@ -4,19 +4,19 @@ Windows attendance app for the Bouty mosque roster. A ZK4500 scan identifies a s
 
 ## Set up development
 
-Use Windows, Node.js 22.12 or later, Bun 1.4, and the .NET 9 SDK for the scanner project. Install the compatible ZK4500 USB driver and registered x86 Biokey ActiveX SDK from an authorized supplier. The app uses ZKFPEngX; a libzkfp-only SDK is not a replacement.
+On the Windows machine where you use Masjid Attendance, install Node.js 22.12 or later and Bun 1.4. From the repository, run:
 
-1. Supply `scanner/Interop.ZKFPEngXControl.dll` and `scanner/AxInterop.ZKFPEngXControl.dll` from your authorized SDK/tooling. These interop wrappers are ignored by Git. The registered Biokey OCX and driver are also required on the scanning computer.
-2. Install dependencies and publish the local scanner:
+```powershell
+bun install --frozen-lockfile
+bun run setup:hooks
+bun dev
+```
 
-   ```powershell
-   bun install --frozen-lockfile
-   node scripts/scanner-release.mjs
-   Copy-Item attendance.config.example.json attendance.config.json
-   ```
+Use `bun dev` (or `bun start`) for subsequent launches. It closes the installed window normally and waits for it to exit. Opening the installed shortcut switches back. Closing either window ends its practice session. Renderer edits reload live. For main or preload edits, close the dev window and run `bun dev` again.
 
-3. Set `zk4500Cli` to `staging/scanner/zk4500.exe` in `attendance.config.json`.
-4. Run `bun start` and sign in to Bouty in Settings.
+Both apps use the same Windows profile, including language and font preferences, and read and save `%APPDATA%\attendance-service\attendance.config.json`. They share the Bouty sign-in, roster, queue, and fingerprints under `~/Masjid/v1/`. Dev scans and attendance changes are live. Use **Settings → Test mode** for practice.
+
+Development uses the configured scanner when available. Otherwise it looks in `staging/scanner/` and then in the installed app's resources. To develop without an installed scanner or to test scanner source edits, install the .NET 9 SDK, the compatible ZK4500 driver and the registered x86 Biokey ActiveX SDK. Supply the authorized `Interop.ZKFPEngXControl.dll` and `AxInterop.ZKFPEngXControl.dll` in `scanner/`, then run `node scripts/scanner-release.mjs` with both apps closed. To select that build for a dev session, set `$env:ZK4500_CLI = (Resolve-Path staging/scanner/zk4500.exe).Path` before running `bun dev`.
 
 Never commit credentials, real roster data, fingerprint templates, or local configuration.
 

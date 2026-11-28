@@ -8,8 +8,8 @@
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
-    "start": "electron-vite dev",
-    "dev": "electron-vite dev",
+    "start": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1",
+    "dev": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1",
     "build": "electron-vite build",
     "dist": "node scripts/scanner-release.mjs && bun run build && electron-builder --win nsis",
     "dist:package": "node scripts/scanner-release.mjs && bun run build && electron-builder --win nsis --publish never --config.win.signExecutable=false && bun run verify:update",

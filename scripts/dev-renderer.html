@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Masjid Attendance</title>
+<script type="module">
+  // Keep Chromium's installed file:// storage origin while Vite serves the live UI.
+  const server = new URL(location.href).searchParams.get("server");
+  const response = await fetch(server);
+  if (!response.ok) throw new Error(`Renderer returned HTTP ${response.status}`);
+  const html = (await response.text()).replace("<head>", `<head><base href="${response.url}">`);
+  document.open();
+  document.write(html);
+  document.close();
+</script>
