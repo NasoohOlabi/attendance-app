@@ -75,11 +75,18 @@ export function mockBouty(session) {
         Object.assign(state.data, { editingId: action.params[0], first_name, last_name, notes: `معرف المصدر: ${sourceId}`, school_name: "Website School",
           student_phone: globalThis.boutyTestStudentPhones[action.params[0]], parent_id: action.params[0] === 9 && globalThis.boutyTestLinkedParent ? 71 : null });
       }
+      if (state.memo.name === "students.index" && !action && Object.hasOwn(request.updates, "student_phone")) {
+        if (!state.data.editingId) throw new Error("Missing student for phone field update");
+        state.data.student_phone = request.updates.student_phone;
+      }
       if (state.memo.name === "students.index" && action?.method === "save") {
-        if (globalThis.boutyTestRejectPhone) return new Response("", { status: 422 });
-        if (Object.keys(request.updates).join() !== "student_phone" || !state.data.editingId) throw new Error("Unexpected student phone update");
-        globalThis.boutyTestStudentPhones[state.data.editingId] = request.updates.student_phone;
-        globalThis.boutyTestPhoneWrites.push({ id: state.data.editingId, phone: request.updates.student_phone });
+        if (globalThis.boutyTestRejectPhone) {
+          state.memo.errors = { student_phone: ["Synthetic validation error"] };
+          return Response.json({ components: [{ snapshot: JSON.stringify(state), effects: {} }] });
+        }
+        if (Object.keys(request.updates).length || !state.data.editingId || !state.data.student_phone) throw new Error("Unexpected student phone save");
+        globalThis.boutyTestStudentPhones[state.data.editingId] = state.data.student_phone;
+        globalThis.boutyTestPhoneWrites.push({ id: state.data.editingId, phone: state.data.student_phone });
       }
       if (state.memo.name === "enrollments.index" && action?.method === "edit") Object.assign(state.data, { student_id: 9, status: "active" });
       const rendered = state.memo.name === "students.index" ? roster(action?.method === "gotoPage" ? action.params[0] : 1, request.updates.search)

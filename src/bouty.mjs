@@ -21,7 +21,9 @@ export function createBoutyClient(fetch) {
     const response = await fetch(`${ORIGIN}${path}`, { ...options, credentials: "include", redirect: "manual", signal: AbortSignal.timeout(30000) })
       .catch((error) => { throw error?.message === "Redirect was cancelled" ? expired() : new Error("Bouty connection failed."); });
     if ([301, 302, 303, 307, 308, 401, 419].includes(response.status) || response.type === "opaqueredirect") throw expired();
-    if (!response.ok || (response.url && new URL(response.url).origin !== ORIGIN)) throw new Error("Bouty connection failed.");
+    if (!response.ok || (response.url && new URL(response.url).origin !== ORIGIN)) {
+      throw Object.assign(new Error("Bouty connection failed."), { httpStatus: response.status });
+    }
     return response;
   }
 

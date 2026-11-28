@@ -205,8 +205,16 @@ async function saveMissingPhone(scanId, value) {
       if (state.lastMatch?.scanId === scanId) publish({ lastMatch: update(state.lastMatch) });
       return { ok: true };
     });
-  } catch {
-    return { ok: false, error: "Could not save the phone number. Try again." };
+  } catch (error) {
+    const messages = {
+      BOUTY_PHONE_REJECTED: "Bouty rejected the phone number. Check it and try again.",
+      BOUTY_PROFILE_REJECTED: "Bouty rejected the student profile. Review it in Bouty.",
+      BOUTY_PHONE_UNCONFIRMED: "Bouty did not confirm the phone number.",
+    };
+    const known = Object.hasOwn(messages, error?.code);
+    const status = Number.isInteger(error?.httpStatus) ? ` (HTTP ${error.httpStatus})` : "";
+    console.error(`Bouty phone save failed: ${known ? error.code : "request failed"}${status}`);
+    return { ok: false, error: known ? messages[error.code] : "Could not save the phone number. Try again." };
   }
 }
 
