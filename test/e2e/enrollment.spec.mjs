@@ -5,7 +5,7 @@ import path from "node:path";
 const id1 = "00 00 000 005";
 const id2 = "00 00 000 006";
 const studentId = "bouty:9";
-const studentNumber = "90";
+const studentNumber = "bouty:9";
 
 async function captureUnknown(app, template = "new-print") {
   app.enqueue({ template });
@@ -26,7 +26,7 @@ async function addScans(app, templates) {
   await expect(app.page.locator("#enroll-done")).toHaveText(`Done · ${templates.length + 1} scans`);
 }
 
-test("assigning an unknown print links the Bouty student and matches it later", async ({ app }) => {
+test("assigning an unknown print links the local student and matches it later", async ({ app }) => {
   await app.ready();
   await captureUnknown(app, "first-capture");
   await chooseStudent(app);
@@ -42,7 +42,7 @@ test("assigning an unknown print links the Bouty student and matches it later", 
 
 test("a second assignment adds a print and keeps the first", async ({ app }) => {
   await app.ready();
-  await app.seedPrint(id1, "أحمد طالب");
+  await app.seedPrint(studentId, "Website Student", "s-00-00-000-005.txt");
   await app.restart();
   await app.ready();
   await captureUnknown(app, "second-capture");
@@ -130,7 +130,6 @@ test("cancel confirmation drops pending scans and keeps prints already enrolled"
 
 test("deleting one student's fingerprints preserves the other student's local files", async ({ app }) => {
   await app.ready();
-  await app.page.evaluate(() => window.attendance.boutyRoster({ page: 1 }));
   await app.seedPrint(id1, "Website Student");
   await app.seedPrint(id2, "Second Student");
   await app.restart();
@@ -140,7 +139,7 @@ test("deleting one student's fingerprints preserves the other student's local fi
   await row.getByRole("button").click();
   await app.page.locator("#confirm-ok").click();
   await expect.poll(app.files).toEqual(["s-00-00-000-005.txt"]);
-  await expect.poll(async () => (await app.index()).students["bouty:10"]).toMatchObject({ templateFile: "", capturedAt: "" });
+  await expect.poll(async () => (await app.index()).students[id2]).toMatchObject({ templateFile: "", capturedAt: "" });
   expect(app.sheets.requests).toEqual([]);
 });
 
@@ -149,7 +148,7 @@ test.describe("configured Sheets backup", () => {
 
   test("fingerprints back up after a Sheets outage without duplicating on restart", async ({ app }) => {
     app.sheets.offline = true;
-    await app.seedPrint(id1, "Website Student");
+    await app.seedPrint(studentId, "Website Student", "s-00-00-000-005.txt");
     await app.restart();
     await app.ready();
     await captureUnknown(app, "backup-sample");
@@ -168,4 +167,19 @@ test.describe("configured Sheets backup", () => {
     expect(backedUp()).toHaveLength(2);
     expect(app.sheets.requests.filter((request) => request.method === "POST")).toHaveLength(1);
   });
+});
+
+test("an unknown print can enroll a new local student", async ({ app }) => {
+  await app.ready();
+  await captureUnknown(app);
+  await app.page.locator("#new-student summary").click();
+  await app.page.getByLabel("Student name").fill("New Local Student");
+  await app.page.getByLabel("Student ID", { exact: true }).fill("123");
+  await app.page.getByRole("button", { name: "Save student and fingerprint" }).click();
+  await expect(app.page.locator("#last-name")).toHaveText("New Local Student");
+  expect((await app.index()).students["123"]).toMatchObject({ studentId: "123", studentName: "New Local Student", templateFile: "s-123.txt" });
+  await app.restart();
+  await expect(app.page.locator("#today-list")).toContainText("New Local Student");
+  await app.page.locator("#mark-manual").click();
+  await expect(app.page.locator("#manual-list")).toContainText("New Local Student");
 });

@@ -3,7 +3,7 @@ import { access, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } fro
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createBoutyQueue } from "../../src/bouty-storage.mjs";
+import { createAttendanceStore } from "../../src/attendance-storage.mjs";
 import { clearFingerprints, indexPath, loadIndex, pendingPath, saveIndex, templatePath } from "../../src/store.mjs";
 import { createTestWorkspace, discardTestWorkspace } from "../../src/test-mode.mjs";
 
@@ -24,7 +24,7 @@ test("test sessions isolate scanner samples, pending captures, and attendance", 
   await writeFile(pendingPath(live), "live pending");
   await saveIndex(live, { students: { [student.studentId]: student }, pending: { at: 1 } });
   const originalIndex = await readFile(indexPath(live), "utf8");
-  const before = { id: "pending-live", studentId: student.studentId };
+  const before = { studentId: student.studentId, at: "2026-10-12T13:55:03.000Z", owner: "example", kind: "present" };
   const workspace = await createTestWorkspace({ ...options, attendance: [before] });
   const prints = workspace.fingerprintDir;
   assert.deepEqual((await readdir(path.join(prints, "templates"))).sort(), ["s-123--2.txt", "s-123.txt"]);
@@ -32,10 +32,10 @@ test("test sessions isolate scanner samples, pending captures, and attendance", 
   assert.equal((await loadIndex(prints)).students[student.studentId].templateFile, student.templateFile);
   assert.equal((await loadIndex(prints)).pending, null);
   await assert.rejects(access(pendingPath(prints)), { code: "ENOENT" });
-  const queue = createBoutyQueue(workspace.queueFile);
-  assert.deepEqual(await queue.attendance(), [before]);
-  assert.deepEqual(await queue.list(), []);
-  await queue.enqueue({ id: "practice", studentId: student.studentId });
+  const attendance = createAttendanceStore(workspace.attendanceFile);
+  assert.deepEqual(await attendance.read(), [before]);
+  await attendance.mark({ ...before, kind: "absent" });
+  assert.deepEqual(await attendance.read(), [{ ...before, kind: "absent" }]);
   await writeFile(templatePath(prints, "s-123.txt"), "changed");
   await clearFingerprints(prints);
   await discardTestWorkspace(options.userDataDir);
@@ -44,7 +44,7 @@ test("test sessions isolate scanner samples, pending captures, and attendance", 
   assert.equal(await readFile(templatePath(live, "s-123.txt"), "utf8"), "primary");
   assert.equal(await readFile(pendingPath(live), "utf8"), "live pending");
   const next = await createTestWorkspace(options);
-  assert.deepEqual(await createBoutyQueue(next.queueFile).attendance(), []);
+  assert.deepEqual(await createAttendanceStore(next.attendanceFile).read(), []);
   assert.equal(await readFile(templatePath(next.fingerprintDir, "s-123.txt"), "utf8"), "primary");
   await discardTestWorkspace(options.userDataDir);
 });

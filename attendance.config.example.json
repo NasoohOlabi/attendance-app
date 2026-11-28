@@ -1,5 +1,5 @@
 {
-  "_note": "Optional scanner and update settings. Sign in to Bouty inside the app.",
+  "_note": "Optional scanner and update settings. Open Settings to sign in with Ashbal.",
   "zk4500Cli": "",
   "scanTimeoutSeconds": 20,
   "syncIntervalSeconds": 60,

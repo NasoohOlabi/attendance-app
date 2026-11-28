@@ -33,6 +33,13 @@ export const test = base.extend({
     const temp = path.join(root, "temp");
     const prints = path.join(home, "Masjid/v1/fingerprints");
     await Promise.all([mkdir(temp, { recursive: true }), mkdir(path.join(prints, "templates"), { recursive: true })]);
+    await writeFile(path.join(prints, "index.json"), JSON.stringify({
+      students: {
+        "bouty:9": { studentId: "bouty:9", studentName: "Website Student" },
+        "bouty:10": { studentId: "bouty:10", studentName: "Another Student" },
+      },
+      pending: null,
+    }));
     const key = path.join(root, "synthetic-key.json");
     const configPath = path.join(root, "attendance.config.json");
     await writeFile(key, JSON.stringify({ client_email: "test@example.invalid", private_key: "synthetic-not-a-real-key" }));
@@ -133,13 +140,11 @@ export const test = base.extend({
       page = await electron.firstWindow();
       page.on("pageerror", (error) => runtimeErrors.push(error.message));
       await expect(page.locator("#settings")).toBeVisible();
-      if (fixtureOptions.signedIn !== false && !(await page.evaluate(() => window.attendance.getState())).bouty?.enabled) {
-        const result = await page.evaluate(() => window.attendance.saveBouty({
-          username: "synthetic-user",
-          password: "synthetic-password",
-          settings: JSON.stringify({ mapping: [], days: {}, presentStatusId: 1, absentStatusId: 2 }),
-        }));
-        expect(result).toEqual({ ok: true });
+      if (fixtureOptions.signedIn !== false && !(await page.evaluate(() => window.attendance.getState())).ashbal?.name) {
+        await page.locator("#settings").click();
+        await page.locator("#sign-in-ashbal").click();
+        await expect(page.locator("#ashbal-status")).toHaveText("Signed in to Ashbal");
+        await page.locator("#cancel").click();
       }
     };
     const stop = async ({ abrupt = false } = {}) => {
@@ -199,8 +204,7 @@ export const test = base.extend({
       async mark(id = "00 00 000 005") {
         driver.enqueue({ matchSid: `s-${id.replaceAll(" ", "-")}` });
       },
-      async seedPrint(id = "00 00 000 005", name = "Website Student") {
-        const file = `s-${id.replaceAll(" ", "-")}.txt`;
+      async seedPrint(id = "00 00 000 005", name = "Website Student", file = "s-" + id.replace(/[: ]/g, "-") + ".txt") {
         const index = await driver.index();
         index.students[id] = { studentId: id, studentName: name, templateFile: file, capturedAt: env.ATTENDANCE_E2E_CLOCK };
         await writeFile(path.join(prints, "templates", file), "synthetic-print");
@@ -224,7 +228,7 @@ export const test = base.extend({
       }
       const disk = {};
       const logNames = await readdir(path.join(home, "Masjid/logs")).catch((error) => { if (error.code === "ENOENT") return []; throw error; });
-      for (const file of ["home/Masjid/attendance-outbox.json", "home/Masjid/scan-times.json", "home/Masjid/v1/fingerprints/index.json", ...logNames.map((name) => `home/Masjid/logs/${name}`)]) {
+      for (const file of ["home/Masjid/v1/config/local-attendance.json", "home/Masjid/scan-times.json", "home/Masjid/v1/fingerprints/index.json", ...logNames.map((name) => `home/Masjid/logs/${name}`)]) {
         try { disk[file] = await readFile(path.join(root, file), "utf8"); }
         catch (error) { if (error.code !== "ENOENT") throw error; }
       }

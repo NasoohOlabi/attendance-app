@@ -24,10 +24,6 @@ test("screens use the selected language and direction", async ({ app }, testInfo
     await expect(page.locator("html")).toHaveAttribute("dir", direction);
     await expect(page.locator("#config")).toBeVisible();
     await capture("settings");
-    await page.locator("#bouty-advanced summary").click();
-    await page.locator("#bouty-advanced summary").scrollIntoViewIfNeeded();
-    await capture("settings-overrides");
-    await page.locator("#bouty-advanced summary").click();
     await page.locator("#clear-prints").scrollIntoViewIfNeeded();
     await capture("settings-scanner");
     await page.locator("#clear-prints").click();
@@ -77,11 +73,11 @@ test.describe("keyboard navigation", () => {
     await expect(page.locator("#manual-pick")).toBeHidden();
     await page.keyboard.press("Control+,");
     await expect(page.locator("#config")).toBeVisible();
-    await page.locator("#bouty-user").focus();
+    await page.locator("#sign-in-ashbal").focus();
     await page.keyboard.press("Tab");
-    await expect(page.locator("#bouty-password")).toBeFocused();
+    await expect(page.locator("#lang-en")).toBeFocused();
     await page.keyboard.press("Shift+Tab");
-    await expect(page.locator("#bouty-user")).toBeFocused();
+    await expect(page.locator("#sign-in-ashbal")).toBeFocused();
     const folder = process.env.ATTENDANCE_UI_EVIDENCE || testInfo.outputPath("screenshots");
     await mkdir(folder, { recursive: true });
     await page.screenshot({ path: path.join(folder, "en-sign-in-keyboard.png"), animations: "disabled" });
@@ -107,7 +103,7 @@ test("populated screens show a matched student and local attendance", async ({ a
   await page.keyboard.press("Control+f");
   await expect(page.locator("#search")).toBeFocused();
   await page.keyboard.type("Website");
-  const choice = page.locator("#list button").filter({ hasText: "90" });
+  const choice = page.locator("#list button").filter({ hasText: "Website Student" });
   await expect(choice).toHaveCount(1);
   await capture("enrollment-results");
   await choice.click();

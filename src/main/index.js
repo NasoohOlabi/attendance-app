@@ -2,13 +2,11 @@ import { access, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, writeF
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, session } from "electron";
+import { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, shell } from "electron";
 import electronUpdater from "electron-updater";
-import { createBoutyClient } from "../bouty.mjs";
-import { createBoutyCredentials, createBoutyQueue, createBoutyRosterCache, parseBoutyMapping } from "../bouty-storage.mjs";
+import { signInWithAshbal } from "../ashbal-oauth.mjs";
+import { createAshbalAccountStore, createAttendanceStore } from "../attendance-storage.mjs";
 import { createTestWorkspace, discardTestWorkspace } from "../test-mode.mjs";
-import { createBoutySync, enqueueBoutyAttendance } from "../bouty-sync.mjs";
-import { applyBoutyProfile, boutySourceLinks, boutyStudentChoices, migrateBoutyPrintLinks, normalizeBoutySourceId, normalizeContactPhone, withStudentPhone } from "../bouty-resolve.mjs";
 import { developmentConfigOptions, legacyUserDataPath, loadConfig, scannerExeInResources, updateChannelPreferencePath } from "../config.mjs";
 import { createCredentialStore, credentialFile } from "../credentials.mjs";
 import { createGoogle } from "../google.mjs";
@@ -18,7 +16,7 @@ import { updaterChannel, updaterErrorDetails, updaterInfoDetails, updaterShouldO
 import { appendScanTrace, beginScanAttempt, mergeCapturedFiles, planScanRetry, runIdentify, SCAN_OUTAGE_MESSAGE, SCAN_RETRY_PAUSE_MS } from "../scan.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  attendanceStamp, boutyProfileId, canonicalPrintStudentId, captureScreen, clearFingerprints, clockFromStamp,
+  attendanceStamp, canonicalPrintStudentId, canonicalStudentId, captureScreen, clearFingerprints, clockFromStamp,
   dropPrintEnrollment, fuzzyStudents, loadIndex, outboxDay, pendingPath, personOnList,
   planBatchFiles, planStudentPrintDelete, putStudent, saveIndex, studentsWithPrints,
   enrollmentTemplateFile, studentKey, studentTemplateNames, templatePath, writeLog,
@@ -71,237 +69,38 @@ const updateState = {
   progress: 0,
   error: "",
 };
-let boutyCredentials = null;
-let boutySync = null;
-let boutyEnabled = false;
-let boutySettings = { mapping: [], days: {}, presentStatusId: 1, absentStatusId: 2 };
-let boutyMessage = "";
-let boutyContext = null;
-let boutySession = null;
-let boutyQueue = null;
-let boutyOwner = null;
-let boutySigningOut = false;
+const dataDir = path.join(homedir(), "Masjid", "v1", "config");
+const accountStore = createAshbalAccountStore(path.join(dataDir, "ashbal-account.enc"), safeStorage);
+const attendanceStore = createAttendanceStore(path.join(dataDir, "local-attendance.json"));
+let ashbalAccount = null;
+let accountOwner = null;
+let signInAttempt = null;
 let present = [];
-let boutyLookupTail = Promise.resolve();
-let boutyAccountVersion = 0;
-const boutyNames = new Map();
-let rosterCache;
-let roster = null;
-let rosterRefresh = null;
 let printBackupPending = false;
 let printBackupRunning = false;
 let printBackupError = false;
 
-function accountKey(username) {
-  return createHash("sha256").update(username.trim().toLowerCase()).digest("hex");
-}
-
-function serialBouty(fn) {
-  const run = boutyLookupTail.then(fn);
-  boutyLookupTail = run.catch(() => {});
-  return run;
-}
-
-function withBoutyLookup(fn) {
-  const version = boutyAccountVersion;
-  return serialBouty(async () => {
-    if (version !== boutyAccountVersion || boutySigningOut) throw new Error("Bouty account changed.");
-    const account = await boutyCredentials?.read();
-    if (!account || !boutySession) throw new Error("Bouty: sign in to look up students.");
-    await boutySession.client.login(account.username, account.password);
-    const result = await boutySession.run(fn);
-    if (boutySigningOut) throw new Error("Bouty account changed.");
-    return result;
+function publishAccount(message = "") {
+  publish({
+    ashbal: {
+      name: ashbalAccount?.name || "",
+      signingIn: Boolean(signInAttempt),
+      message,
+    },
   });
 }
 
-function refreshRoster() {
-  const owner = boutyOwner;
-  const version = boutyAccountVersion;
-  if (!owner || boutySigningOut) return Promise.reject(new Error("Bouty: sign in to look up students."));
-  if (rosterRefresh?.version === version) return rosterRefresh.promise;
-  const promise = (async () => {
-    const students = new Map();
-    for (let page = 1; ; page += 1) {
-      if (version !== boutyAccountVersion || boutySigningOut) throw new Error("Bouty account changed.");
-      const result = await withBoutyLookup((api) => api.rosterProfiles(page));
-      for (const profile of result.students) {
-        if (students.has(profile.id)) throw new Error("Bouty roster changed during refresh.");
-        students.set(profile.id, profile);
-      }
-      if (!result.hasNext) break;
-      if (!result.students.length) throw new Error("Bouty roster changed during refresh.");
-    }
-    return serialBouty(async () => {
-      if (version !== boutyAccountVersion || boutySigningOut) throw new Error("Bouty account changed.");
-      const snapshot = [...students.values()];
-      if (!testSession) await rosterCache.save(owner, snapshot);
-      await exclusive(async () => {
-        if (version !== boutyAccountVersion || boutySigningOut) throw new Error("Bouty account changed.");
-        if (currentConfig) await ensureRoster(currentConfig, snapshot);
-      });
-      roster = snapshot;
-      cached = {};
-      await publishAttendance();
-      return snapshot;
-    });
-  })().finally(() => {
-    if (rosterRefresh?.promise === promise) rosterRefresh = null;
-  });
-  rosterRefresh = { version, promise };
-  return promise;
+async function setAccount(identity) {
+  ashbalAccount = identity;
+  accountOwner = identity ? createHash("sha256").update(JSON.stringify([identity.issuer, identity.sub])).digest("hex") : null;
+  cached = {};
+  publish({ lastMatch: null, present: [], dashboard: [] });
+  await publishAttendance().catch(() => publish({ error: "Could not read local attendance." }));
 }
 
-function loadBoutyProfile(student, { at, scanId }) {
-  const id = canonicalPrintStudentId(student.studentId);
-  if (!id) return;
-  const version = boutyAccountVersion;
-  const key = normalizeBoutySourceId(id);
-  const link = boutySourceLinks(roster).get(key);
-  const profileId = boutyProfileId(link || id);
-  const saved = roster?.find((profile) => profile.id === profileId);
-  const show = (profile) => {
-    if (version !== boutyAccountVersion || !boutyEnabled) return;
-    boutyNames.set(id, profile.studentName);
-    if (state.lastMatch?.scanId !== scanId) return;
-    const testPhone = testSession?.phones.get(profile.id);
-    const match = applyBoutyProfile(state.lastMatch, at, id, testPhone ? withStudentPhone(profile, testPhone) : profile, "bouty");
-    if (match) publish({ lastMatch: match, present: shownPresent() });
-  };
-  if (saved && !net.isOnline()) return show(saved);
-  if (saved) show({ ...saved, phoneMissing: false });
-  void withBoutyLookup((api) => api.student({ studentId: link || id, studentName: student.studentName || "", studentNumber: saved?.studentNumber }))
-    .then(show).catch(() => {
-      if (saved) return show(saved);
-      if (version !== boutyAccountVersion || !boutyEnabled || state.lastMatch?.scanId !== scanId) return;
-      publish({ lastMatch: { ...state.lastMatch, profileStatus: "Bouty student information is unavailable." } });
-    });
-}
-
-async function saveMissingPhone(scanId, value) {
-  const stale = "Scan this student again to save a phone number.";
-  const match = state.lastMatch;
-  if (!scanId || match?.scanId !== scanId || !match.phoneMissing || !match.profileId) return { ok: false, error: stale };
-  const phone = normalizeContactPhone(value);
-  if (!phone) return { ok: false, error: "Enter a valid phone number." };
-  try {
-    const id = match.profileId;
-    if (testSession) {
-      testSession.phones.set(id, phone);
-      publish({ lastMatch: withStudentPhone(match, phone) });
-      return { ok: true };
-    }
-    return await withBoutyLookup(async (api) => {
-      if (state.lastMatch?.scanId !== scanId || !state.lastMatch.phoneMissing) return { ok: false, error: stale };
-      const previous = roster?.find((profile) => profile.id === id);
-      const profile = await api.saveMissingPhone(id, phone, previous?.studentNumber);
-      const phones = profile.fields.filter((field) => field.kind === "phone");
-      const update = (entry) => ({ ...entry, phoneMissing: false,
-        fields: [...entry.fields.filter((field) => field.kind !== "phone"), ...phones] });
-      if (previous) {
-        roster = roster.map((entry) => entry.id === id ? update(entry) : entry);
-        await rosterCache.save(boutyOwner, roster).catch(() => {});
-      }
-      if (state.lastMatch?.scanId === scanId) publish({ lastMatch: update(state.lastMatch) });
-      return { ok: true };
-    });
-  } catch (error) {
-    const messages = {
-      BOUTY_PHONE_REJECTED: "Bouty rejected the phone number. Check it and try again.",
-      BOUTY_PROFILE_REJECTED: "Bouty rejected the student profile. Review it in Bouty.",
-      BOUTY_PHONE_UNCONFIRMED: "Bouty did not confirm the phone number.",
-    };
-    const known = Object.hasOwn(messages, error?.code);
-    const status = Number.isInteger(error?.httpStatus) ? ` (HTTP ${error.httpStatus})` : "";
-    console.error(`Bouty phone save failed: ${known ? error.code : "request failed"}${status}`);
-    return { ok: false, error: known ? messages[error.code] : "Could not save the phone number. Try again." };
-  }
-}
-
-function boutyPublic() {
-  return { enabled: boutyEnabled, message: boutyMessage, ...boutySettings };
-}
-
-function publishBouty(message = boutyMessage) {
-  boutyMessage = message;
-  publish({ bouty: boutyPublic() });
-}
-
-async function setupBouty() {
-  const dir = path.join(homedir(), "Masjid", "v1", "config");
-  const file = path.join(dir, "bouty-settings.json");
-  boutyCredentials = createBoutyCredentials({ file: path.join(dir, "bouty-account.enc"), encryption: safeStorage });
-  try {
-    const saved = JSON.parse(await readFile(file, "utf8"));
-    parseBoutyMapping(saved.mapping);
-    boutySettings = saved;
-  } catch (err) {
-    if (err.code !== "ENOENT") publishBouty("Bouty settings could not be read.");
-  }
-  rosterCache = createBoutyRosterCache(path.join(dir, "bouty-roster.enc"), safeStorage);
-  boutyQueue = createBoutyQueue(path.join(dir, "bouty-outbox.json"));
-  try {
-    const account = await boutyCredentials.read();
-    if (account) {
-      boutyOwner = accountKey(account.username);
-      await boutyQueue.claimLegacy(boutyOwner);
-      roster = await rosterCache.read(boutyOwner);
-      boutyEnabled = true;
-    }
-  } catch {
-    try { await access(path.join(dir, "bouty-account.enc")); boutyEnabled = true; } catch { boutyEnabled = false; }
-    publishBouty("Bouty account could not be opened.");
-  }
-  const browserSession = session.fromPartition("bouty-students");
-  const api = createBoutyClient((url, options) => browserSession.fetch(url, options));
-  let active = false;
-  const clearCookies = () => browserSession.clearStorageData({ storages: ["cookies"] });
-  boutySession = {
-    async signIn(username, password) {
-      active = false;
-      await clearCookies();
-      await api.login(username, password);
-      active = true;
-    },
-    async signOut() {
-      try { if (active) await api.logout(); }
-      catch { /* Local sign-out still works offline. */ }
-      finally { active = false; await clearCookies(); }
-    },
-    async run(fn) {
-      try { return await fn(boutySession.client); }
-      catch (error) {
-        if (error?.code !== "BOUTY_SESSION_EXPIRED") throw error;
-        active = false;
-        const account = await boutyCredentials.read();
-        if (!account || boutySigningOut) throw error;
-        await boutySession.signIn(account.username, account.password);
-        return fn(boutySession.client);
-      }
-    },
-    client: {
-      ...api,
-      async login(username, password) {
-        if (!active) await boutySession.signIn(username, password);
-      },
-    },
-  };
-  boutySync = createBoutySync({
-    queue: boutyQueue,
-    credentials: boutyCredentials,
-    withSession: (run) => serialBouty(async () => {
-      if (!testSession && !switchingMode && !boutySigningOut && boutyEnabled) await boutySession.run(run);
-    }),
-    accountKey: () => boutyOwner,
-    sourceLinks: () => boutySourceLinks(roster),
-    settings: async () => boutySettings,
-    studentName: async (id) => {
-      const index = await loadIndex(currentConfig?.fingerprintDir || path.join(homedir(), "Masjid", "v1", "fingerprints"));
-      return Object.values(index.students).find((student) => canonicalPrintStudentId(student.studentId) === id)?.studentName || "";
-    },
-    onStatus: publishBouty,
-  });
-  return { file };
+async function localStudents(config) {
+  const index = await loadIndex(config.fingerprintDir);
+  return Object.values(index.students).filter((student) => canonicalPrintStudentId(student.studentId));
 }
 
 let state = {
@@ -510,82 +309,70 @@ async function saveUpdateChannelPreference(channel) {
   await rename(temp, file);
 }
 
-function lastMatchOf(student, at, scanned = false) {
-  return { studentName: "", studentId: student?.studentId || "", at, fields: [],
-    ...(scanned ? { scanId: randomUUID() } : {}),
-    profileStatus: "Loading Bouty student information…" };
-}
-
-function shownPresent() {
-  return present.map((person) => ({ ...person, name: boutyNames.get(person.studentId) || person.name }));
+function lastMatchOf(student, at) {
+  return { studentName: student.studentName || "", studentId: student.studentId, at };
 }
 
 async function publishAttendance() {
-  const owner = boutyOwner;
-  const queue = testSession?.queue || boutyQueue;
-  const records = owner ? await queue.attendance() : [];
-  if (queue !== (testSession?.queue || boutyQueue) || owner !== boutyOwner) return;
+  const owner = accountOwner;
+  const store = testSession?.attendance || attendanceStore;
+  const records = owner ? await store.read() : [];
+  if (store !== (testSession?.attendance || attendanceStore) || owner !== accountOwner) return;
   const days = new Map();
-  const links = boutySourceLinks(roster);
-  for (const record of records) {
+  for (const record of records.sort((a, b) => a.at.localeCompare(b.at))) {
     if (record.owner !== owner) continue;
     const day = outboxDay(record.at);
     if (!days.has(day)) days.set(day, new Map());
     const students = days.get(day);
-    const studentId = links.get(normalizeBoutySourceId(record.studentId)) || record.studentId;
-    if (record.kind === "absent") students.delete(studentId);
-    else students.set(studentId, {
-      studentId,
+    if (record.kind === "absent") students.delete(record.studentId);
+    else students.set(record.studentId, {
+      studentId: record.studentId,
       name: record.studentName || record.studentId,
       time: clockFromStamp(attendanceStamp(new Date(record.at))),
     });
   }
+
   present = [...(days.get(outboxDay(new Date()))?.values() || [])];
   const dashboard = [...days].slice(-14).map(([label, students]) => ({ label, count: students.size }));
-  publish({ present: shownPresent(), dashboard });
+  publish({ present, dashboard });
 }
 
 async function recordAttendance(id, kind, at, name) {
-  if (testSession) {
-    await enqueueBoutyAttendance(testSession.queue, boutyOwner, id, kind, at, name);
-  } else {
-    await boutySync.enqueue(id, kind, at, name);
-    void boutySync.sync();
-  }
+  await (testSession?.attendance || attendanceStore).mark({
+    studentId: id, studentName: name, kind, at, owner: accountOwner,
+  });
   await publishAttendance();
 }
 
 async function acceptPresent(student, at = new Date().toISOString()) {
-  const originalId = canonicalPrintStudentId(student?.studentId);
-  const id = boutySourceLinks(roster).get(normalizeBoutySourceId(originalId)) || originalId;
+  const id = canonicalPrintStudentId(student?.studentId);
   if (!id) return { op: "missing-id" };
-  const owner = boutyOwner;
-  if (!owner || boutySigningOut) throw new Error("Bouty: sign in to record attendance.");
+  if (!accountOwner) throw new Error("Sign in with Ashbal to record attendance.");
   await publishAttendance();
-  if (owner !== boutyOwner || boutySigningOut) throw new Error("Bouty: sign in to record attendance.");
   if (present.some((person) => person.studentId === id)) return { op: "already-present" };
-  await recordAttendance(id, "present", at, boutyNames.get(id) || student.studentName);
+  await recordAttendance(id, "present", at, student.studentName);
   return { op: "update" };
 }
 
 async function acceptAbsent(input) {
-  if (!boutyEnabled || !boutyOwner || boutySigningOut) return { ok: false, error: "Bouty: sign in to record attendance." };
-  const person = personOnList(shownPresent(), input);
+  if (!accountOwner) return { ok: false, error: "Sign in with Ashbal to record attendance." };
+  await publishAttendance();
+  const person = personOnList(present, input);
   if (!person) return { ok: false, error: "That student is not on today's list." };
   await recordAttendance(person.studentId, "absent", new Date().toISOString(), person.name);
   return { ok: true };
 }
 
 function markDetail(plan) {
-  if (plan.op === "update") return testSession ? "Attendance recorded in test mode." : "Attendance queued for Bouty.";
+  if (plan.op === "update") return testSession ? "Attendance recorded in test mode." : "Attendance saved on this device.";
   if (plan.op === "already-present") return "Already here today.";
-  if (plan.op === "missing-id") return "This student has no Marif id.";
+  if (plan.op === "missing-id") return "This student has no ID.";
   return plan.error || "";
 }
 
 function showPending(gen, reason = "") {
   cached = {};
-  publish({ phase: "pending", headline: "New fingerprint", detail: reason || "Search Bouty for the student.", error: "", canCloseSettings: true, enroll: null }, gen);
+  publish({ phase: "pending", headline: "New fingerprint", detail: reason || "Choose who this print belongs to.", error: "", canCloseSettings: true, enroll: null }, gen);
 }
 
 async function restorePending(config, gen) {
@@ -753,7 +540,7 @@ async function handleCapture(config, result, body, gen, scanImage) {
     const extra = markDetail(plan);
     const detail = [`Matched ${who}`, extra].filter(Boolean).join(" ");
     const matchedAt = new Date().toISOString();
-    const match = lastMatchOf(student, matchedAt, true);
+    const match = lastMatchOf(student, matchedAt);
     publish(
       {
         phase: pause ? state.phase : "ready",
@@ -763,11 +550,10 @@ async function handleCapture(config, result, body, gen, scanImage) {
         scanImage,
         scanImages: [],
         error: plan.error || (plan.op === "missing-id" ? extra : ""),
-        present: shownPresent(),
+        present,
       },
       gen,
     );
-    if (boutyEnabled) loadBoutyProfile(student, match);
     return;
   }
   if (!decision.picker) {
@@ -868,18 +654,6 @@ async function runLoop(config, gen, restore = true) {
   }
 }
 
-async function ensureRoster(config, profiles = roster) {
-  try {
-    const index = await loadIndex(config.fingerprintDir);
-    if (migrateBoutyPrintLinks(index, profiles)) {
-      await saveIndex(config.fingerprintDir, index);
-      requestPrintBackup();
-    } else await writeLog(config.fingerprintDir, index);
-  } catch (err) {
-    console.error(err);
-  }
-}
-
 function requestPrintBackup() {
   if (testSession) return;
   printBackupPending = true;
@@ -943,7 +717,7 @@ async function startLoop() {
     return;
   }
   currentConfig = config;
-  await exclusive(() => ensureRoster(config));
+  await exclusive(async () => writeLog(config.fingerprintDir, await loadIndex(config.fingerprintDir)));
   requestPrintBackup();
   await resumeScanner(config, gen, { restorePendingScan: true, ...(dropGallery ? { scanImage: "" } : {}) });
 }
@@ -957,7 +731,7 @@ async function resumeScanner(config, gen, { restorePendingScan = false, ...view 
     detail: "Listening",
     fingerprintDir: config.fingerprintDir,
     config: publicConfig(config),
-    present: shownPresent(),
+    present,
     canCloseSettings: true,
     error: "",
     enroll: null,
@@ -1136,9 +910,9 @@ async function finishEnroll() {
   });
 }
 
-async function assignStudent(key) {
+async function assignStudent(student) {
   if (!currentConfig) throw new Error("The app is still starting.");
-  const student = cached[key];
+  if (!accountOwner) throw new Error("Sign in with Ashbal to enroll fingerprints.");
   if (!student) throw new Error("Choose a student from the list.");
   const config = currentConfig;
   const batchSave = collecting && batch.length > 0;
@@ -1177,7 +951,7 @@ async function assignStudent(key) {
   const linked = {
     phase: "ready",
     headline: "Place a finger",
-    lastMatch: lastMatchOf(draft, draft.capturedAt, true),
+    lastMatch: lastMatchOf(draft, draft.capturedAt),
   };
   const plan = await acceptPresent(draft).catch((error) => ({ error: error.message }));
   const extra = markDetail(plan) || "Saved on this computer.";
@@ -1193,10 +967,9 @@ async function assignStudent(key) {
     error: "",
     enroll: null,
     scanImages: [],
-    present: shownPresent(),
+    present,
     ...(hadGallery ? { scanImage: scanImageUrl() } : {}),
   });
-  if (boutyEnabled) loadBoutyProfile(draft, linked.lastMatch);
   console.log(`linked ${who} file=${draft.templateFile} scans=${savedCount}`);
 }
 
@@ -1319,11 +1092,8 @@ async function finishLocalPrintWipe(config) {
   collecting = false;
   clearBatchImages();
   allowedImage = "";
-  const removed = await clearFingerprints(config.fingerprintDir);
-  for (const student of Object.values(cached)) {
-    student.templateFile = "";
-    student.capturedAt = "";
-  }
+  const removed = await clearFingerprints(config.fingerprintDir, { keepStudents: true });
+  cached = {};
   console.log(`cleared fingerprints removed=${removed}`);
   publish({
     phase: "config",
@@ -1342,52 +1112,39 @@ function rememberScreen() {
   savedScreen = { phase: state.phase, headline: state.headline, detail: state.detail };
 }
 
-function resetBoutyView() {
-  boutyAccountVersion += 1;
-  boutyNames.clear();
-  cached = {};
-  publish({ lastMatch: null });
-}
-
 const modeBusy = "Changing test mode. Wait for the scanner to finish.";
 
 async function changeTestMode(enabled) {
   if (typeof enabled !== "boolean" || switchingMode) return { ok: false, error: modeBusy };
+  if (signInAttempt) return { ok: false, error: "Finish Ashbal sign-in first." };
   if (enabled === Boolean(testSession)) return { ok: true };
-  if (!currentConfig || !boutyContext || state.phase !== "config") return { ok: false, error: "Open Settings to change test mode." };
+  if (!currentConfig || state.phase !== "config") return { ok: false, error: "Open Settings to change test mode." };
   switchingMode = true;
   try {
     await Promise.allSettled([...activeRequests]);
-    if (enabled && !boutyOwner) return { ok: false, error: "Sign in to Bouty before starting test mode." };
+    if (enabled && !accountOwner) return { ok: false, error: "Sign in with Ashbal before starting test mode." };
     if (state.phase !== "config") return { ok: false, error: "Open Settings to change test mode." };
     generation += 1;
     await loopDone;
-    await rosterRefresh?.promise.catch(() => {});
-    await boutyLookupTail;
     await lock;
     if (enabled && (pending || collecting)) throw new Error("Finish or discard the current enrollment before starting test mode.");
     const userDataDir = app.getPath("userData");
     const live = testSession?.live;
     if (enabled) {
       await discardTestWorkspace(userDataDir);
-      const attendance = (await boutyQueue.attendance()).filter((record) => record.owner === boutyOwner);
+      const attendance = (await attendanceStore.read()).filter((record) => record.owner === accountOwner);
       const workspace = await createTestWorkspace({ userDataDir, fingerprintDir: currentConfig.fingerprintDir, attendance });
       testSession = {
         root: workspace.root,
-        queue: createBoutyQueue(workspace.queueFile),
-        phones: new Map(),
-        live: { config: currentConfig, roster, match: state.lastMatch, image: allowedImage, trace: state.trace, names: new Map(boutyNames) },
+        attendance: createAttendanceStore(workspace.attendanceFile),
+        live: { config: currentConfig, match: state.lastMatch, image: allowedImage, trace: state.trace },
       };
       currentConfig = { ...currentConfig, fingerprintDir: workspace.fingerprintDir, fingerprintSheetGid: null };
     } else {
       await discardTestWorkspace(userDataDir);
       currentConfig = live.config;
-      roster = live.roster;
       testSession = null;
     }
-    boutyAccountVersion += 1;
-    boutyNames.clear();
-    if (live) for (const [id, name] of live.names) boutyNames.set(id, name);
     savedScreen = null;
     cached = {};
     pending = null;
@@ -1398,7 +1155,7 @@ async function changeTestMode(enabled) {
     scanFailStreak = 0;
     pause = false;
     await resumeScanner(currentConfig, generation, { lastMatch: live?.match || null, trace: live?.trace || [], scanImage: scanImageUrl() });
-    await publishAttendance().catch((error) => publish({ error: error.message }));
+    await exclusive(publishAttendance).catch((error) => publish({ error: error.message }));
     return { ok: true };
   } catch (error) {
     // Keep the current workspace active and paused in Settings so the user can retry.
@@ -1408,7 +1165,6 @@ async function changeTestMode(enabled) {
   } finally {
     switchingMode = false;
     if (!enabled && !testSession && !quitRequested) {
-      void boutySync.sync();
       void syncPrintBackup();
     }
   }
@@ -1421,7 +1177,7 @@ function registerIpc() {
     return modeRequest;
   });
   ipcMain.handle("getState", () => state);
-  const liveSettings = new Set(["saveConfig", "saveBouty", "signOutBouty", "updateAction"]);
+  const liveSettings = new Set(["saveConfig", "signInAshbal", "signOutAshbal", "updateAction"]);
   function handle(channel, handler) {
     ipcMain.handle(channel, (...args) => {
       if (switchingMode || quitRequested) return { ok: false, error: modeBusy };
@@ -1431,128 +1187,95 @@ function registerIpc() {
       return request.finally(() => activeRequests.delete(request));
     });
   }
-  handle("saveBouty", (_event, input) => serialBouty(async () => {
+  handle("signInAshbal", async () => {
+    if (signInAttempt || ashbalAccount || state.phase !== "config") return;
+    const attempt = new AbortController();
+    signInAttempt = attempt;
+    publishAccount();
+    let message = "";
     try {
-      if (!boutyContext) throw new Error("Bouty is still starting.");
-      const settings = JSON.parse(String(input?.settings || ""));
-      parseBoutyMapping(settings.mapping);
-      if (!settings.days || Array.isArray(settings.days) || typeof settings.days !== "object" ||
-          !Number.isSafeInteger(settings.presentStatusId) || settings.presentStatusId < 1 ||
-          !Number.isSafeInteger(settings.absentStatusId) || settings.absentStatusId < 1 ||
-          Object.entries(settings.days).some(([date, id]) => !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isSafeInteger(id) || id < 1)) {
-        throw new Error("Invalid Bouty settings.");
-      }
-      if (input?.password) {
-        if (boutyEnabled) throw new Error("Sign out before using a different Bouty account.");
-        await boutySession.signIn(input.username, input.password);
-        try { await boutyCredentials.save({ username: input.username, password: input.password }); }
-        catch (error) { await boutySession.signOut(); throw error; }
-        boutyOwner = accountKey(input.username);
-        boutyEnabled = true;
-        resetBoutyView();
-        roster = await rosterCache.read(boutyOwner);
-        await publishAttendance();
-      } else if (!boutyEnabled) throw new Error("Enter the Bouty username and password.");
-      const temporary = `${boutyContext.file}.tmp`;
-      await mkdir(path.dirname(boutyContext.file), { recursive: true });
-      await writeFile(temporary, JSON.stringify(settings), { mode: 0o600 });
-      await rename(temporary, boutyContext.file);
-      boutySettings = settings;
-      publishBouty("");
-      void boutySync.sync();
-      if (!roster) void refreshRoster().catch(() => {});
-      return { ok: true };
-    } catch (error) { return { ok: false, error: error.message }; }
-  }));
-  handle("signOutBouty", async () => {
-    if (boutySigningOut) return { ok: false, error: "Bouty is signing out." };
-    boutySigningOut = true;
-    try {
-      return await serialBouty(async () => {
-        await boutyCredentials.clear();
-        await rosterCache.clear().catch(() => {});
-        roster = null;
-        boutyOwner = null;
-        boutyEnabled = false;
-        resetBoutyView();
-        await publishAttendance();
-        publishBouty("");
-        await boutySession.signOut();
-        return { ok: true };
+      const identity = await signInWithAshbal({
+        openBrowser: (url) => shell.openExternal(url),
+        fetch: (url, options) => net.fetch(url, options),
+        signal: attempt.signal,
       });
-    } catch (error) { return { ok: false, error: error.message }; }
-    finally { boutySigningOut = false; }
-  });
-  handle("updateAction", () => updateAction());
-  handle("saveMissingPhone", (_event, scanId, phone) => saveMissingPhone(scanId, phone));
-  handle("boutyRoster", async (_event, { query, page = 1, refresh } = {}) => {
-    if (!boutyOwner || boutySigningOut) return { error: "Bouty: sign in to look up students." };
-    let notice = "";
-    const version = boutyAccountVersion;
-    try {
-      if (refresh || !roster) await refreshRoster();
-    } catch {
-      notice = "Showing saved Bouty students.";
-    }
-    if (version !== boutyAccountVersion || boutySigningOut) return { error: "Bouty account changed." };
-    if (!roster) return { error: "Connect to Bouty to save the student list for offline use." };
-    const text = String(query || "").trim().slice(0, 120);
-    const students = roster.map(({ id, rosterName, studentName, studentNumber }) =>
-      ({ id, studentName: rosterName || studentName, studentNumber, studentId: studentNumber }));
-    const filtered = text ? fuzzyStudents(students, text) : students;
-    const number = Number.isSafeInteger(page) && page > 0 ? page : 1;
-    return { students: filtered.slice((number - 1) * 15, number * 15), hasNext: filtered.length > number * 15, notice };
-  });
-  handle("boutyStudent", async (_event, { id, studentNumber } = {}) => {
-    const config = currentConfig;
-    const version = boutyAccountVersion;
-    if (!config || !boutyOwner || boutySigningOut) return { error: "Bouty: sign in to look up students." };
-    const saved = roster?.find((entry) => entry.id === Number(id));
-    try {
-      const profile = net.isOnline() || !saved
-        ? await withBoutyLookup((api) => api.studentById(id, String(studentNumber || "").slice(0, 32))).catch((error) => {
-          if (!saved) throw error;
-          return saved;
-        })
-        : saved;
-      if (version !== boutyAccountVersion || boutySigningOut) return { error: "Bouty account changed." };
-      const studentId = `bouty:${profile.id}`;
-      boutyNames.set(studentId, profile.studentName);
-      return { studentName: profile.studentName, studentId, studentNumber: profile.studentNumber || String(profile.id), fields: profile.fields };
+      await exclusive(async () => {
+        attempt.signal.throwIfAborted();
+        try { await accountStore.save(identity, attempt.signal); }
+        catch { throw new Error("Could not save the Ashbal account on this device."); }
+        await setAccount(identity);
+      });
     } catch (error) {
-      return { error: error?.message?.startsWith("Bouty") ? error.message : "Bouty student information is unavailable." };
+      if (!attempt.signal.aborted) message = error.message;
+    } finally {
+      signInAttempt = null;
+      publishAccount(message);
     }
+  });
+  handle("cancelAshbalSignIn", () => signInAttempt?.abort());
+  handle("signOutAshbal", () => exclusive(async () => {
+    if (signInAttempt || state.phase !== "config") return;
+    try {
+      await accountStore.clear();
+      await setAccount(null);
+      publishAccount();
+    } catch {
+      publishAccount("Could not sign out of Ashbal on this device.");
+    }
+  }));
+  handle("updateAction", () => updateAction());
+  handle("studentRoster", async (_event, { query, page = 1 } = {}) => {
+    const config = currentConfig;
+    const owner = accountOwner;
+    if (!config || !owner) return { error: "Sign in with Ashbal to look up students." };
+    const roster = await localStudents(config).catch(() => null);
+    if (!roster) return { error: "Could not read the local student list." };
+    const students = fuzzyStudents(roster, String(query || "").trim().slice(0, 120));
+    if (owner !== accountOwner || config !== currentConfig) return { students: [] };
+    const number = Number.isSafeInteger(page) && page > 0 ? page : 1;
+    return {
+      students: students.slice((number - 1) * 15, number * 15).map(({ studentId, studentName }) => ({ studentId, studentName })),
+      hasNext: students.length > number * 15,
+    };
   });
   handle("filter", async (_event, query) => {
     const config = currentConfig;
-    const version = boutyAccountVersion;
-    if (!config || !boutyOwner || boutySigningOut) return { students: [], error: "Bouty: sign in to look up students." };
+    const owner = accountOwner;
+    if (!config || !owner) return { students: [], error: "Sign in with Ashbal to look up students." };
+    const choices = await localStudents(config).catch(() => null);
+    if (!choices) return { students: [], error: "Could not read the local student list." };
+    const names = await listTemplateNames(config);
+    if (owner !== accountOwner || config !== currentConfig) return { students: [] };
+    const matches = fuzzyStudents(choices, String(query || "").trim().slice(0, 120));
+    return { students: matches.map((student) => {
+      const key = studentKey(student);
+      cached[key] = student;
+      const printCount = studentTemplateNames(student, names).length;
+      return { key, studentId: student.studentId, studentName: student.studentName, printCount };
+    }) };
+  });
+  handle("enrollNewStudent", async (_event, input) => {
     try {
-      const profiles = roster ?? await refreshRoster();
-      const index = await loadIndex(config.fingerprintDir);
-      const names = await listTemplateNames(config);
-      if (version !== boutyAccountVersion || boutySigningOut || currentConfig !== config) return { students: [] };
-      const choices = boutyStudentChoices(profiles, index.students);
-      const text = String(query || "").trim().slice(0, 120);
-      const numbers = new Map(profiles.map((profile) => [profile.id, profile.studentNumber]));
-      const matches = fuzzyStudents(choices, text);
-      const found = new Set(matches);
-      for (const student of choices) {
-        if (text && numbers.get(student.siteId) === text && !found.has(student)) matches.unshift(student);
-      }
-      return { students: matches.map((student) => {
-        const key = `bouty:${student.siteId}`;
-        cached[key] = student;
-        const printCount = studentTemplateNames(student, names).length;
-        return { key, studentId: numbers.get(student.siteId) || String(student.siteId), studentName: student.studentName, printCount };
-      }) };
-    } catch {
-      return { students: [], error: "Connect to Bouty to save the student list for offline use." };
+      await exclusive(async () => {
+        if (state.phase !== "pending" || !currentConfig) throw new Error("No fingerprint is waiting.");
+        const name = typeof input?.studentName === "string" ? input.studentName.trim() : "";
+        const id = typeof input?.studentId === "string" ? canonicalStudentId(input.studentId) : "";
+        if (!name || name.length > 120 || !id || id.length > 40) throw new Error("Enter a name and a numeric student ID.");
+        const existing = await localStudents(currentConfig);
+        if (existing.some((student) => canonicalPrintStudentId(student.studentId) === id)) {
+          throw new Error("A student already uses this ID. Choose them from the list.");
+        }
+        await assignStudent({ studentId: id, studentName: name });
+      });
+      return { ok: true };
+    } catch (error) {
+      publish({ phase: pending ? "pending" : state.phase, error: error.message });
+      return { ok: false, error: error.message };
     }
   });
   handle("assign", async (_event, key) => {
     try {
-      await exclusive(() => assignStudent(key));
+      await exclusive(() => assignStudent(Object.hasOwn(cached, key) ? cached[key] : null));
       return { ok: true };
     } catch (err) {
       publish({
@@ -1605,12 +1328,13 @@ function registerIpc() {
     publish({
       phase: "config",
       headline: "Setup",
-      detail: "Bouty account and scanner.",
+      detail: "Ashbal account and scanner.",
       error: "",
       canCloseSettings: true,
     });
   });
   handle("closeSettings", () => {
+    signInAttempt?.abort();
     if (!currentConfig) return;
     pause = false;
     if (pending) {
@@ -1632,6 +1356,7 @@ function registerIpc() {
     });
   });
   handle("openPrints", () => {
+    signInAttempt?.abort();
     if (state.phase === "linking") return;
     rememberScreen();
     pause = true;
@@ -1689,6 +1414,7 @@ function registerIpc() {
   });
   handle("saveConfig", async (_event, input) => {
     try {
+      signInAttempt?.abort();
       const prev = loadConfig(configOptions());
       const scannerPath = String(input?.zk4500Cli || "").trim();
       await writeConfigFile(prev, {
@@ -1708,17 +1434,19 @@ function registerIpc() {
       return { ok: false, error: err.message };
     }
   });
-  handle("markPresent", async (_event, student) => {
-    const at = new Date().toISOString();
+  handle("markPresent", async (_event, id) => {
     try {
-      const result = await exclusive(() => acceptPresent(student, at));
-      if (result?.op === "missing-id") return { ok: false, error: "This student has no Bouty ID." };
-      const match = lastMatchOf(student, at);
-      publish({ lastMatch: { ...match, studentName: student.studentName || match.studentName,
-        fields: student.fields || match.fields, profileStatus: "" } });
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: err.message };
+      return await exclusive(async () => {
+        if (!currentConfig) throw new Error("The app is still starting.");
+        const student = (await localStudents(currentConfig)).find((entry) => entry.studentId === id);
+        if (!student) throw new Error("Choose a student from the list.");
+        const at = new Date().toISOString();
+        await acceptPresent(student, at);
+        publish({ lastMatch: lastMatchOf(student, at) });
+        return { ok: true };
+      });
+    } catch (error) {
+      return { ok: false, error: error.message };
     }
   });
   handle("undoAttendance", async (_event, input) => {
@@ -1784,20 +1512,19 @@ if (!app.requestSingleInstanceLock()) {
       updateState.version = app.getVersion();
       state.appVersion = app.getVersion();
       setupAutoUpdater();
-      boutyContext = await setupBouty();
-      publishBouty();
+      try {
+        await setAccount(await accountStore.read());
+        publishAccount();
+      } catch {
+        publishAccount("The saved Ashbal account could not be opened.");
+      }
       await createWindow();
       await startLoop();
-      await publishAttendance();
-      if (boutyOwner && !roster) void refreshRoster().catch(() => {});
       if (app.isPackaged) setTimeout(() => checkForUpdates(), 5000);
-      void boutySync.sync();
       setInterval(() => {
         if (switchingMode || quitRequested) return;
-        if (!testSession) void boutySync.sync();
         void syncPrintBackup();
-        if (boutyOwner && !roster && net.isOnline()) void refreshRoster().catch(() => {});
-        void publishAttendance().catch((error) => publishBouty(error.message));
+        void exclusive(publishAttendance).catch(() => publish({ error: "Could not read local attendance." }));
       }, (currentConfig?.syncIntervalSeconds || 60) * 1000).unref();
     } catch (err) {
       console.error(err);
@@ -1817,7 +1544,8 @@ if (!app.requestSingleInstanceLock()) {
     quitRequested = true;
     appRunning = false;
     generation += 1;
-    Promise.allSettled([identifyPromise, loopDone, boutyLookupTail, rosterRefresh?.promise, ...activeRequests, modeRequest]).then(async () => {
+    signInAttempt?.abort();
+    Promise.allSettled([identifyPromise, loopDone, lock, ...activeRequests, modeRequest]).then(async () => {
       if (testSession) await discardTestWorkspace(app.getPath("userData"));
     }).catch((error) => console.error(error.message)).finally(() => app.quit());
   });

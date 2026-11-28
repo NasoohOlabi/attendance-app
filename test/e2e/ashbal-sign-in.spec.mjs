@@ -1,0 +1,87 @@
+import { access, readFile } from "node:fs/promises";
+import path from "node:path";
+import { test, expect } from "./fixtures/app.mjs";
+
+test.use({ fixtureOptions: { signedIn: false } });
+
+test("Ashbal browser sign-in validates the callback and persists only local identity", async ({ app }) => {
+  const { page } = app;
+  await app.electron.evaluate(() => { globalThis.ashbalTestHold = true; });
+  await page.locator("#settings").click();
+  await expect(page.locator("#config input[type=password]")).toHaveCount(0);
+  await page.locator("#sign-in-ashbal").click();
+  await expect(page.locator("#ashbal-status")).toHaveText("Complete sign-in in your browser.");
+  await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalTestLaunches)).toBe(1);
+  expect(await app.electron.evaluate(() => globalThis.ashbalComplete({ state: "wrong-state" }))).toBe(400);
+  expect(await app.electron.evaluate(() => globalThis.ashbalComplete({ iss: "https://invalid.example/api/auth" }))).toBe(400);
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestExchanges)).toBe(0);
+  expect(await app.electron.evaluate(() => globalThis.ashbalComplete())).toBe(200);
+  await expect(page.locator("#ashbal-name")).toHaveText("Ashbal Example");
+  expect((await app.state()).ashbal).toEqual({ name: "Ashbal Example", signingIn: false, message: "" });
+
+  const file = path.join(app.home, "Masjid/v1/config/ashbal-account.enc");
+  const encrypted = await readFile(file);
+  expect(encrypted.includes("test-account")).toBe(false);
+  expect(await app.electron.evaluate(async ({ safeStorage }, bytes) => {
+    const decrypted = await safeStorage.decryptStringAsync(Buffer.from(bytes));
+    return Object.keys(JSON.parse(decrypted.result)).sort();
+  }, [...encrypted])).toEqual(["issuer", "name", "sub"]);
+
+  await app.restart();
+  await app.page.locator("#settings").click();
+  await expect(app.page.locator("#ashbal-name")).toHaveText("Ashbal Example");
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestLaunches)).toBe(0);
+  await app.page.locator("#sign-out-ashbal").click();
+  await expect(app.page.locator("#ashbal-status")).toHaveText("Signed out of Ashbal");
+  await expect(access(file)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+test("declined and cancelled Ashbal sign-ins leave the app signed out", async ({ app }) => {
+  const { page } = app;
+  await app.electron.evaluate(() => { globalThis.ashbalTestHold = true; });
+  await page.locator("#settings").click();
+  await page.locator("#sign-in-ashbal").click();
+  await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalTestLaunches)).toBe(1);
+  expect(await app.electron.evaluate(() => globalThis.ashbalComplete({ code: null, error: "access_denied" }))).toBe(400);
+  await expect(page.locator("#ashbal-status")).toHaveText("Ashbal sign-in was declined.");
+
+  await page.locator("#sign-in-ashbal").click();
+  await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalTestLaunches)).toBe(2);
+  await page.locator("#cancel-ashbal-sign-in").click();
+  await expect(page.locator("#ashbal-status")).toHaveText("Signed out of Ashbal");
+  expect(await app.electron.evaluate(async () => {
+    try { await globalThis.ashbalComplete(); return true; }
+    catch { return false; }
+  })).toBe(false);
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestExchanges)).toBe(0);
+});
+
+test("local attendance stays with the Ashbal account that recorded it", async ({ app }) => {
+  const { page } = app;
+  const openSettings = () => page.locator("#settings").click();
+  const signIn = async (name) => {
+    await page.locator("#sign-in-ashbal").click();
+    await expect(page.locator("#ashbal-name")).toHaveText(name);
+    await page.locator("#cancel").click();
+  };
+  const signOut = async () => {
+    await openSettings();
+    await page.locator("#sign-out-ashbal").click();
+    await expect(page.locator("#ashbal-status")).toHaveText("Signed out of Ashbal");
+  };
+
+  await openSettings();
+  await signIn("Ashbal Example");
+  await page.locator("#mark-manual").click();
+  await page.locator("#manual-list").getByRole("button", { name: /Website Student/ }).click();
+  await page.locator("#confirm-ok").click();
+  await expect(page.locator("#today-count")).toHaveText("1");
+  await signOut();
+  await app.electron.evaluate(() => { globalThis.ashbalTestSubject = "other-account"; });
+  await signIn("Other Account");
+  await expect(page.locator("#today-count")).toHaveText("0");
+  await signOut();
+  await app.electron.evaluate(() => { globalThis.ashbalTestSubject = "test-account"; });
+  await signIn("Ashbal Example");
+  await expect(page.locator("#today-list")).toContainText("Website Student");
+});

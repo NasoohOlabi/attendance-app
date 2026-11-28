@@ -690,7 +690,7 @@ input[type="text"], input[type="search"], input[type="password"], input[type="te
   border-inline-start: 3px solid var(--green);
 }
 #manual-pick { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
-#bouty-roster-actions { flex-wrap: wrap; }
+#roster-actions { flex-wrap: wrap; }
 #confirm-id { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
 #list, #prints-list, #manual-list {
   list-style: none;
@@ -791,33 +791,6 @@ input[type="text"], input[type="search"], input[type="password"], input[type="te
 .confirm-card .actions .danger { min-width: 108px; }
 .confirm-card .danger { align-self: auto; }
 
-#last:has(#phone-warning:not([hidden])) { border-inline-start-color: #c9001a; }
-#phone-warning {
-  margin-block-start: 10px;
-  padding: 6px 10px;
-  background: #c9001a;
-  color: #fff;
-  font-weight: 700;
-  text-align: start;
-}
-#phone-prompt {
-  position: fixed;
-  z-index: 3;
-  inset-inline-end: 20px;
-  inset-block-end: 64px;
-  display: grid;
-  gap: 8px;
-  width: min(320px, calc(100vw - 40px));
-  padding: 16px;
-  border: 2px solid #c9001a;
-  border-radius: 10px;
-  background: #fff;
-  box-shadow: 0 6px 24px #221e1933;
-  -webkit-app-region: no-drag;
-}
-#phone-prompt-title, #phone-error { color: #a60016; }
-#phone-prompt p { margin: 0; overflow-wrap: anywhere; }
-#phone-prompt .actions { justify-content: flex-end; }
 .primary:hover { background: var(--green-dark); }
 .secondary { background: transparent; border-color: var(--line); }
 .secondary[aria-pressed="true"] {
@@ -826,7 +799,11 @@ input[type="text"], input[type="search"], input[type="password"], input[type="te
   border-color: var(--green);
 }
 .field { display: block; min-width: 0; }
-#bouty-fields { display: flex; flex-direction: column; gap: 14px; }
+#ashbal-fields { display: flex; flex-direction: column; gap: 8px; }
+#ashbal-fields > p { margin: 0; }
+#ashbal-name { font-weight: 700; }
+#new-student-form { display: grid; gap: 8px; padding-block: 8px; }
+#new-student-form button { justify-self: start; }
 .settings-tabs {
   display: flex;
   gap: 4px;
@@ -922,7 +899,6 @@ input[type="text"], input[type="search"], input[type="password"], input[type="te
   gap: 10px;
 }
 .settings-inline-actions > button { flex: 0 1 auto; }
-#bouty-settings { width: 100%; min-height: 180px; font-family: monospace; }
 .account-card { padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
 #config details {
   border: 1px solid var(--line);
@@ -947,12 +923,6 @@ input[type="text"], input[type="search"], input[type="password"], input[type="te
   flex: 1;
   min-width: 0;
   margin-top: 0;
-}
-.app:has(#config:not([hidden])) footer,
-.app:has(#pending:not([hidden])) footer,
-.app:has(#prints:not([hidden])) footer {
-  width: min(760px, 100%);
-  align-self: center;
 }
 .lang {
   display: flex;
@@ -994,14 +964,6 @@ html[lang="ar"] .confirm-card h2 {
   text-transform: none;
 }
 .browse { flex: none; white-space: nowrap; }
-footer {
-  margin-top: auto;
-  color: var(--muted);
-  font-size: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
 @media (max-width: 760px) {
   .app > header {
     inset-block: var(--caption) auto;
@@ -1062,19 +1024,6 @@ footer {
 .manual-search { display: grid; gap: 6px; margin-top: 16px; }
 .manual-search-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
 .manual-search-controls #manual-search { flex: 1 1 110px; width: auto; min-width: 0; margin: 0; }
-#bouty-advanced { border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
-#bouty-advanced > .detail { margin-block: 12px; }
-.bouty-setting-group { border-top: 1px solid var(--line); padding-block: 16px; }
-.bouty-setting-group h2 { font-size: 16px; margin: 0 0 6px; }
-.override-list { display: grid; gap: 12px; margin-block: 12px; }
-.override-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
-.override-row .field, .override-codes .field { min-width: 0; margin: 0; }
-#bouty-advanced input { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper, #fff); }
-.override-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
-@media (max-width: 760px) {
-  .override-row { grid-template-columns: minmax(0, 1fr); }
-  .override-row > button { justify-self: start; }
-}
 @media (min-width: 761px) {
   #ready:has(#last:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr) minmax(0, .9fr); }
 }

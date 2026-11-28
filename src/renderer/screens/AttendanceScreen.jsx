@@ -32,10 +32,9 @@ export function AttendanceScreen(props) {
       <div id="manual-pick" hidden>
         <p id="manual-empty" class="detail" aria-live="polite" hidden></p>
         <ul id="manual-list"></ul>
-        <div id="bouty-roster-actions" class="actions" hidden>
-          <Button id="bouty-roster-prev" class="secondary" type="button" data-i18n="Previous">Previous</Button>
-          <Button id="bouty-roster-next" class="secondary" type="button" data-i18n="Next">Next</Button>
-          <Button id="bouty-roster-refresh" class="secondary" type="button" data-i18n="Refresh">Refresh</Button>
+        <div id="roster-actions" class="actions" hidden>
+          <Button id="roster-prev" class="secondary" type="button" data-i18n="Previous">Previous</Button>
+          <Button id="roster-next" class="secondary" type="button" data-i18n="Next">Next</Button>
         </div>
       </div>
       <img id="finger-ready" class="finger" data-i18n-alt="Scanned finger" alt="Scanned finger" hidden />
@@ -50,20 +49,6 @@ export function AttendanceScreen(props) {
           <p class="label" data-i18n="Student details">Student details</p>
           <strong id="last-name" dir="auto"></strong>
           <p id="last-meta" class="profile-meta"></p>
-          <Button id="phone-warning" type="button" aria-controls="phone-prompt" aria-expanded="false" data-i18n="Phone number is missing" hidden>Phone number is missing</Button>
-          <div id="last-chips" class="profile-chips" hidden></div>
-          <dl id="last-fields" class="profile-fields" hidden></dl>
-          <form id="phone-prompt" role="dialog" aria-labelledby="phone-prompt-title" hidden>
-            <strong id="phone-prompt-title" data-i18n="Phone number is missing">Phone number is missing</strong>
-            <p id="phone-student" dir="auto"></p>
-            <label for="phone-number" data-i18n="Contact phone number">Contact phone number</label>
-            <input id="phone-number" type="tel" dir="ltr" maxlength="40" autocomplete="off" />
-            <p id="phone-error" role="alert" hidden></p>
-            <div class="actions">
-              <Button id="phone-skip" type="button" class="secondary" data-i18n="Skip">Skip</Button>
-              <Button id="phone-save" type="submit" class="primary" data-i18n="Save number" disabled>Save number</Button>
-            </div>
-          </form>
         </article>
         <ScanTrace />
       </div>

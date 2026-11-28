@@ -1,6 +1,6 @@
 import { askConfirm, closeConfirm } from "./ConfirmationDialog.jsx";
 import { setAttendanceState, setLanguage } from "./state.js";
-import { applyDom, profileFieldLabel, profileFieldValue, setFont, setLang, translate } from "./i18n.js";
+import { applyDom, setFont, setLang, translate } from "./i18n.js";
 import { fingerCue, matchTime, screenForPhase } from "./view.js";
 
 const ready = document.querySelector("#ready");
@@ -17,24 +17,11 @@ const printsPending = document.querySelector("#prints-pending");
 const last = document.querySelector("#last");
 const lastName = document.querySelector("#last-name");
 const lastMeta = document.querySelector("#last-meta");
-const lastChips = document.querySelector("#last-chips");
-const lastFields = document.querySelector("#last-fields");
-const phoneWarning = document.querySelector("#phone-warning");
-const phonePrompt = document.querySelector("#phone-prompt");
-const phoneNumber = document.querySelector("#phone-number");
-const phoneError = document.querySelector("#phone-error");
-const phoneSkip = document.querySelector("#phone-skip");
-const phoneSave = document.querySelector("#phone-save");
-const phoneStudent = document.querySelector("#phone-student");
-let phoneScan = null;
-let phoneSkipped = false;
-let phoneSaving = false;
 const pendingDetail = document.querySelector("#pending-detail");
 const search = document.querySelector("#search");
 const list = document.querySelector("#list");
 const empty = document.querySelector("#empty");
 const error = document.querySelector("#error");
-const sync = document.querySelector("#sync");
 const settings = document.querySelector("#settings");
 const printsPage = document.querySelector("#prints");
 const printsNav = document.querySelector("#prints-nav");
@@ -59,10 +46,9 @@ const manualPick = document.querySelector("#manual-pick");
 const manualSearch = document.querySelector("#manual-search");
 const manualEmpty = document.querySelector("#manual-empty");
 const manualList = document.querySelector("#manual-list");
-const boutyRosterActions = document.querySelector("#bouty-roster-actions");
-const boutyRosterPrev = document.querySelector("#bouty-roster-prev");
-const boutyRosterNext = document.querySelector("#bouty-roster-next");
-const boutyRosterRefresh = document.querySelector("#bouty-roster-refresh");
+const rosterActions = document.querySelector("#roster-actions");
+const rosterPrev = document.querySelector("#roster-prev");
+const rosterNext = document.querySelector("#roster-next");
 const dashboard = document.querySelector("#dashboard");
 const dashboardView = document.querySelector("#dashboard-view");
 const dashboardClose = document.querySelector("#dashboard-close");
@@ -78,7 +64,7 @@ let printsSeen = false;
 let printsGen = 0;
 let manualGen = 0;
 let manualSearchTimer;
-let boutyRosterPage = 1;
+let rosterPage = 1;
 let deletingPrints = false;
 
 function renderUpdate(updateState) {
@@ -218,7 +204,7 @@ function paintPendingGallery(images, singleUrl, locked) {
 function closeManualPick() {
   clearTimeout(manualSearchTimer);
   manualGen += 1;
-  boutyRosterPage = 1;
+  rosterPage = 1;
   manualPick.hidden = true;
   manualSearch.value = "";
   manualList.replaceChildren();
@@ -286,57 +272,27 @@ async function choose(key) {
   if (!result?.ok) await refreshList();
 }
 
-function addBoutyRow(kind, first = "", second = "") {
-  const row = document.createElement("div");
-  row.className = "override-row";
-  const labels = kind === "days" ? ["Date in Damascus", "Attendance day ID"] : ["Student ID", "Enrolment ID"];
-  for (const [index, title] of labels.entries()) {
-    const label = document.createElement("label");
-    label.className = "field";
-    const caption = document.createElement("span");
-    caption.textContent = translate(title);
-    caption.dataset.i18n = title;
-    const input = document.createElement("input");
-    input.type = index === 1 ? "number" : kind === "days" ? "date" : "text";
-    input.dir = "ltr";
-    input.required = true;
-    if (index === 1) { input.min = "1"; input.step = "1"; }
-    input.value = index === 0 ? first : second;
-    label.append(caption, input);
-    row.append(label);
+const newStudentForm = document.querySelector("#new-student-form");
+const newStudentDetails = document.querySelector("#new-student");
+newStudentForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (linking) return;
+  const data = new FormData(newStudentForm);
+  const button = newStudentForm.querySelector("button");
+  button.disabled = true;
+  try {
+    const result = await window.attendance.enrollNewStudent({
+      studentId: data.get("studentId"),
+      studentName: data.get("studentName"),
+    });
+    if (result?.ok) {
+      newStudentForm.reset();
+      newStudentDetails.open = false;
+    }
+  } finally {
+    button.disabled = false;
   }
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.className = "secondary";
-  remove.textContent = translate("Remove");
-  remove.dataset.i18n = "Remove";
-  remove.addEventListener("click", () => row.remove());
-  row.append(remove);
-  document.querySelector(`#bouty-${kind}`).append(row);
-}
-
-document.querySelector("#add-bouty-day").addEventListener("click", () => addBoutyRow("days"));
-document.querySelector("#add-bouty-link").addEventListener("click", () => addBoutyRow("mapping"));
-
-function readBoutySettings() {
-  for (const input of document.querySelectorAll("#bouty-advanced input")) {
-    if (!input.reportValidity()) return null;
-  }
-  const rows = (kind) => [...document.querySelectorAll(`#bouty-${kind} .override-row`)].map((row) =>
-    [...row.querySelectorAll("input")].map((input) => input.value.trim()));
-  const dates = rows("days");
-  if (new Set(dates.map(([date]) => date)).size !== dates.length) {
-    error.hidden = false;
-    error.textContent = translate("Each attendance date can only be listed once.");
-    return null;
-  }
-  return JSON.stringify({
-    mapping: rows("mapping").map(([studentId, enrollmentId]) => ({ studentId, enrollmentId: Number(enrollmentId) })),
-    days: Object.fromEntries(dates.map(([date, id]) => [date, Number(id)])),
-    presentStatusId: Number(document.querySelector("#bouty-present").value),
-    absentStatusId: Number(document.querySelector("#bouty-absent").value),
-  });
-}
+});
 
 function fillConfig(state) {
   const cfg = state.config || {};
@@ -344,15 +300,6 @@ function fillConfig(state) {
   document.querySelector("#cfg-exe").value = cfg.zk4500Cli || "";
   document.querySelector("#cfg-dir").textContent = state.fingerprintDir || cfg.fingerprintDir || "";
   for (const button of document.querySelectorAll("[data-track]")) button.setAttribute("aria-pressed", String(button.dataset.track === (cfg.updateChannel || "stable")));
-  const bouty = state.bouty || {};
-  document.querySelector("#bouty-days").replaceChildren();
-  document.querySelector("#bouty-mapping").replaceChildren();
-  for (const [date, id] of Object.entries(bouty.days || {})) addBoutyRow("days", date, id);
-  for (const row of bouty.mapping || []) addBoutyRow("mapping", row.studentId, row.enrollmentId);
-  document.querySelector("#bouty-present").value = bouty.presentStatusId || 1;
-  document.querySelector("#bouty-absent").value = bouty.absentStatusId || 2;
-  document.querySelector("#bouty-user").value = "";
-  document.querySelector("#bouty-password").value = "";
   cancel.hidden = !state.canCloseSettings;
 }
 
@@ -365,7 +312,7 @@ export async function undoToday(person) {
   const accepted = await askConfirm({
     title: "Remove from today?",
     name: person.name,
-    detail: lastState?.testMode ? "Remove this student from today's test attendance." : "Set this student's attendance to Absent on Bouty.",
+    detail: lastState?.testMode ? "Remove this student from today's test attendance." : "Remove this student from today's attendance.",
     confirmLabel: "Remove",
   });
   if (!accepted) return;
@@ -375,78 +322,6 @@ export async function undoToday(person) {
     error.textContent = translate(result.error);
   }
 }
-
-function renderProfile(fields, chips = lastChips, lines = lastFields) {
-  chips.replaceChildren();
-  lines.replaceChildren();
-  for (const field of Array.isArray(fields) ? fields : []) {
-    const value = profileFieldValue(field);
-    const dt = document.createElement("dt");
-    dt.dir = "auto";
-    dt.textContent = profileFieldLabel(field.label);
-    const dd = document.createElement("dd");
-    dd.dir = field.kind === "phone" ? "ltr" : "auto";
-    dd.textContent = value;
-    lines.append(dt, dd);
-  }
-  chips.hidden = chips.childElementCount === 0;
-  lines.hidden = lines.childElementCount === 0;
-}
-
-function syncPhoneControls() {
-  phoneNumber.disabled = phoneSaving;
-  phoneSkip.disabled = phoneSaving;
-  phoneSave.disabled = phoneSaving || !phoneNumber.value.trim();
-}
-
-function renderPhoneReminder(match) {
-  const scan = match?.phoneMissing ? match.scanId : null;
-  if (scan !== phoneScan) {
-    phoneScan = scan;
-    phoneSkipped = false;
-    phoneSaving = false;
-    phoneNumber.value = "";
-    phoneError.hidden = true;
-    syncPhoneControls();
-  }
-  phoneStudent.textContent = scan ? match.studentName : "";
-  phoneWarning.hidden = !scan;
-  phonePrompt.hidden = !scan || phoneSkipped;
-  phoneWarning.setAttribute("aria-expanded", String(!phonePrompt.hidden));
-}
-
-phoneWarning.addEventListener("click", () => {
-  phoneSkipped = false;
-  renderPhoneReminder(lastState.lastMatch);
-  phoneNumber.focus();
-});
-phoneSkip.addEventListener("click", () => {
-  phoneSkipped = true;
-  phoneNumber.value = "";
-  phoneError.hidden = true;
-  syncPhoneControls();
-  renderPhoneReminder(lastState.lastMatch);
-  phoneWarning.focus();
-});
-phoneNumber.addEventListener("input", syncPhoneControls);
-phonePrompt.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const scan = phoneScan;
-  if (!scan || phoneSaving || phoneSave.disabled) return;
-  phoneSaving = true;
-  phoneError.hidden = true;
-  syncPhoneControls();
-  const failed = "Could not save the phone number. Try again.";
-  const result = await window.attendance.saveMissingPhone(scan, phoneNumber.value).catch(() => ({ error: failed }));
-  if (phoneScan !== scan) return;
-  phoneSaving = false;
-  syncPhoneControls();
-  if (!result?.ok) {
-    phoneError.textContent = translate(result?.error || failed);
-    phoneError.hidden = false;
-    phoneNumber.focus();
-  }
-});
 
 function render(state) {
   if (lastState && Boolean(lastState.testMode) !== Boolean(state.testMode)) {
@@ -462,25 +337,30 @@ function render(state) {
     printsSearch.value = "";
   }
   lastState = state;
-  renderPhoneReminder(state.lastMatch);
   // Keep the installed build visible even when settings was already open.
   const version = document.querySelector("#app-version");
   if (version) version.textContent = state.appVersion || state.update?.version || "—";
   const testing = Boolean(state.testMode);
   testModeSwitch.checked = testing;
-  testModeSwitch.disabled = switchingTestMode;
+  testModeSwitch.disabled = switchingTestMode || Boolean(state.ashbal?.signingIn);
   testModeIndicator.hidden = !testing;
   persistentSettings.disabled = testing;
   document.querySelector("#save").hidden = testing;
   cancel.textContent = translate(testing ? "Done" : "Cancel");
   renderUpdate(testing ? null : state.update);
   if (testing) updateDialog.hidden = true;
-  const signedIn = Boolean(state.bouty?.enabled);
-  document.querySelector("#bouty-sign-in").hidden = signedIn;
-  document.querySelector("#sign-out-bouty").hidden = !signedIn;
-  document.querySelector("#save-bouty").hidden = signedIn;
-  document.querySelector("#bouty-advanced").hidden = !signedIn;
-  document.querySelector("#bouty-status").textContent = translate(signedIn ? "Signed in to Bouty" : "Signed out of Bouty");
+  const account = state.ashbal || {};
+  const signedIn = Boolean(account.name);
+  document.querySelector("#sign-in-ashbal").hidden = signedIn || account.signingIn;
+  document.querySelector("#cancel-ashbal-sign-in").hidden = !account.signingIn;
+  document.querySelector("#sign-out-ashbal").hidden = !signedIn;
+  document.querySelector("#ashbal-status").textContent = translate(account.message || (
+    account.signingIn ? "Complete sign-in in your browser." : signedIn ? "Signed in to Ashbal" : "Signed out of Ashbal"
+  ));
+  const accountName = document.querySelector("#ashbal-name");
+  accountName.textContent = account.name || "";
+  accountName.hidden = !signedIn;
+  newStudentDetails.hidden = !signedIn;
   const mode = screenForPhase(state.phase);
   const enteredPicker = mode === "pending" && !picker;
   const enteredConfig = mode === "config" && !configOpen;
@@ -523,14 +403,8 @@ function render(state) {
         time.textContent = when;
         lastMeta.append(time);
       }
-      if (state.lastMatch.profileStatus) {
-        if (lastMeta.childNodes.length) lastMeta.append(document.createTextNode("  ·  "));
-        lastMeta.append(document.createTextNode(translate(state.lastMatch.profileStatus)));
-      }
-      renderProfile(state.lastMatch.fields);
     } else {
       last.hidden = true;
-      renderProfile([]);
     }
   } else {
     showFingers(fingerReady, printsReady, [], "");
@@ -542,6 +416,8 @@ function render(state) {
     pendingDetail.textContent = translate(state.detail || "Choose who this print belongs to.");
     if (enteredPicker) {
       search.value = "";
+      newStudentForm.reset();
+      newStudentDetails.open = false;
       search.focus();
     }
     refreshList();
@@ -551,7 +427,7 @@ function render(state) {
   if (mode === "config") {
     cancel.hidden = !state.canCloseSettings;
     if (enteredConfig) fillConfig(state);
-    document.querySelector("#config-detail").textContent = translate(state.detail || "Bouty account and scanner.");
+    document.querySelector("#config-detail").textContent = translate(state.detail || "Ashbal account and scanner.");
   }
   if (mode === "prints") {
     document.querySelector("#prints-detail").textContent = translate(state.detail || "Remove one student's fingerprints from this computer.");
@@ -562,7 +438,6 @@ function render(state) {
   }
   error.hidden = !state.error;
   error.textContent = translate(state.error || "");
-  sync.textContent = testing ? "" : translate(state.bouty?.message || "");
 }
 
 dashboard.addEventListener("click", async () => {
@@ -602,7 +477,7 @@ search.addEventListener("input", () => {
   filterGen += 1;
   list.replaceChildren();
   empty.hidden = false;
-  empty.textContent = translate("Searching Bouty…");
+  empty.textContent = translate("Searching students…");
   searchTimer = setTimeout(() => refreshList(), 350);
 });
 search.addEventListener("keydown", (event) => {
@@ -813,34 +688,18 @@ document.querySelector("#save").addEventListener("click", async () => {
 for (const button of document.querySelectorAll("[data-track]")) button.addEventListener("click", () => {
   for (const candidate of document.querySelectorAll("[data-track]")) candidate.setAttribute("aria-pressed", String(candidate === button));
 });
-async function saveBouty(event) {
-  const button = event.currentTarget;
-  const settings = readBoutySettings();
-  if (settings === null) return;
-  button.disabled = true;
-  try {
-    const result = await window.attendance.saveBouty({ username: document.querySelector("#bouty-user").value,
-      password: document.querySelector("#bouty-password").value, settings });
-    if (!result?.ok) { error.hidden = false; error.textContent = translate(result?.error || "Bouty settings could not be saved."); }
-    else { document.querySelector("#bouty-password").value = ""; error.hidden = true; }
-  } finally { button.disabled = false; }
+for (const [selector, action] of [
+  ["#sign-in-ashbal", "signInAshbal"],
+  ["#cancel-ashbal-sign-in", "cancelAshbalSignIn"],
+  ["#sign-out-ashbal", "signOutAshbal"],
+]) {
+  document.querySelector(selector).addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try { await window.attendance[action](); }
+    finally { button.disabled = false; }
+  });
 }
-document.querySelector("#save-bouty").addEventListener("click", saveBouty);
-document.querySelector("#save-bouty-advanced").addEventListener("click", saveBouty);
-document.querySelector("#sign-out-bouty").addEventListener("click", async (event) => {
-  const button = event.currentTarget;
-  button.disabled = true;
-  try {
-    const result = await window.attendance.signOutBouty();
-    if (!result?.ok) {
-      error.hidden = false;
-      error.textContent = translate(result?.error || "Bouty could not sign out.");
-    } else {
-      document.querySelector("#bouty-user").value = "";
-      document.querySelector("#bouty-password").value = "";
-    }
-  } finally { button.disabled = false; }
-});
 for (const button of document.querySelectorAll("[data-pick]")) {
   button.addEventListener("click", async () => {
     const picked = await window.attendance.pickFile(button.dataset.pick);
@@ -867,68 +726,46 @@ function renderManualList(students) {
     const sub = document.createElement("span");
     sub.className = "sub";
     sub.dir = "ltr";
-    const identifier = student.studentNumber;
-    sub.textContent = identifier && identifier !== student.studentName ? identifier : "";
+    sub.textContent = student.studentId;
     button.append(name, sub);
-    button.addEventListener("click", () => openBoutyProfile(student));
+    button.addEventListener("click", () => confirmManual(student));
     item.append(button);
     manualList.append(item);
   }
 }
 
-async function refreshManual(refresh = false) {
+async function refreshManual() {
   clearTimeout(manualSearchTimer);
   const gen = ++manualGen;
-  boutyRosterActions.hidden = false;
+  rosterActions.hidden = false;
   manualList.replaceChildren();
   manualEmpty.hidden = false;
-  manualEmpty.textContent = translate("Searching Bouty…");
-  boutyRosterPrev.disabled = true;
-  boutyRosterNext.disabled = true;
-  boutyRosterRefresh.disabled = true;
-  const result = await window.attendance.boutyRoster({ query: manualSearch.value, page: boutyRosterPage, refresh });
+  manualEmpty.textContent = translate("Searching students…");
+  rosterPrev.disabled = true;
+  rosterNext.disabled = true;
+  const result = await window.attendance.studentRoster({ query: manualSearch.value, page: rosterPage });
   if (gen !== manualGen || manualPick.hidden) return;
   const students = result?.students || [];
   const problem = result?.error || "";
-  manualEmpty.hidden = students.length !== 0 && !problem && !result?.notice;
-  manualEmpty.textContent = translate(problem || result?.notice || "No matching students");
+  manualEmpty.hidden = students.length !== 0 && !problem;
+  manualEmpty.textContent = translate(problem || "No matching students");
   renderManualList(problem ? [] : students);
-  boutyRosterPrev.disabled = boutyRosterPage <= 1;
-  boutyRosterNext.disabled = !result?.hasNext;
-  boutyRosterRefresh.disabled = false;
-}
-
-async function openBoutyProfile(student) {
-  const gen = ++manualGen;
-  for (const button of manualList.querySelectorAll("button")) button.disabled = true;
-  manualEmpty.hidden = false;
-  manualEmpty.textContent = translate("Loading Bouty student information…");
-  const profile = await window.attendance.boutyStudent(student);
-  if (gen !== manualGen || manualPick.hidden) return;
-  for (const button of manualList.querySelectorAll("button")) button.disabled = false;
-  manualEmpty.hidden = !profile.error;
-  manualEmpty.textContent = translate(profile.error || "");
-  if (!profile.error) await confirmManual(profile);
+  rosterPrev.disabled = rosterPage <= 1;
+  rosterNext.disabled = !result?.hasNext;
 }
 
 async function confirmManual(student) {
   const accepted = await askConfirm({
     title: "Student details",
     name: student.studentName || "",
-    id: String(student.studentNumber || student.id || ""),
-    fields: student.fields,
+    id: student.studentId,
     canConfirm: Boolean(student.studentId),
     confirmLabel: "Mark present",
     tone: "primary",
   });
   if (!accepted) return;
   closeManualPick();
-  const result = await window.attendance.markPresent({
-    studentId: student.studentId,
-    studentName: student.studentName,
-    rowNumber: student.rowNumber,
-    fields: student.fields,
-  });
+  const result = await window.attendance.markPresent(student.studentId);
   if (!result?.ok && result?.error) {
     error.hidden = false;
     error.textContent = translate(result.error);
@@ -941,17 +778,16 @@ markManual.addEventListener("click", () => {
 });
 manualSearch.addEventListener("input", () => {
   manualPick.hidden = false;
-  boutyRosterPage = 1;
+  rosterPage = 1;
   manualGen += 1;
   manualList.replaceChildren();
-  boutyRosterPrev.disabled = true;
-  boutyRosterNext.disabled = true;
+  rosterPrev.disabled = true;
+  rosterNext.disabled = true;
   clearTimeout(manualSearchTimer);
   manualSearchTimer = setTimeout(refreshManual, 350);
 });
-boutyRosterPrev.addEventListener("click", () => { boutyRosterPage -= 1; void refreshManual(); });
-boutyRosterNext.addEventListener("click", () => { boutyRosterPage += 1; void refreshManual(); });
-boutyRosterRefresh.addEventListener("click", () => { boutyRosterPage = 1; void refreshManual(true); });
+rosterPrev.addEventListener("click", () => { rosterPage -= 1; void refreshManual(); });
+rosterNext.addEventListener("click", () => { rosterPage += 1; void refreshManual(); });
 
 function searchAttendance() {
   clearTimeout(manualSearchTimer);
@@ -967,7 +803,7 @@ manualSearch.addEventListener("keydown", (event) => {
 
 document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.isComposing || event.repeat ||
-      document.querySelector("#confirm, dialog[open], #phone-prompt:not([hidden]), #update-dialog:not([hidden])")) return;
+      document.querySelector("#confirm, dialog[open], #update-dialog:not([hidden])")) return;
   if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
     const currentSearch = !pending.hidden ? search : !printsPage.hidden ? printsSearch : !ready.hidden ? manualSearch : null;
     if ((event.code === "KeyF" || event.key.toLowerCase() === "f") && currentSearch && !currentSearch.disabled) {

@@ -1,0 +1,118 @@
+import { createHash, randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
+
+export const ASHBAL_ISSUER = "https://ashbal.up.railway.app/api/auth";
+const CLIENT_ID = "ashbal-attendance-app";
+const CALLBACK_PATH = "/oauth/ashbal/callback";
+const RESOURCE = `${ASHBAL_ISSUER}/oauth2/userinfo`;
+
+export function isAshbalIdentity(value) {
+  return value?.issuer === ASHBAL_ISSUER &&
+    typeof value.sub === "string" && Boolean(value.sub.trim()) &&
+    typeof value.name === "string" && Boolean(value.name.trim());
+}
+
+function singleParam(params, key) {
+  const values = params.getAll(key);
+  return values.length === 1 ? values[0] : null;
+}
+
+export async function signInWithAshbal({ openBrowser, fetch, signal }) {
+  const deadline = AbortSignal.timeout(5 * 60_000);
+  const attempt = AbortSignal.any([deadline, signal]);
+  const state = randomBytes(32).toString("base64url");
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const server = createServer({ requestTimeout: 10_000, headersTimeout: 10_000 });
+  server.setTimeout(30_000);
+  let redirect;
+  let callback;
+  function reply(response, status, message) {
+    response.writeHead(status, {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+      Connection: "close",
+    });
+    response.end(message);
+  }
+
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening", { signal: attempt });
+    redirect = new URL(CALLBACK_PATH, `http://127.0.0.1:${server.address().port}`);
+    const code = new Promise((resolve, reject) => {
+      attempt.addEventListener("abort", () => reject(attempt.reason), { once: true });
+      server.on("error", reject);
+      server.on("request", (request, response) => {
+        const url = URL.parse(request.url, redirect);
+        if (request.method !== "GET" || request.headers.host !== redirect.host ||
+          url?.origin !== redirect.origin || url.pathname !== CALLBACK_PATH) {
+          return reply(response, 404, "Not found.");
+        }
+        const params = url.searchParams;
+        if (callback || singleParam(params, "state") !== state || singleParam(params, "iss") !== ASHBAL_ISSUER) {
+          return reply(response, 400, "Invalid Ashbal sign-in response.");
+        }
+        const value = singleParam(params, "code");
+        const error = singleParam(params, "error");
+        if (!(value && !params.has("error")) && !(error && !params.has("code"))) {
+          return reply(response, 400, "Invalid Ashbal sign-in response.");
+        }
+        callback = response;
+        if (value) resolve(value);
+        else reject(new Error("Ashbal sign-in was declined."));
+      });
+    });
+
+    const authorization = new URL(`${ASHBAL_ISSUER}/oauth2/authorize`);
+    authorization.search = new URLSearchParams({
+      response_type: "code",
+      client_id: CLIENT_ID,
+      redirect_uri: redirect.href,
+      scope: "identity",
+      resource: RESOURCE,
+      state,
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+    });
+    // Start both before awaiting so an immediate or cancelled callback is handled.
+    const [authorizationCode] = await Promise.all([code, Promise.resolve().then(() => openBrowser(authorization.href))]);
+    const request = { redirect: "error", signal: AbortSignal.any([attempt, AbortSignal.timeout(20_000)]), credentials: "omit" };
+    const exchange = await fetch(`${ASHBAL_ISSUER}/oauth2/token`, {
+      ...request,
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: CLIENT_ID,
+        code: authorizationCode,
+        redirect_uri: redirect.href,
+        code_verifier: verifier,
+        resource: RESOURCE,
+      }),
+    });
+    if (!exchange.ok) throw new Error();
+    const { access_token: token } = await exchange.json();
+    if (typeof token !== "string" || !token) throw new Error();
+    const response = await fetch(RESOURCE, { ...request, headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) throw new Error();
+    const { sub, name } = await response.json();
+    const identity = { issuer: ASHBAL_ISSUER, sub, name };
+    if (!isAshbalIdentity(identity)) throw new Error();
+    attempt.throwIfAborted();
+    reply(callback, 200, "Ashbal approved sign-in. Return to Masjid Attendance.");
+    return identity;
+  } catch (error) {
+    if (callback) reply(callback, 400, "Ashbal sign-in did not complete. Return to Masjid Attendance.");
+    if (signal.aborted) throw new Error("Ashbal sign-in cancelled.");
+    if (deadline.aborted) throw new Error("Ashbal sign-in timed out.");
+    if (error.message === "Ashbal sign-in was declined.") throw error;
+    throw new Error("Could not sign in with Ashbal. Try again.");
+  } finally {
+    server.close();
+    // Let the browser finish reading any response already sent.
+    server.closeIdleConnections();
+  }
+}

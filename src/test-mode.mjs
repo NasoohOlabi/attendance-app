@@ -43,7 +43,7 @@ export async function createTestWorkspace({ userDataDir, fingerprintDir, attenda
   const directory = sessionDirectory(userDataDir);
   const root = path.join(directory, "data");
   const prints = path.join(root, "fingerprints");
-  const queueFile = path.join(root, "bouty-outbox.json");
+  const attendanceFile = path.join(root, "local-attendance.json");
 
   await mkdir(userDataDir, { recursive: true });
   await mkdir(directory, { mode: 0o700 });
@@ -69,8 +69,8 @@ export async function createTestWorkspace({ userDataDir, fingerprintDir, attenda
     }
     const { students } = await loadIndex(prints);
     await saveIndex(prints, { students, pending: null });
-    await writeFile(queueFile, JSON.stringify({ items: [], confirmed: attendance }), { mode: 0o600 });
-    return { root, fingerprintDir: prints, queueFile };
+    await writeFile(attendanceFile, JSON.stringify(attendance), { mode: 0o600 });
+    return { root, fingerprintDir: prints, attendanceFile };
   } catch (err) {
     await discardTestWorkspace(userDataDir);
     throw err;

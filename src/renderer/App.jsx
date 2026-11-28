@@ -27,9 +27,6 @@ function App() {
       <FingerprintsScreen />
       <SettingsScreen />
       <p id="error" hidden></p>
-      <footer>
-        <span id="sync"></span>
-      </footer>
     </div>
     <dialog id="test-mode-progress" aria-labelledby="test-mode-progress-label">
       <p id="test-mode-progress-label" data-i18n="Changing test mode. Wait for the scanner to finish.">Changing test mode. Wait for the scanner to finish.</p>

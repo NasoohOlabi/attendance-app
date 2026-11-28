@@ -22,6 +22,14 @@ export function EnrollmentScreen() {
         <input id="search" type="search" aria-keyshortcuts="Control+F" data-i18n-placeholder="Type a name" placeholder="Type a name" autocomplete="off" />
       </label>
       <p id="empty" data-i18n="No matching students" hidden>No matching students</p>
+      <details id="new-student" hidden>
+        <summary data-i18n="Add a local student">Add a local student</summary>
+        <form id="new-student-form">
+          <label><span data-i18n="Student name">Student name</span><input type="text" name="studentName" required maxlength="120" dir="auto" /></label>
+          <label><span data-i18n="Student ID">Student ID</span><input type="text" name="studentId" required maxlength="40" dir="ltr" /></label>
+          <Button class="primary" type="submit" data-i18n="Save student and fingerprint">Save student and fingerprint</Button>
+        </form>
+      </details>
       <ul id="list"></ul>
     </section>
   );
