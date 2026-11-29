@@ -70,10 +70,12 @@ test.describe("scanner watchdog", () => {
   test("a hung fake capture respects both timeout windows before the host stops it", async ({ app }) => {
     await app.ready();
     app.enqueue({ hangMs: 10_000 });
-    await expect.poll(() => app.captures.filter((capture) => capture.type === "started").length).toBe(1);
-    const started = app.captures.find((capture) => capture.type === "started").at;
     await expect(app.page.locator("#trace")).toContainText("Took too long");
-    expect(Date.now() - started).toBeGreaterThanOrEqual(6_900);
+    // The host starts its watchdog before the worker can report its PID to the fixture.
+    await expect.poll(() => {
+      const stopped = app.transcript.join("").match(/Stopped a capture that ran too long · (\d+)s/);
+      return Number(stopped?.[1]);
+    }).toBeGreaterThanOrEqual(7);
     await expect(app.page.locator("#pending")).toBeHidden();
     await expect(app.page.locator("#today-count")).toHaveText("0");
     app.enqueue({ template: "capture-after-watchdog" });

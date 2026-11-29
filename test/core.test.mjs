@@ -150,6 +150,12 @@ test("a detected finger is not sent back to waiting and is not killed at the idl
   assert.equal(quiet.loopEnded, false);
 });
 
+test("a one-second capture gets both timeout windows and the full watchdog grace period", () => {
+  assert.deepEqual(captureKillDelay({ timeoutMs: 1000 }), { kill: false, waitMs: 7000 });
+  assert.deepEqual(captureKillDelay({ timeoutMs: 1000, elapsedMs: 6999 }), { kill: false, waitMs: 1 });
+  assert.deepEqual(captureKillDelay({ timeoutMs: 1000, elapsedMs: 7000 }), { kill: true, waitMs: 0 });
+});
+
 test("a failed or timed-out capture schedules another and the loop continues", () => {
   const failed = nextCapture({ exited: true, exitCode: 1, elapsedMs: 200, timeoutMs: 20000, graceMs: 5000 });
   assert.equal(failed.scheduleNext, true);
