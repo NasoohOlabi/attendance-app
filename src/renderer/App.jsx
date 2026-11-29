@@ -1,52 +1,128 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { X } from "lucide-react";
 import { ConfirmationDialog } from "./ConfirmationDialog.jsx";
-﻿import { render } from "solid-js/web";
-import { Button } from "./ui.jsx";
+import { Button, Card, Text } from "./ui.jsx";
 import { Navigation } from "./screens/Navigation.jsx";
 import { AttendanceScreen } from "./screens/AttendanceScreen.jsx";
 import { DashboardScreen } from "./screens/DashboardScreen.jsx";
 import { EnrollmentScreen } from "./screens/EnrollmentScreen.jsx";
 import { FingerprintsScreen } from "./screens/FingerprintsScreen.jsx";
 import { SettingsScreen } from "./screens/SettingsScreen.jsx";
+import { connectAttendance, runAction, useAppState, useTranslation } from "./state.js";
+import { useShortcutKeys } from "./controller.js";
+import { screenForPhase } from "./view.js";
 import "./fonts.css";
 import "./style.css";
 
-let controller;
-
-async function undoToday(person) {
-  await (await controller).undoToday(person);
-}
+const updateLabels = {
+  idle: "Check for updates", checking: "Checking for updates…", available: "Download update",
+  "up-to-date": "Up to date", downloaded: "Restart to update", error: "Update unavailable",
+  downloading: "Downloading update…",
+};
 
 function App() {
+  const { attendance: state, lang, font, error, confirmation } = useAppState();
+  const t = useTranslation();
+  const [dashboard, setDashboard] = useState(false);
+  const [dismissedUpdate, setDismissedUpdate] = useState(null);
+  const [updating, setUpdating] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const progress = useRef(null);
+  const mode = screenForPhase(state.phase);
+  const screen = dashboard && mode === "ready" ? "dashboard" : mode;
+  const testing = Boolean(state.testMode);
+  const update = !testing && state.update?.enabled ? state.update : null;
+  const status = update?.status || "idle";
+  const percent = Math.max(0, Math.min(100, Number(update?.progress) || 0));
+  const label = t(updateLabels[status] || updateLabels.idle) + (status === "downloading" ? ` ${percent}%` : "");
+  const updateBusy = updating || status === "checking" || status === "downloading";
+  const updateKey = update && JSON.stringify([status, update.version, update.error]);
+  const showUpdate = update && updateKey !== dismissedUpdate &&
+    ["checking", "available", "downloading", "downloaded", "error"].includes(status);
+
+  useLayoutEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+    document.documentElement.dataset.font = font;
+  }, [lang, font]);
+
+  useShortcutKeys(screen === "ready" ? null : screen);
+
+  async function navigate(target) {
+    setDashboard(target === "dashboard");
+    const leaving = target === "ready" || target === "dashboard";
+    if (leaving && mode === "config" && state.canCloseSettings) {
+      await runAction(() => window.attendance.closeSettings());
+    } else if (leaving && mode === "prints") {
+      await runAction(() => window.attendance.closePrints());
+    } else if (target === "config" && mode !== "config") {
+      await runAction(() => window.attendance.openSettings());
+    } else if (target === "prints" && mode !== "prints") {
+      await runAction(() => window.attendance.openPrints());
+    }
+  }
+
+  async function updateAction() {
+    if (updateBusy) return;
+    setUpdating(true);
+    setDismissedUpdate(null);
+    try { await runAction(() => window.attendance.updateAction(), "Update check failed."); }
+    finally { setUpdating(false); }
+  }
+
+  async function changeTestMode(enabled) {
+    if (switching) return;
+    setSwitching(true);
+    progress.current.showModal();
+    try {
+      setDashboard(false);
+      await runAction(() => window.attendance.setTestMode(enabled), "Could not change test mode.");
+    } finally {
+      progress.current.close();
+      setSwitching(false);
+    }
+  }
+
+  const message = error || state.error;
   return (<>
-    <div class="app">
-      <Navigation />
-      <div id="test-mode-indicator" role="status" data-i18n="Test mode · Attendance stays on this device" hidden>Test mode · Attendance stays on this device</div>
-      <AttendanceScreen onUndo={undoToday} />
-      <DashboardScreen />
-      <EnrollmentScreen />
-      <FingerprintsScreen />
-      <SettingsScreen />
-      <p id="error" hidden></p>
+    <div className="app">
+      <Navigation screen={screen} linking={state.phase === "linking"} onNavigate={navigate}
+        dashboardDisabled={mode === "pending" || (mode === "config" && !state.canCloseSettings)}
+        update={update && { label, busy: updateBusy, error: update.error }} onUpdate={updateAction} />
+      <main className="workspace">
+        {testing && <div id="test-mode-indicator" role="status"><Text>Test mode · Attendance stays on this device</Text></div>}
+        {message && <p id="error" role="alert">{t(message)}</p>}
+        {screen === "ready" && <AttendanceScreen state={state} key={testing} />}
+        {screen === "dashboard" && <DashboardScreen days={state.dashboard} onClose={() => setDashboard(false)} />}
+        {screen === "pending" && <EnrollmentScreen state={state} key={testing} />}
+        {screen === "prints" && <FingerprintsScreen detail={state.detail} key={testing} />}
+        {screen === "config" && <SettingsScreen state={state} lang={lang} font={font}
+          switching={switching} onTestMode={changeTestMode} />}
+      </main>
     </div>
-    <dialog id="test-mode-progress" aria-labelledby="test-mode-progress-label">
-      <p id="test-mode-progress-label" data-i18n="Changing test mode. Wait for the scanner to finish.">Changing test mode. Wait for the scanner to finish.</p>
+    <dialog id="test-mode-progress" ref={progress} aria-labelledby="test-mode-progress-label" onCancel={(event) => event.preventDefault()}>
+      <p id="test-mode-progress-label"><Text>Changing test mode. Wait for the scanner to finish.</Text></p>
     </dialog>
-    <div id="update-dialog" class="update-dialog" role="dialog" aria-modal="false" aria-labelledby="update-dialog-title" hidden>
-      <div class="update-dialog-card">
-        <div class="update-dialog-head">
-          <strong id="update-dialog-title" data-i18n="Software update">Software update</strong>
-          <Button id="update-dialog-close" class="ghost" type="button" data-i18n-aria="Close" aria-label="Close">×</Button>
-        </div>
-        <p id="update-dialog-detail" class="detail"></p>
-        <progress id="update-progress" max="100" value="0"></progress>
-        <div class="update-dialog-actions">
-          <Button id="update-dialog-action" class="primary" type="button"></Button>
-        </div>
+    {showUpdate && <Card id="update-dialog" className="update-dialog" role="dialog" aria-labelledby="update-dialog-title"
+      onKeyDown={(event) => { if (event.key === "Escape") setDismissedUpdate(updateKey); }}>
+      <div className="panel-heading">
+        <h2 id="update-dialog-title"><Text>Software update</Text></h2>
+        <Button id="update-dialog-close" variant="ghost" aria-label={t("Close")} onClick={() => setDismissedUpdate(updateKey)}>
+          <X aria-hidden="true" />
+        </Button>
       </div>
-    </div>
-    <ConfirmationDialog />
+      <p id="update-dialog-detail" className="detail" role="status">{update.error || label}</p>
+      {["downloading", "downloaded"].includes(status) && <progress id="update-progress" max="100" value={percent} />}
+      {!["checking", "downloading"].includes(status) && <div className="actions">
+        <Button id="update-dialog-action" variant="primary" onClick={updateAction} disabled={updateBusy}>
+          {t(status === "error" ? "Try again" : updateLabels[status])}
+        </Button>
+      </div>}
+    </Card>}
+    <ConfirmationDialog request={confirmation} />
   </>);
 }
 
-render(() => <App />, document.getElementById("app"));
-controller = import("./controller.js");
+createRoot(document.getElementById("app")).render(<App />);
+connectAttendance();

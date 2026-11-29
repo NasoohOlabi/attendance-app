@@ -995,11 +995,11 @@ async function createWindow() {
     minWidth: 900,
     minHeight: 680,
     show: false,
-    backgroundColor: "#efeae2",
+    backgroundColor: "#f5f6f7",
     autoHideMenuBar: true,
     titleBarStyle: "hidden",
     titleBarOverlay: {
-      color: "#efeae2",
+      color: "#f5f6f7",
       symbolColor: "#221e19",
       height: 48,
     },
