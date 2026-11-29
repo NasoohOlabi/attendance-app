@@ -7,7 +7,7 @@ bun run test
 bun run test:e2e
 ```
 
-The first command runs core and integration tests. The second builds the app, publishes a dependency-free fake scanner, and runs 50 cases through the real Electron main process, preload, and renderer. Run one Electron suite at a time. The physical reader and its SDK are not needed.
+The first command runs core and integration tests. The second builds the app, publishes a dependency-free fake scanner, and runs 50 cases through the real Electron main process, preload, and renderer. Run one Electron suite per worktree. Separate worktrees can run their suites concurrently. The physical reader and its SDK are not needed.
 
 Each case uses its own temporary profile, config, prints, outbox, and logs. Google requests go to a stateful loopback fixture. The test entry rejects unsafe paths and blocks external renderer requests. Account-import cases use generated disposable keys and actual Windows encryption. No production config, student records, fingerprints, or service-account key is needed.
 
