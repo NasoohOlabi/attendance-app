@@ -150,6 +150,12 @@ test("a detected finger is not sent back to waiting and is not killed at the idl
   assert.equal(quiet.loopEnded, false);
 });
 
+test("a one-second capture gets both timeout windows and the full watchdog grace period", () => {
+  assert.deepEqual(captureKillDelay({ timeoutMs: 1000 }), { kill: false, waitMs: 7000 });
+  assert.deepEqual(captureKillDelay({ timeoutMs: 1000, elapsedMs: 6999 }), { kill: false, waitMs: 1 });
+  assert.deepEqual(captureKillDelay({ timeoutMs: 1000, elapsedMs: 7000 }), { kill: true, waitMs: 0 });
+});
+
 test("a failed or timed-out capture schedules another and the loop continues", () => {
   const failed = nextCapture({ exited: true, exitCode: 1, elapsedMs: 200, timeoutMs: 20000, graceMs: 5000 });
   assert.equal(failed.scheduleNext, true);
@@ -1367,6 +1373,16 @@ test("packaged app uses the bundled scanner when the saved path is missing", asy
     exists: (candidate) => candidate === saved,
   });
   assert.equal(present.zk4500Cli, saved);
+  assert.equal(present.scannerLauncher, undefined);
+  const launcher = path.join(path.dirname(bundled), "zk4500-host.exe");
+  const updated = loadConfig({
+    cwd: dir,
+    env: { ATTENDANCE_CONFIG: file },
+    scannerDefault: bundled,
+    exists: (candidate) => [saved, bundled, launcher].includes(candidate),
+  });
+  assert.equal(updated.zk4500Cli, saved);
+  assert.equal(updated.scannerLauncher, launcher);
   const absent = loadConfig({
     cwd: dir,
     env: { ATTENDANCE_CONFIG: path.join(dir, "missing.json") },
@@ -1375,6 +1391,17 @@ test("packaged app uses the bundled scanner when the saved path is missing", asy
     exists: () => false,
   });
   assert.equal(absent.zk4500Cli, bundled);
+});
+
+test("an upgraded profile uses the headless worker even if the old development scanner still exists", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "attendance-upgrade-"));
+  const file = path.join(dir, "attendance.config.json");
+  const legacy = path.join(dir, "zk4500-cli", "cli", "zk4500.exe");
+  const bundled = path.join(dir, "resources", "scanner", "zk4500.exe");
+  const options = { cwd: dir, scannerDefault: bundled, env: {}, exists: () => true };
+  await writeFile(file, JSON.stringify({ zk4500Cli: legacy }));
+  assert.equal(loadConfig(options).zk4500Cli, bundled);
+  assert.equal(loadConfig({ ...options, env: { ZK4500_CLI: legacy } }).zk4500Cli, legacy);
 });
 
 test("the installed profile stays in the captured directory", () => {

@@ -202,6 +202,7 @@ const AR = {
   "Took too long": "طال الانتظار",
   "Trying again": "محاولة أخرى",
   "Scanner not ready": "الماسح غير جاهز",
+  "Scanner launcher missing. Install or rebuild the scanner package.": "مشغّل الماسح مفقود. ثبّت حزمة الماسح أو أعد بناءها.",
   Setup: "الإعداد",
   "Waiting to sync": "بانتظار المزامنة",
   "The student list could not be loaded. The computer is offline.": "تعذّر تحميل قائمة الطلاب. الجهاز غير متصل.",

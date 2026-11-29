@@ -37,15 +37,19 @@ test("a timed-out capture neither marks attendance nor opens enrollment, and the
   await app.restart();
   await app.ready();
 
+  const before = app.captures.length;
+  const completed = () => app.captures.slice(before).filter((capture) => capture.type === "exited");
   app.enqueue({ error: "timeout", exitCode: 2 });
-  await expect.poll(() => app.captures.filter((capture) => capture.type === "exited")).toHaveLength(1);
-  expect(app.captures.find((capture) => capture.type === "exited").exitCode).toBe(2);
+  await expect.poll(completed).toHaveLength(1);
+  expect(completed()[0].exitCode).toBe(2);
   await expect(app.page.locator("#pending")).toBeHidden();
   await expect(app.page.locator("#today-count")).toHaveText("0");
 
   app.enqueue({ matchSid: "s-00-00-000-005", score: 20 });
   await expect(app.page.locator("#last-name")).toHaveText("Ahmed Student");
   await expect(app.page.locator("#today-count")).toHaveText("1");
+  expect(completed()).toHaveLength(2);
+  expect(completed()[1].pid).toBe(completed()[0].pid);
 });
 
 test("the print protocol serves the current capture and rejects an unknown slot", async ({ app }) => {
@@ -66,11 +70,17 @@ test.describe("scanner watchdog", () => {
   test("a hung fake capture respects both timeout windows before the host stops it", async ({ app }) => {
     await app.ready();
     app.enqueue({ hangMs: 10_000 });
-    await expect.poll(() => app.captures.filter((capture) => capture.type === "started").length).toBe(1);
-    const started = app.captures.find((capture) => capture.type === "started").at;
     await expect(app.page.locator("#trace")).toContainText("Took too long");
-    expect(Date.now() - started).toBeGreaterThanOrEqual(6_900);
+    // The host starts its watchdog before the worker can report its PID to the fixture.
+    await expect.poll(() => {
+      const stopped = app.transcript.join("").match(/Stopped a capture that ran too long · (\d+)s/);
+      return Number(stopped?.[1]);
+    }).toBeGreaterThanOrEqual(7);
     await expect(app.page.locator("#pending")).toBeHidden();
     await expect(app.page.locator("#today-count")).toHaveText("0");
+    app.enqueue({ template: "capture-after-watchdog" });
+    await expect(app.page.locator("#pending")).toBeVisible();
+    const attempts = app.captures.filter((capture) => capture.type === "started");
+    expect(attempts[1].pid).not.toBe(attempts[0].pid);
   });
 });

@@ -13,7 +13,7 @@ import { createGoogle } from "../google.mjs";
 import { appLogFile, startAppLog } from "../log.mjs";
 import { backupPrints, readPrintBackup } from "../print-backup.mjs";
 import { updaterChannel, updaterErrorDetails, updaterInfoDetails, updaterShouldOffer } from "../update.mjs";
-import { appendScanTrace, beginScanAttempt, mergeCapturedFiles, planScanRetry, runIdentify, SCAN_OUTAGE_MESSAGE, SCAN_RETRY_PAUSE_MS } from "../scan.mjs";
+import { appendScanTrace, beginScanAttempt, mergeCapturedFiles, planScanRetry, runIdentify, stopScannerWorker, SCAN_OUTAGE_MESSAGE, SCAN_RETRY_PAUSE_MS } from "../scan.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import {
   attendanceStamp, canonicalPrintStudentId, canonicalStudentId, captureScreen, clearFingerprints, clockFromStamp,
@@ -32,6 +32,7 @@ startAppLog(undefined, () => !testSession);
 
 const UPDATE_CHECK_ERROR = "Update check failed.";
 const UPDATE_DOWNLOAD_ERROR = "Update download failed.";
+const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "print", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
@@ -54,6 +55,7 @@ let identifyPromise = null;
 let loopDone = Promise.resolve();
 let appRunning = true;
 let quitRequested = false;
+let installUpdateOnQuit = false;
 let printsEpoch = 0;
 let lock = Promise.resolve();
 let scannerReady = true;
@@ -152,7 +154,6 @@ function setupAutoUpdater() {
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on("checking-for-update", () => {
     console.info("updater checking", { allowPrerelease: autoUpdater.allowPrerelease, feedFile: "latest.yml" });
-    publishUpdate({ status: "checking", error: "" });
   });
   autoUpdater.on("update-available", (info) => {
     const channel = updaterChannel({ configuredChannel: currentConfig?.updateChannel, currentVersion: app.getVersion() });
@@ -183,21 +184,26 @@ function setupAutoUpdater() {
   });
   autoUpdater.on("error", (error) => {
     console.error("updater event failed", updaterErrorDetails(error));
-    publishUpdate({ status: "error", error: UPDATE_CHECK_ERROR });
   });
 }
 
-async function checkForUpdates() {
+async function checkForUpdates({ background = false } = {}) {
   if (!app.isPackaged) return { ok: false, error: "Updates are available in installed builds." };
+  const { status, error: previousError } = updateState;
+  if (quitRequested || testSession || switchingMode || ["checking", "downloading", "downloaded"].includes(status)) {
+    return { ok: true };
+  }
   try {
-    console.info("updater check requested", { currentVersion: app.getVersion(), channel: autoUpdater.channel });
+    console.info("updater check requested", { currentVersion: app.getVersion(), background });
     publishUpdate({ status: "checking", error: "" });
     await autoUpdater.checkForUpdates();
     console.info("updater check completed", { status: updateState.status, version: updateState.version || "" });
     return { ok: true };
   } catch (error) {
     console.error("updater check failed", updaterErrorDetails(error));
-    publishUpdate({ status: "error", error: UPDATE_CHECK_ERROR });
+    publishUpdate(background
+      ? { status, error: previousError }
+      : { status: "error", error: UPDATE_CHECK_ERROR });
     return { ok: false, error: UPDATE_CHECK_ERROR };
   }
 }
@@ -229,9 +235,10 @@ async function downloadUpdateWithRetry() {
 
 async function updateAction() {
   if (!app.isPackaged) return { ok: false, error: "Updates are available in installed builds." };
+  if (quitRequested) return { ok: true };
   if (updateState.status === "downloaded") {
-    quitRequested = true;
-    autoUpdater.quitAndInstall();
+    installUpdateOnQuit = true;
+    app.quit();
     return { ok: true };
   }
   if (updateState.status === "available") {
@@ -594,6 +601,7 @@ async function oneScan(config, gen) {
   try {
     identifyPromise = runIdentify({
       exe: config.zk4500Cli,
+      launcher: config.scannerLauncher,
       timeoutSeconds: config.scanTimeoutSeconds,
       outDir,
       prefix: "scan",
@@ -639,10 +647,7 @@ async function oneScan(config, gen) {
   if (gen === generation && appRunning) await sleep(SCAN_RETRY_PAUSE_MS);
 }
 
-async function runLoop(config, gen, restore = true) {
-  if (restore) await exclusive(async () => {
-    if (gen === generation) await restorePending(config, gen);
-  });
+async function runLoop(config, gen) {
   while (appRunning && gen === generation) {
     try {
       if (switchingMode || pause || pending || !scannerReady) await sleep(300);
@@ -745,7 +750,15 @@ async function resumeScanner(config, gen, { restorePendingScan = false, ...view 
     scannerReady = false;
     publish({ detail: `Scanner CLI not found at ${config.zk4500Cli}` });
   }
-  loopDone = runLoop(config, gen, restorePendingScan).catch((err) => {
+  if (scannerReady && !config.scannerLauncher) {
+    scannerReady = false;
+    publish({ detail: "Scanner launcher missing. Install or rebuild the scanner package." });
+  }
+  if (restorePendingScan) await exclusive(async () => {
+    if (gen === generation) await restorePending(config, gen);
+  });
+  if (gen !== generation || !appRunning) return;
+  loopDone = runLoop(config, gen).catch((err) => {
     publish({ error: err.message }, gen);
   });
 }
@@ -1160,7 +1173,7 @@ async function changeTestMode(enabled) {
   } catch (error) {
     // Keep the current workspace active and paused in Settings so the user can retry.
     pause = true;
-    if (appRunning) loopDone = runLoop(currentConfig, ++generation, false).catch((err) => publish({ error: err.message }));
+    if (appRunning) loopDone = runLoop(currentConfig, ++generation).catch((err) => publish({ error: err.message }));
     return { ok: false, error: error.message };
   } finally {
     switchingMode = false;
@@ -1518,9 +1531,18 @@ if (!app.requestSingleInstanceLock()) {
       } catch {
         publishAccount("The saved Ashbal account could not be opened.");
       }
-      await createWindow();
-      await startLoop();
-      if (app.isPackaged) setTimeout(() => checkForUpdates(), 5000);
+      // The renderer can open Settings as soon as it loads. Finish restoring
+      // the scanner screen first so startup cannot navigate away from it.
+      try {
+        await startLoop();
+      } finally {
+        if (appRunning) await createWindow();
+      }
+      if (app.isPackaged) {
+        const checkInBackground = () => void checkForUpdates({ background: true });
+        setTimeout(checkInBackground, 5000).unref();
+        setInterval(checkInBackground, UPDATE_CHECK_INTERVAL_MS).unref();
+      }
       setInterval(() => {
         if (switchingMode || quitRequested) return;
         void syncPrintBackup();
@@ -1546,7 +1568,11 @@ if (!app.requestSingleInstanceLock()) {
     generation += 1;
     signInAttempt?.abort();
     Promise.allSettled([identifyPromise, loopDone, lock, ...activeRequests, modeRequest]).then(async () => {
+      await stopScannerWorker();
       if (testSession) await discardTestWorkspace(app.getPath("userData"));
-    }).catch((error) => console.error(error.message)).finally(() => app.quit());
+    }).catch((error) => console.error(error.message)).finally(() => {
+      if (installUpdateOnQuit) autoUpdater.quitAndInstall();
+      else app.quit();
+    });
   });
 }
