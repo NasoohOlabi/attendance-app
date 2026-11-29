@@ -83,7 +83,7 @@ export function EnrollmentScreen({ state }) {
           {students.map((student) => <li key={student.key}>
             <Button variant="ghost" className="student-row" disabled={locked}
               onClick={() => enroll(() => window.attendance.assign(student.key))}>
-              <StudentLabel student={student} count={Number(student.printCount) || 0} />
+              <StudentLabel student={student} count={Number(student.printCount) || 0} showId={false} />
               <ChevronRight className="directional" aria-hidden="true" />
             </Button>
           </li>)}
