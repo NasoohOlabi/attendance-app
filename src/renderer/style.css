@@ -271,8 +271,21 @@ svg { flex: none; }
 .enrollment { overflow: auto; scrollbar-gutter: stable; padding: 3px; }
 .enrollment-tools { display: grid; gap: 12px; }
 .enrollment .results-card { min-height: min(140px, 25vh); }
-.sample-card { display: grid; justify-items: start; gap: 10px; }
+.sample-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 10px 16px;
+}
+.sample-card > .actions {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  flex-direction: column;
+  align-items: stretch;
+}
 .sample-images, .prints { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.sample-images { justify-content: start; }
+.sample-images .finger { width: 84px; height: 105px; }
 .prints { margin-block-start: 12px; }
 .finger { width: 72px; height: 90px; object-fit: contain; border: 1px solid var(--border); border-radius: var(--radius); background: var(--background); }
 #new-student summary { font-weight: 650; }

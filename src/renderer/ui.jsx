@@ -52,11 +52,11 @@ export function SearchInput({ id, ...props }) {
     placeholder={t("Type a name")} autoComplete="off" {...props} />;
 }
 
-export function StudentLabel({ student, count = 0 }) {
+export function StudentLabel({ student, count = 0, showId = true }) {
   const t = useTranslation();
   return <span className="student-label">
-    <span dir="auto">{student.studentName || student.studentId || t("Student")}</span>
-    {student.studentId && student.studentId !== student.studentName &&
+    <span dir="auto">{student.studentName || (showId && student.studentId) || t("Student")}</span>
+    {showId && student.studentId && student.studentId !== student.studentName &&
       <span className="sub" dir="ltr">{student.studentId}</span>}
     {count > 0 && <span className="sub">{t(count === 1 ? "1 print" : `${count} prints`)}</span>}
   </span>;
