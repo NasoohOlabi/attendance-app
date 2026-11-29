@@ -640,10 +640,7 @@ async function oneScan(config, gen) {
   if (gen === generation && appRunning) await sleep(SCAN_RETRY_PAUSE_MS);
 }
 
-async function runLoop(config, gen, restore = true) {
-  if (restore) await exclusive(async () => {
-    if (gen === generation) await restorePending(config, gen);
-  });
+async function runLoop(config, gen) {
   while (appRunning && gen === generation) {
     try {
       if (switchingMode || pause || pending || !scannerReady) await sleep(300);
@@ -750,7 +747,11 @@ async function resumeScanner(config, gen, { restorePendingScan = false, ...view 
     scannerReady = false;
     publish({ detail: "Scanner launcher missing. Install or rebuild the scanner package." });
   }
-  loopDone = runLoop(config, gen, restorePendingScan).catch((err) => {
+  if (restorePendingScan) await exclusive(async () => {
+    if (gen === generation) await restorePending(config, gen);
+  });
+  if (gen !== generation || !appRunning) return;
+  loopDone = runLoop(config, gen).catch((err) => {
     publish({ error: err.message }, gen);
   });
 }
@@ -1165,7 +1166,7 @@ async function changeTestMode(enabled) {
   } catch (error) {
     // Keep the current workspace active and paused in Settings so the user can retry.
     pause = true;
-    if (appRunning) loopDone = runLoop(currentConfig, ++generation, false).catch((err) => publish({ error: err.message }));
+    if (appRunning) loopDone = runLoop(currentConfig, ++generation).catch((err) => publish({ error: err.message }));
     return { ok: false, error: error.message };
   } finally {
     switchingMode = false;
@@ -1523,8 +1524,13 @@ if (!app.requestSingleInstanceLock()) {
       } catch {
         publishAccount("The saved Ashbal account could not be opened.");
       }
-      await createWindow();
-      await startLoop();
+      // The renderer can open Settings as soon as it loads. Finish restoring
+      // the scanner screen first so startup cannot navigate away from it.
+      try {
+        await startLoop();
+      } finally {
+        if (appRunning) await createWindow();
+      }
       if (app.isPackaged) setTimeout(() => checkForUpdates(), 5000);
       setInterval(() => {
         if (switchingMode || quitRequested) return;
