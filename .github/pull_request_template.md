@@ -1,6 +1,6 @@
 ## Summary
 
-<!-- Describe the feature or fix. Target nightly unless this PR promotes changes to stable. -->
+<!-- Describe the feature or fix. Target nightly for features and fixes. For promotions to master, list the nightly changes and record explicit user approval before merging. -->
 
 ## Verification
 

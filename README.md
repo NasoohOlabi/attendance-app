@@ -58,6 +58,8 @@ Keep installer artifacts private until you have verified redistribution rights f
 
 Merging a pull request into `nightly` triggers the [nightly installer workflow](.github/workflows/nightly.yml). It publishes a GitHub prerelease with the installer, update metadata, and blockmap. See the [agent workflow](AGENTS.md#git) for local installation and release verification.
 
+While the app is under development, promote every change from `nightly` to `master` by pull request with the user's explicit approval. See the [branch policy](AGENTS.md#git).
+
 Promote changes from `nightly` to `stable` by pull request. On `stable`, `bun run release` creates the version commit and an annotated `v<version>` tag and builds from that commit. Pushing that explicit tag from the filtered publication clone starts the [stable installer workflow](.github/workflows/release.yml).
 
 Protect `v*` tags and require reviewer approval for a `release` environment. That environment needs `ZK4500_INTEROP_BUNDLE_B64`, `WINDOWS_CODE_SIGNING_CERTIFICATE`, and `WINDOWS_CODE_SIGNING_PASSWORD` secrets. The first is a base64 ZIP with the two licensed scanner wrappers (`AxInterop.ZKFPEngXControl.dll` and `Interop.ZKFPEngXControl.dll`); the certificate secret is the Authenticode certificate accepted by electron-builder. Keep those vendor files and signing material out of Git. The workflow uses the built-in `GITHUB_TOKEN` to publish the release.
