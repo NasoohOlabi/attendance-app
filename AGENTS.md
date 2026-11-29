@@ -1,5 +1,9 @@
 # Masjid attendance
 
+> [!IMPORTANT]
+> **UNDER DEVELOPMENT. The app is not public and neither branch has users yet.**
+> `master` is this repository's main branch. Every change merged into `nightly` must also reach `master` through a GitHub pull request. The user must explicitly approve the promotion before merging. Keep this policy until the user declares the app public and gives new branch instructions.
+
 Windows app for recording mosque attendance with a ZK4500. Ashbal browser OAuth verifies an approved account. Roster, attendance and templates are stored locally, with optional fingerprint backup to Google Sheets.
 
 Scanner source lives in `scanner/`. `node scripts/scanner-release.mjs` publishes the self-contained exe into `staging/scanner/`, and dev launches the path in `zk4500Cli`. `scanner/AGENTS.md` is the capture and match contract. This file is the host app and the bugs that showed up while wiring the two together. The installer copies that staged folder to `resources/scanner/`. The packaged app runs that copy.
@@ -11,8 +15,9 @@ See [Contributing](CONTRIBUTING.md) for contributor setup and pull request evide
 1. For every feature or fix, start a dedicated branch from up-to-date `origin/nightly` before editing. Use one branch and one GitHub pull request per feature or fix.
 2. Commit the work at the end of each prompt. Keep independent changes in small, atomic commits. Run the checks below, push the feature or fix branch, and open its pull request against `nightly`. A feature or fix request authorizes this push, pull request, and the default merge and nightly release. Other pushes still require an explicit request.
 3. Merge through GitHub once required checks and reviews pass. If the user asks to hold the merge, open the pull request and leave it open until the user explicitly asks to merge it. If checks or permissions block the merge, report the blocker and the pull request link.
-4. After confirming the merge, ask whether to build and install the merged nightly locally unless the user already gave that direction. When requested, use a clean checkout of the merged `nightly` commit, apply a nightly prerelease version locally, and run `bun run dist:package`. Close the app normally, install the verified Windows package, and confirm the installed version. Keep the local version override out of Git.
-5. When no local installation is requested or it cannot be completed, use the [Nightly Windows installer workflow](.github/workflows/nightly.yml) to publish a GitHub prerelease for the merged commit. Reuse the run triggered by the merge. Dispatch the workflow on `nightly` only if the merged commit is still its tip and no run was triggered. Verify the release tag points to that commit and report the release link.
+4. After a merge into `nightly`, open or update a GitHub pull request to promote all pending `nightly` changes to `master`. State what it includes. Merge only within the scope the user explicitly approved. If approval is pending, leave the PR open and ask for approval. Use the PR for every promotion to `master`.
+5. After confirming the `nightly` merge, ask whether to build and install the merged nightly locally unless the user already gave that direction. When requested, use a clean checkout of the merged `nightly` commit, apply a nightly prerelease version locally, and run `bun run dist:package`. Close the app normally, install the verified Windows package, and confirm the installed version. Keep the local version override out of Git.
+6. When no local installation is requested or it cannot be completed, use the [Nightly Windows installer workflow](.github/workflows/nightly.yml) to publish a GitHub prerelease for the merged commit. Reuse the run triggered by the merge. Dispatch the workflow on `nightly` only if the merged commit is still its tip and no run was triggered. Verify the release tag points to that commit and report the release link.
 
 Promote to `stable` only through a pull request containing changes already on `nightly`. For stable builds, `bun run release` bumps the version, commits it on the code being shipped, then builds the installer from that commit.
 
