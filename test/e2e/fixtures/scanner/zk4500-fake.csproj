@@ -2,8 +2,11 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net9.0</TargetFramework>
-    <AssemblyName>zk4500-fake</AssemblyName>
+    <AssemblyName>zk4500-engine</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../../scanner/engine/ScannerDesktop.cs" />
+  </ItemGroup>
 </Project>

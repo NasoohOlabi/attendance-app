@@ -4,7 +4,7 @@ Windows USB fingerprint scanner, ZKTeco ZK4500, `USB\VID_1B55&PID_0840`. One-sho
 
 ## Stack
 
-`ZK4500Cli.cs` hosts `AxZKFPEngX` (ZKFPEngX ActiveX) on a hidden WinForms message pump. `zk4500.csproj` is `net9.0-windows`, `PlatformTarget` x86, `RuntimeIdentifier` win-x86. A normal build is framework-dependent and needs the x86 .NET 9 desktop runtime. `node scripts/scanner-release.mjs` publishes a self-contained, untrimmed win-x86 output into `staging/scanner/`. That folder is gitignored and is what the installer copies.
+Electron starts the windowless `zk4500-host.exe` directly. At a terminal, `zk4500.exe` forwards commands to that same host and streams its output. The host creates a private Windows desktop and starts `zk4500-engine.exe` there with the caller's arguments and output pipes. The engine hosts the Biokey ActiveX control in the logged-in user's session. `node scripts/scanner-release.mjs` publishes the three executables and their x86 .NET 9 runtime into `staging/scanner/`.
 
 The OCX and its USB libraries are the installed Biokey SDK, typically `C:\Program Files (x86)\FPSensor\Biokey\` (`biokey.ocx`, `USB.dll`, `usb_dll.dll`). Developers supply these interop assemblies locally from authorized SDK/tooling. They are gitignored because redistribution rights have not been established:
 
@@ -16,10 +16,9 @@ Stay on ZKFPEngX. Switch to libzkfp only if asked.
 ## Rules
 
 1. One process owns the scanner. A second process that calls `InitEngine` (`info`, `scan`, or `identify`) while another holds the device fails or fights it. `info` takes the device too.
-2. The owner runs in the logged-in user session, STA, with a message pump. This CLI is `[STAThread]` and calls `Application.Run` on a form that stays off-screen: opacity 0, no border, no taskbar or Alt-Tab button. The HWND stays alive. Do not minimize it; with `ShowInTaskbar` false, Windows shows that minimized form on the desktop. `BeginCapture()` returns immediately. `OnFingerTouching`, `OnFingerLeaving`, `OnFeatureInfo`, `OnImageReceived`, and `OnCapture` run on that pump. A Windows service (Session 0) cannot host it.
+2. Start the engine on the private desktop before loading the SDK. Its STA pumps events on a sited WinForms control. Release the engine while that control and its message pump are still alive.
 3. Today the product is still one-shot: `zk4500.exe scan|identify|info`. Each call starts a process, calls `InitEngine`, and for scan/identify calls `BeginCapture`, arms a timeout (default 20s), prints `key=value` lines, calls `EndEngine`, and exits. Exit code 2 is timeout.
-4. `server-integration/scanner.mjs` uses `execFile` and reads stdout only after the process exits. `finger=detected` and the other live lines reach an HTTP client only then. Timeouts already stack: the CLI deadline, the Node kill timeout (`timeout + 5` seconds), and the browser or host HTTP client. Leave that stack alone.
-5. Use this CLI until the long-running owner in Direction exists.
+4. Electron reads the engine's UTF-8 output pipe live through the launcher. The launcher waits for the engine and returns its exit code.
 
 ## Commands
 
@@ -107,7 +106,7 @@ That runs `dotnet publish` self-contained for `win-x86`, with single-file and tr
 
 ### Keyboard focus disappears on each retry
 
-An off-screen, transparent WinForms host can still activate when shown. Keep `ShowWithoutActivation` and `WS_EX_NOACTIVATE` on `ScannerForm` so the ActiveX message pump can run while the foreground app keeps keyboard focus.
+An unplugged reader still triggers SDK initialization on every retry. Check the running process path and the active profile's scanner setting. Electron passes a configured external CLI through the bundled desktop launcher when available. Keep SDK windows on the private desktop for the entire attempt, including initialization and shutdown. Use a Windows foreground event hook to verify retries because polling can miss brief activations.
 
 ### Same finger scores 0
 

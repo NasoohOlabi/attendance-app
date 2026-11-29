@@ -204,12 +204,18 @@ function consumeLines(buffer, chunk, onLine) {
   return rest;
 }
 
-async function runZk(exe, args, timeoutSeconds, onLine) {
+async function runZk(exe, args, timeoutSeconds, onLine, launcher) {
   const command = formatCommand(exe, args);
   const timeoutMs = Number(timeoutSeconds) * 1000;
   const graceMs = SCAN_GRACE_SECONDS * 1000;
   return new Promise((resolve) => {
-    const child = spawn(exe, args, { cwd: path.dirname(exe), windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const env = { ...process.env };
+    delete env.MASJID_SCANNER_TARGET;
+    if (launcher) {
+      const publicCli = path.join(path.dirname(launcher), "zk4500.exe");
+      if (path.relative(publicCli, exe) && path.relative(launcher, exe)) env.MASJID_SCANNER_TARGET = exe;
+    }
+    const child = spawn(launcher || exe, args, { cwd: path.dirname(exe), env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let pending = "";
     let settled = false;
@@ -261,8 +267,8 @@ function fromRun(run, interpret) {
   return { ...interpret(run.stdout, run.exitCode), command: run.command, exitCode: run.exitCode };
 }
 
-export async function runScan({ exe, timeoutSeconds, outDir, prefix }) {
-  const run = await runZk(exe, scanArgs(timeoutSeconds, outDir, prefix), timeoutSeconds);
+export async function runScan({ exe, launcher, timeoutSeconds, outDir, prefix }) {
+  const run = await runZk(exe, scanArgs(timeoutSeconds, outDir, prefix), timeoutSeconds, undefined, launcher);
   return fromRun(run, interpretScan);
 }
 
@@ -288,7 +294,7 @@ export function interpretIdentify(stdout, exitCode) {
   };
 }
 
-export async function runIdentify({ exe, timeoutSeconds, outDir, prefix, matchDir, onLine }) {
-  const run = await runZk(exe, identifyArgs(timeoutSeconds, outDir, prefix, matchDir), timeoutSeconds, onLine);
+export async function runIdentify({ exe, launcher, timeoutSeconds, outDir, prefix, matchDir, onLine }) {
+  const run = await runZk(exe, identifyArgs(timeoutSeconds, outDir, prefix, matchDir), timeoutSeconds, onLine, launcher);
   return fromRun(run, interpretIdentify);
 }

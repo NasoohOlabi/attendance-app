@@ -23,6 +23,7 @@ internal static class Program
         var exitCode = 1;
         try
         {
+            ScannerDesktop.RequirePrivateDesktop();
             var options = ParseArgs(args);
             endpoint = ReadEndpoint();
             var root = Path.GetFullPath(Environment.GetEnvironmentVariable("ATTENDANCE_E2E_ROOT")

@@ -1367,6 +1367,16 @@ test("packaged app uses the bundled scanner when the saved path is missing", asy
     exists: (candidate) => candidate === saved,
   });
   assert.equal(present.zk4500Cli, saved);
+  assert.equal(present.scannerLauncher, undefined);
+  const launcher = path.join(path.dirname(bundled), "zk4500-host.exe");
+  const updated = loadConfig({
+    cwd: dir,
+    env: { ATTENDANCE_CONFIG: file },
+    scannerDefault: bundled,
+    exists: (candidate) => [saved, bundled, launcher].includes(candidate),
+  });
+  assert.equal(updated.zk4500Cli, saved);
+  assert.equal(updated.scannerLauncher, launcher);
   const absent = loadConfig({
     cwd: dir,
     env: { ATTENDANCE_CONFIG: path.join(dir, "missing.json") },

@@ -30,7 +30,7 @@ Node ESM, Bun, electron-vite (Vite 6), Electron 44, React and Radix. `bun dev` s
 - Encrypted local sign-in and attendance: [attendance-storage.mjs](src/attendance-storage.mjs)
 - Paths and ids: `src/config.mjs` and gitignored `attendance.config.json`
 
-One attendance process at a time. One `zk4500.exe` at a time. Do not kill every `electron.exe` on the machine. Cursor is Electron too. Kill only the `electron-vite` node for this app, and only when `zk4500.exe` is not running (see the scanner bug below).
+One attendance process at a time. One `zk4500.exe` at a time. Do not kill every `electron.exe` on the machine. Cursor is Electron too. Kill only the `electron-vite` node for this app, and only after the scanner host and device owner have exited (see the scanner bug below).
 
 ## Window
 
@@ -80,7 +80,7 @@ Cause: the USB device is locked. `sensor_count=1` means the SDK can see it and c
 
 Fix: do not force-kill a process that owns the scanner. Let the capture exit. `OpenEngine` retries `InitEngine` once (`EndEngine`, 500ms, `SensorIndex=0`). If it is still not 0, the CLI prints `error=scanner_not_ready` and exits 1 without `BeginCapture`. To unlock the device, unplug and replug it, or run `pnputil /restart-device` as admin on `USB\VID_1B55&PID_0840\…`. `Disable-PnpDevice` has failed here with `0x80041001`. From Git Bash, `&` in that instance id is eaten unless the id is single-quoted inside PowerShell.
 
-The host kill timer is `2 * timeout + grace` (45s when timeout is 20 and grace is 5), not `timeout + 5`. The first finger-down extends the CLI deadline once by another full timeout. `SCAN_RETRY_PAUSE_MS` is 2000. The running exe is `staging/scanner/zk4500.exe`, produced by `node scripts/scanner-release.mjs`.
+The host kill timer is `2 * timeout + grace` (45s when timeout is 20 and grace is 5), not `timeout + 5`. The first finger-down extends the CLI deadline once by another full timeout. `SCAN_RETRY_PAUSE_MS` is 2000. Electron runs the staged or packaged `zk4500-host.exe`. It starts the configured scanner on a private desktop. The bundled device owner is `zk4500-engine.exe`.
 
 ### The place cue says to put a finger down before the sensor is open
 

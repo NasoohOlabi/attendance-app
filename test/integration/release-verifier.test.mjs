@@ -15,9 +15,10 @@ async function fixture() {
   const scannerDirectory = path.join(dir, 'scanner');
   await mkdir(scannerDirectory);
   const exe = Buffer.from('synthetic scanner executable');
-  const runtime = Buffer.from('synthetic runtime');
+  const engine = Buffer.from('synthetic capture engine');
   await writeFile(path.join(scannerDirectory, 'zk4500.exe'), exe);
-  await writeFile(path.join(scannerDirectory, 'runtime.dll'), runtime);
+  await writeFile(path.join(scannerDirectory, 'zk4500-host.exe'), exe);
+  await writeFile(path.join(scannerDirectory, 'zk4500-engine.exe'), engine);
   const installer = Buffer.from('synthetic installer');
   await writeFile(path.join(dir, 'installer.exe'), installer);
   const manifest = {
@@ -28,7 +29,8 @@ async function fixture() {
     publishSingleFile: false,
     files: [
       { path: 'zk4500.exe', sha256: hash(exe) },
-      { path: 'runtime.dll', sha256: hash(runtime) },
+      { path: 'zk4500-host.exe', sha256: hash(exe) },
+      { path: 'zk4500-engine.exe', sha256: hash(engine) },
     ],
   };
   const manifestPath = path.join(dir, 'manifest.json');
@@ -148,4 +150,13 @@ test('rejects scanner manifest path traversal', async (t) => {
   manifest.files[0].path = '../zk4500.exe';
   await writeFile(f.manifestPath, `${JSON.stringify(manifest)}\n`, 'utf8');
   await assert.rejects(verifyRelease({ receiptsPath: f.receiptsPath, sourceCommit, version }), /Unsafe scanner manifest path/);
+});
+
+test('rejects a package missing the scanner engine', async (t) => {
+  const f = await fixture();
+  t.after(() => rm(f.dir, { recursive: true, force: true }));
+  const manifest = JSON.parse(await readFile(f.manifestPath, 'utf8'));
+  manifest.files = manifest.files.filter((file) => file.path !== 'zk4500-engine.exe');
+  await writeReceipt(f.manifestPath, manifest);
+  await assert.rejects(verifyRelease({ receiptsPath: f.receiptsPath, sourceCommit, version }), /zk4500-engine\.exe/);
 });

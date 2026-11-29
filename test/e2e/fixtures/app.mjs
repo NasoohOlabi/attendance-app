@@ -11,7 +11,9 @@ import { createSheets } from "./sheets.mjs";
 const require = createRequire(import.meta.url);
 const electronPath = require("electron");
 const repo = fileURLToPath(new URL("../../..", import.meta.url));
-const scannerExe = path.join(repo, "node_modules/.cache/attendance-test-scanner/zk4500-fake.exe");
+// Exercise the saved external CLI path. The fake engine requires the same
+// private desktop as the real engine, including when no SDK is installed.
+const scannerExe = path.join(repo, "node_modules/.cache/attendance-test-scanner/zk4500-engine.exe");
 const sourceCommit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
 
 async function jsonBody(request) {

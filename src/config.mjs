@@ -107,6 +107,9 @@ export function loadConfig(options = {}) {
   if (options.scannerFallback && (zkFromEnv || zkFromFile) && !exists(zk4500Cli)) {
     zk4500Cli = options.scannerFallback;
   }
+  const scannerLauncher = [scannerDefault, zk4500Cli].filter(Boolean)
+    .map((cli) => path.join(path.dirname(cli), "zk4500-host.exe"))
+    .find(exists);
 
   return {
     serviceAccountJson,
@@ -117,6 +120,7 @@ export function loadConfig(options = {}) {
     fingerprintSheetGid: pickGid(env.FINGERPRINT_SHEET_GID, file.fingerprintSheetGid, DEFAULTS.fingerprintSheetGid),
     fingerprintDir,
     zk4500Cli,
+    scannerLauncher,
     scanTimeoutSeconds: positiveNumber(
       env.SCAN_TIMEOUT_SECONDS ?? file.scanTimeoutSeconds,
       DEFAULTS.scanTimeoutSeconds,

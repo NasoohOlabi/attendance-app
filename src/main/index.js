@@ -594,6 +594,7 @@ async function oneScan(config, gen) {
   try {
     identifyPromise = runIdentify({
       exe: config.zk4500Cli,
+      launcher: config.scannerLauncher,
       timeoutSeconds: config.scanTimeoutSeconds,
       outDir,
       prefix: "scan",
@@ -744,6 +745,10 @@ async function resumeScanner(config, gen, { restorePendingScan = false, ...view 
   } catch {
     scannerReady = false;
     publish({ detail: `Scanner CLI not found at ${config.zk4500Cli}` });
+  }
+  if (scannerReady && !config.scannerLauncher) {
+    scannerReady = false;
+    publish({ detail: "Scanner launcher missing. Install or rebuild the scanner package." });
   }
   loopDone = runLoop(config, gen, restorePendingScan).catch((err) => {
     publish({ error: err.message }, gen);
