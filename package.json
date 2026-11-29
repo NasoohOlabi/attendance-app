@@ -1,6 +1,6 @@
 {
   "name": "attendance-app",
-  "version": "0.1.28",
+  "version": "0.1.29",
   "private": true,
   "description": "Bilingual Windows attendance app for mosques with ZK4500 fingerprint scanning",
   "repository": {
