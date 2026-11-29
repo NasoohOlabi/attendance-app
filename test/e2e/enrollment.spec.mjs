@@ -169,17 +169,43 @@ test.describe("configured Sheets backup", () => {
   });
 });
 
-test("an unknown print can enroll a new local student", async ({ app }) => {
+test("an unknown print links to the Ashbal student after a confirmed create", async ({ app }) => {
   await app.ready();
   await captureUnknown(app);
-  await app.page.locator("#new-student summary").click();
-  await app.page.getByLabel("Student name").fill("New Local Student");
-  await app.page.getByLabel("Student ID", { exact: true }).fill("123");
-  await app.page.getByRole("button", { name: "Save student and fingerprint" }).click();
-  await expect(app.page.locator("#last-name")).toHaveText("New Local Student");
-  expect((await app.index()).students["123"]).toMatchObject({ studentId: "123", studentName: "New Local Student", templateFile: "s-123.txt" });
+  const name = "New Ashbal Student";
+  const openForm = async () => {
+    await app.page.getByText("Add a student in Ashbal", { exact: true }).click();
+    await app.page.getByLabel("Student name").fill(name);
+  };
+  const submit = () => app.page.getByRole("button", { name: "Save student and fingerprint" }).click();
+  const requests = () => app.electron.evaluate(() => globalThis.ashbalTestStudentRequests);
+  await openForm();
+  await app.electron.evaluate(() => { globalThis.ashbalTestSubject = "other-account"; });
+  await submit();
+  await expect(app.page.locator("#error")).toHaveText("Choose the same Ashbal account you use in this app.");
+  expect(await requests()).toEqual([]);
+
+  await app.electron.evaluate(() => {
+    globalThis.ashbalTestSubject = "test-account";
+    globalThis.ashbalTestStudentError = 503;
+  });
+  await submit();
+  await expect(app.page.locator("#error")).toHaveText("Could not confirm student creation in Ashbal. Retry with the same name.");
+  const [student] = await requests();
+  expect(student).toEqual({ studentId: expect.stringMatching(/^[0-9a-f-]{36}$/), name });
+  expect((await app.index()).students[student.studentId]).toBeUndefined();
+  expect(await app.files()).not.toContain(`s-${student.studentId}.txt`);
+
   await app.restart();
-  await expect(app.page.locator("#today-list")).toContainText("New Local Student");
+  await openForm();
+  await submit();
+  await expect(app.page.locator("#last-name")).toHaveText(name);
+  expect(await requests()).toEqual([student]);
+  const templateFile = `s-${student.studentId}.txt`;
+  expect((await app.index()).students[student.studentId]).toMatchObject({ studentId: student.studentId, studentName: name, templateFile });
+  expect(await readFile(path.join(app.prints, "templates", templateFile), "utf8")).toBe("new-print");
+  await app.restart();
+  await expect(app.page.locator("#today-list")).toContainText(name);
   await app.page.locator("#mark-manual").click();
-  await expect(app.page.locator("#manual-list")).toContainText("New Local Student");
+  await expect(app.page.locator("#manual-list")).toContainText(name);
 });

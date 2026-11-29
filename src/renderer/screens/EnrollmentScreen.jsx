@@ -36,7 +36,9 @@ export function EnrollmentScreen({ state }) {
   return (
     <section id="pending" className="screen narrow-screen enrollment">
       <PageHeading title="New fingerprint" detail={state.detail || "Choose who this print belongs to."}
-        action={<Button id="discard-scans" disabled={locked} onClick={discardScans}><Text>Cancel</Text></Button>} />
+        action={state.creatingStudent
+          ? <Button onClick={() => runAction(() => window.attendance.cancelStudentCreation())}><Text>Cancel Ashbal approval</Text></Button>
+          : <Button id="discard-scans" disabled={locked} onClick={discardScans}><Text>Cancel</Text></Button>} />
       <div className="enrollment-tools">
         {images.length > 0 && <Card id="prints-pending" className="sample-card">
           <h2><Text>Scanned finger</Text></h2>
@@ -63,17 +65,16 @@ export function EnrollmentScreen({ state }) {
             }
           }} />
         </label>
-        {state.ashbal?.name && <details id="new-student" className="card">
-          <summary><Text>Add a local student</Text></summary>
+        {state.ashbal?.name && !state.testMode && <details id="new-student" className="card">
+          <summary><Text>Add a student in Ashbal</Text></summary>
           <form id="new-student-form" onSubmit={(event) => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);
             void enroll(() => window.attendance.enrollNewStudent({
-              studentId: data.get("studentId"), studentName: data.get("studentName"),
+              studentName: data.get("studentName"),
             }));
           }}>
-            <label className="field"><Text>Student name</Text><Input name="studentName" required maxLength={120} dir="auto" /></label>
-            <label className="field"><Text>Student ID</Text><Input name="studentId" required maxLength={40} dir="ltr" /></label>
+            <label className="field"><Text>Student name</Text><Input name="studentName" required maxLength={120} dir="auto" disabled={locked} /></label>
             <Button variant="primary" type="submit" disabled={locked}><Text>Save student and fingerprint</Text></Button>
           </form>
         </details>}

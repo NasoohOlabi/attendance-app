@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, shell } from "electron";
 import electronUpdater from "electron-updater";
-import { signInWithAshbal } from "../ashbal-oauth.mjs";
+import { createStudentWithAshbal, signInWithAshbal } from "../ashbal-oauth.mjs";
 import { createAshbalAccountStore, createAttendanceStore } from "../attendance-storage.mjs";
 import { createTestWorkspace, discardTestWorkspace } from "../test-mode.mjs";
 import { developmentConfigOptions, legacyUserDataPath, loadConfig, scannerExeInResources, updateChannelPreferencePath } from "../config.mjs";
@@ -16,7 +16,7 @@ import { updaterChannel, updaterErrorDetails, updaterInfoDetails, updaterShouldO
 import { appendScanTrace, beginScanAttempt, mergeCapturedFiles, planScanRetry, runIdentify, stopScannerWorker, SCAN_OUTAGE_MESSAGE, SCAN_RETRY_PAUSE_MS } from "../scan.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  attendanceStamp, canonicalPrintStudentId, canonicalStudentId, captureScreen, clearFingerprints, clockFromStamp,
+  attendanceStamp, canonicalAshbalStudentId, canonicalPrintStudentId, captureScreen, clearFingerprints, clockFromStamp,
   dropPrintEnrollment, fuzzyStudents, loadIndex, outboxDay, pendingPath, personOnList,
   planBatchFiles, planStudentPrintDelete, putStudent, saveIndex, studentsWithPrints,
   enrollmentTemplateFile, studentKey, studentTemplateNames, templatePath, writeLog,
@@ -77,6 +77,7 @@ const attendanceStore = createAttendanceStore(path.join(dataDir, "local-attendan
 let ashbalAccount = null;
 let accountOwner = null;
 let signInAttempt = null;
+let studentCreationAttempt = null;
 let present = [];
 let printBackupPending = false;
 let printBackupRunning = false;
@@ -394,7 +395,7 @@ async function restorePending(config, gen) {
     }
     return;
   }
-  pending = { capturedAt: index.pending?.capturedAt || new Date().toISOString() };
+  pending = { ...index.pending, capturedAt: index.pending?.capturedAt || new Date().toISOString() };
   publish({ phase: "pending", headline: "New fingerprint", detail: "Choose who this print belongs to.", canCloseSettings: true, enroll: null }, gen);
 }
 
@@ -1268,24 +1269,49 @@ function registerIpc() {
     }) };
   });
   handle("enrollNewStudent", async (_event, input) => {
-    try {
-      await exclusive(async () => {
-        if (state.phase !== "pending" || !currentConfig) throw new Error("No fingerprint is waiting.");
+    if (testSession) return { ok: false, error: "Exit test mode to add a student in Ashbal." };
+    return exclusive(async () => {
+      const detail = state.detail;
+      try {
+        if (state.phase !== "pending" || !pending || !currentConfig) throw new Error("No fingerprint is waiting.");
+        if (!ashbalAccount) throw new Error("Sign in with Ashbal to enroll fingerprints.");
         const name = typeof input?.studentName === "string" ? input.studentName.trim() : "";
-        const id = typeof input?.studentId === "string" ? canonicalStudentId(input.studentId) : "";
-        if (!name || name.length > 120 || !id || id.length > 40) throw new Error("Enter a name and a numeric student ID.");
-        const existing = await localStudents(currentConfig);
-        if (existing.some((student) => canonicalPrintStudentId(student.studentId) === id)) {
-          throw new Error("A student already uses this ID. Choose them from the list.");
+        if (!name || name.length > 120) throw new Error("Enter a student name.");
+        const draft = pending.ashbalStudent;
+        const retryId = draft?.owner === accountOwner && draft.name === name ? canonicalAshbalStudentId(draft.id) : "";
+        const studentId = retryId || randomUUID();
+        const attempt = new AbortController();
+        studentCreationAttempt = attempt;
+        try {
+          publish({ phase: "linking", creatingStudent: true, detail: "Approve student creation in your browser.", error: "" });
+          // Keep the same ID if Ashbal saved the student but its response was lost.
+          if (!pending.batch) {
+            const index = await loadIndex(currentConfig.fingerprintDir);
+            await access(pendingPath(currentConfig.fingerprintDir));
+            index.pending = { ...pending, ashbalStudent: { owner: accountOwner, id: studentId, name } };
+            await saveIndex(currentConfig.fingerprintDir, index);
+          }
+          pending.ashbalStudent = { owner: accountOwner, id: studentId, name };
+          const student = await createStudentWithAshbal({
+            account: ashbalAccount,
+            student: { studentId, studentName: name },
+            openBrowser: (url) => shell.openExternal(url),
+            fetch: (url, options) => net.fetch(url, options),
+            signal: attempt.signal,
+          });
+          await assignStudent(student);
+        } finally {
+          studentCreationAttempt = null;
+          publish({ creatingStudent: false });
         }
-        await assignStudent({ studentId: id, studentName: name });
-      });
-      return { ok: true };
-    } catch (error) {
-      publish({ phase: pending ? "pending" : state.phase, error: error.message });
-      return { ok: false, error: error.message };
-    }
+        return { ok: true };
+      } catch (error) {
+        publish({ ...(pending && state.phase === "linking" ? { phase: "pending", detail } : {}), error: error.message });
+        return { ok: false, error: error.message };
+      }
+    });
   });
+  handle("cancelStudentCreation", () => { studentCreationAttempt?.abort(); });
   handle("assign", async (_event, key) => {
     try {
       await exclusive(() => assignStudent(Object.hasOwn(cached, key) ? cached[key] : null));
@@ -1567,6 +1593,7 @@ if (!app.requestSingleInstanceLock()) {
     appRunning = false;
     generation += 1;
     signInAttempt?.abort();
+    studentCreationAttempt?.abort();
     Promise.allSettled([identifyPromise, loopDone, lock, ...activeRequests, modeRequest]).then(async () => {
       await stopScannerWorker();
       if (testSession) await discardTestWorkspace(app.getPath("userData"));
