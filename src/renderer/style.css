@@ -149,7 +149,13 @@ svg { flex: none; }
 .nail { fill: #faf1e8; stroke: #ab9584; stroke-width: 1.2; }
 .crease { stroke: #b39a86; stroke-width: 1.4; stroke-linecap: round; }
 .contact { fill: var(--primary); opacity: 0; }
-.place-label { font-weight: 650; color: var(--muted); }
+.place-label { font-size: 22px; font-weight: 750; color: var(--foreground); }
+@media (prefers-reduced-motion: no-preference) {
+  .place-label { animation: scanner-prompt-pulse 1.8s ease-in-out infinite; }
+}
+@keyframes scanner-prompt-pulse {
+  50% { scale: 0.94; }
+}
 .place[data-cue="now"] .place-label, .place[data-cue="hold"] .place-label { color: var(--primary-hover); }
 .place[data-cue="now"] .digit { animation: finger-tap 1.5s ease-in-out infinite; }
 .place[data-cue="now"] .contact { animation: finger-touch 1.5s ease-in-out infinite; }
