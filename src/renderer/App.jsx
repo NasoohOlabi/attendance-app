@@ -39,7 +39,7 @@ function App() {
   const updateBusy = updating || status === "checking" || status === "downloading";
   const updateKey = update && JSON.stringify([status, update.version, update.error]);
   const showUpdate = update && updateKey !== dismissedUpdate &&
-    ["checking", "available", "downloading", "downloaded", "error"].includes(status);
+    ["available", "downloading", "downloaded", "error"].includes(status);
 
   useLayoutEffect(() => {
     document.documentElement.lang = lang;
@@ -114,7 +114,7 @@ function App() {
       </div>
       <p id="update-dialog-detail" className="detail" role="status">{update.error || label}</p>
       {["downloading", "downloaded"].includes(status) && <progress id="update-progress" max="100" value={percent} />}
-      {!["checking", "downloading"].includes(status) && <div className="actions">
+      {status !== "downloading" && <div className="actions">
         <Button id="update-dialog-action" variant="primary" onClick={updateAction} disabled={updateBusy}>
           {t(status === "error" ? "Try again" : updateLabels[status])}
         </Button>

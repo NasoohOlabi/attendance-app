@@ -32,6 +32,7 @@ startAppLog(undefined, () => !testSession);
 
 const UPDATE_CHECK_ERROR = "Update check failed.";
 const UPDATE_DOWNLOAD_ERROR = "Update download failed.";
+const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "print", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
@@ -54,6 +55,7 @@ let identifyPromise = null;
 let loopDone = Promise.resolve();
 let appRunning = true;
 let quitRequested = false;
+let installUpdateOnQuit = false;
 let printsEpoch = 0;
 let lock = Promise.resolve();
 let scannerReady = true;
@@ -152,7 +154,6 @@ function setupAutoUpdater() {
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on("checking-for-update", () => {
     console.info("updater checking", { allowPrerelease: autoUpdater.allowPrerelease, feedFile: "latest.yml" });
-    publishUpdate({ status: "checking", error: "" });
   });
   autoUpdater.on("update-available", (info) => {
     const channel = updaterChannel({ configuredChannel: currentConfig?.updateChannel, currentVersion: app.getVersion() });
@@ -183,21 +184,26 @@ function setupAutoUpdater() {
   });
   autoUpdater.on("error", (error) => {
     console.error("updater event failed", updaterErrorDetails(error));
-    publishUpdate({ status: "error", error: UPDATE_CHECK_ERROR });
   });
 }
 
-async function checkForUpdates() {
+async function checkForUpdates({ background = false } = {}) {
   if (!app.isPackaged) return { ok: false, error: "Updates are available in installed builds." };
+  const { status, error: previousError } = updateState;
+  if (quitRequested || testSession || switchingMode || ["checking", "downloading", "downloaded"].includes(status)) {
+    return { ok: true };
+  }
   try {
-    console.info("updater check requested", { currentVersion: app.getVersion(), channel: autoUpdater.channel });
+    console.info("updater check requested", { currentVersion: app.getVersion(), background });
     publishUpdate({ status: "checking", error: "" });
     await autoUpdater.checkForUpdates();
     console.info("updater check completed", { status: updateState.status, version: updateState.version || "" });
     return { ok: true };
   } catch (error) {
     console.error("updater check failed", updaterErrorDetails(error));
-    publishUpdate({ status: "error", error: UPDATE_CHECK_ERROR });
+    publishUpdate(background
+      ? { status, error: previousError }
+      : { status: "error", error: UPDATE_CHECK_ERROR });
     return { ok: false, error: UPDATE_CHECK_ERROR };
   }
 }
@@ -229,9 +235,10 @@ async function downloadUpdateWithRetry() {
 
 async function updateAction() {
   if (!app.isPackaged) return { ok: false, error: "Updates are available in installed builds." };
+  if (quitRequested) return { ok: true };
   if (updateState.status === "downloaded") {
-    quitRequested = true;
-    autoUpdater.quitAndInstall();
+    installUpdateOnQuit = true;
+    app.quit();
     return { ok: true };
   }
   if (updateState.status === "available") {
@@ -1531,7 +1538,11 @@ if (!app.requestSingleInstanceLock()) {
       } finally {
         if (appRunning) await createWindow();
       }
-      if (app.isPackaged) setTimeout(() => checkForUpdates(), 5000);
+      if (app.isPackaged) {
+        const checkInBackground = () => void checkForUpdates({ background: true });
+        setTimeout(checkInBackground, 5000).unref();
+        setInterval(checkInBackground, UPDATE_CHECK_INTERVAL_MS).unref();
+      }
       setInterval(() => {
         if (switchingMode || quitRequested) return;
         void syncPrintBackup();
@@ -1559,6 +1570,9 @@ if (!app.requestSingleInstanceLock()) {
     Promise.allSettled([identifyPromise, loopDone, lock, ...activeRequests, modeRequest]).then(async () => {
       await stopScannerWorker();
       if (testSession) await discardTestWorkspace(app.getPath("userData"));
-    }).catch((error) => console.error(error.message)).finally(() => app.quit());
+    }).catch((error) => console.error(error.message)).finally(() => {
+      if (installUpdateOnQuit) autoUpdater.quitAndInstall();
+      else app.quit();
+    });
   });
 }
