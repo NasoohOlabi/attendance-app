@@ -85,6 +85,9 @@ test("screens use the selected language and direction", async ({ app }, testInfo
     app.enqueue({ template: `example-${lang}` });
     await expect(page.locator("#pending")).toBeVisible();
     await capture("enrollment");
+    await page.locator("#new-student summary").click();
+    await page.locator("#new-student-form button").scrollIntoViewIfNeeded();
+    await capture("enrollment-ashbal-student");
     await page.locator("#discard-scans").click();
     await page.locator("#confirm-ok").click();
     await expect(page.locator("#ready")).toBeVisible();

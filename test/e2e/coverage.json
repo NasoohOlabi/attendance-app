@@ -4,7 +4,7 @@
     "a saved pending print is offered for assignment after restart",
     "a second assignment adds a print and keeps the first",
     "a timed-out capture neither marks attendance nor opens enrollment, and the next capture works",
-    "an unknown print can enroll a new local student",
+    "an unknown print links to the Ashbal student after a confirmed create",
     "Ashbal browser sign-in validates the callback and persists only local identity",
     "Ashbal sign-in shows restart guidance when the main process lacks the handler",
     "assigning an unknown print links the local student and matches it later",
