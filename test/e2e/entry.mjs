@@ -1,9 +1,10 @@
-import { app, session } from "electron";
+import { app, net, session, shell } from "electron";
 import { GoogleAuth } from "google-auth-library";
 import { homedir, tmpdir } from "node:os";
 import { mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { mockAshbal } from "./fixtures/ashbal.mjs";
 
 const root = process.env.ATTENDANCE_E2E_ROOT;
 const endpoint = new URL(process.env.ATTENDANCE_E2E_ENDPOINT);
@@ -45,6 +46,7 @@ GoogleAuth.prototype.getClient = async () => ({
 });
 
 app.on("ready", () => {
+  mockAshbal(net, shell);
   session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
     const url = new URL(details.url);
     const allowed = ["file:", "print:", "devtools:", "data:"].includes(url.protocol);

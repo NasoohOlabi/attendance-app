@@ -40,6 +40,24 @@ export function nextSampleFile(primaryFile, existingNames) {
   return `${stem}--${n}.txt`;
 }
 
+/** Local names for one student: the primary file and every s-name--N extra. Other students stay out. */
+export function studentTemplateNames(student, existingNames) {
+  const primary = String(student?.primaryFile || enrollmentTemplateFile(student));
+  if (!/^([st]-).+\.txt$/i.test(primary) || path.basename(primary) !== primary) return [];
+  const stem = templateStem(primary);
+  const extra = `${stem}--`;
+  return (existingNames || []).filter((name) => {
+    const file = String(name || "");
+    if (!file || path.basename(file) !== file || !/^[st]-.+\.txt$/i.test(file)) return false;
+    const sid = templateStem(file);
+    return sid === stem || sid.startsWith(extra);
+  });
+}
+
+export function enrollmentTemplateFile(student) {
+  return isRosterTemplate(student?.templateFile) ? student.templateFile : templateFileForStudent(student);
+}
+
 /** Filenames for scans saved together, in order. The first free name is the primary template. */
 export function planBatchFiles(primaryFile, existingNames, scanCount) {
   const count = Number(scanCount);
@@ -75,7 +93,7 @@ export function logPath(dir) {
   return path.join(dir, "log.json");
 }
 
-function isRosterTemplate(name) {
+export function isRosterTemplate(name) {
   if (!name || path.basename(name) !== name) return false;
   if (name.toLowerCase() === "pending.txt") return false;
   return /^[st]-.+\.txt$/i.test(name);
@@ -111,7 +129,8 @@ export async function listTemplateFiles(dir) {
 }
 
 /** Delete every saved print and the pending scan. The directory stays. Returns how many template files were removed. */
-export async function clearFingerprints(dir) {
+export async function clearFingerprints(dir, { keepStudents = false } = {}) {
+  const students = keepStudents ? (await loadIndex(dir)).students : {};
   const templates = path.join(dir, "templates");
   let names = [];
   try {
@@ -128,7 +147,11 @@ export async function clearFingerprints(dir) {
     removed += 1;
   }
   await rm(pendingPath(dir), { force: true });
-  await saveIndex(dir, { students: {}, pending: null });
+  for (const student of Object.values(students)) {
+    student.templateFile = "";
+    student.capturedAt = "";
+  }
+  await saveIndex(dir, { students, pending: null });
   return removed;
 }
 
@@ -362,6 +385,17 @@ export function canonicalStudentId(value) {
   const text = String(value ?? "").replace(/\u00a0/g, " ").trim().replace(/\s+/g, " ");
   if (!/^\d+(?: \d+)*$/.test(text)) return "";
   return text;
+}
+
+function legacyBoutyStudentId(value) {
+  const match = /^bouty:([1-9]\d*)$/.exec(String(value ?? ""));
+  const id = Number(match?.[1]);
+  return Number.isSafeInteger(id) ? id : null;
+}
+
+export function canonicalPrintStudentId(value) {
+  const id = legacyBoutyStudentId(value);
+  return id ? `bouty:${id}` : canonicalStudentId(value);
 }
 
 export function rosterColumns(header) {
@@ -635,6 +669,28 @@ export function attachLogTimes(present, logRows, date) {
   });
 }
 
+/** In Bouty mode the Pages log, rather than the date grid, supplies today's list. */
+export function presentFromLog(students, logRows, date = new Date()) {
+  const layout = logLayout(logRows?.[0]);
+  const roster = new Map((students || []).map((student) => [canonicalStudentId(student.studentId), student]));
+  const people = new Map();
+  for (const [index, row] of (logRows || []).entries()) {
+    if (index === 0) continue;
+    const studentId = canonicalStudentId(row?.[layout.identity]);
+    const stamp = String(row?.[layout.time] ?? "").trim();
+    if (!studentId || people.has(studentId) || !isStampOnDay(stamp, date)) continue;
+    const student = roster.get(studentId);
+    people.set(studentId, {
+      name: student?.studentName || String(row[layout.name] ?? "").trim() || studentId,
+      studentId,
+      rowNumber: student?.rowNumber || 0,
+      time: clockFromStamp(stamp),
+      logRow: index + 1,
+    });
+  }
+  return [...people.values()];
+}
+
 /** Keep today's Damascus date and replace the clock. */
 export function stampFromClock(date, clock, timeZone = "Asia/Damascus") {
   const parsed = parseClock(clock);
@@ -643,6 +699,12 @@ export function stampFromClock(date, clock, timeZone = "Asia/Damascus") {
   const hour = String(parsed.hour).padStart(2, "0");
   const minute = String(parsed.minute).padStart(2, "0");
   return `${day} ${hour}:${minute}:00`;
+}
+
+/** Preserve scan seconds unless the operator explicitly edited the clock. */
+export function queuedAttendanceStamp(item) {
+  const when = new Date(item.at);
+  return item.exactTime ? attendanceStamp(when) : (item.time ? stampFromClock(when, item.time) : "");
 }
 
 /** Damascus day for a queued mark, so a late sync still hits the day it was scanned. */
@@ -669,9 +731,112 @@ export function attendanceListed(people, person) {
   return (people || []).some((item) => sameAttendance(item, person));
 }
 
+/** The Marif id selects the person. The sheet row is only used when that id is missing. */
+export function personOnList(people, wanted = {}) {
+  const list = people || [];
+  const id = canonicalPrintStudentId(wanted.studentId);
+  if (id) return list.find((item) => canonicalPrintStudentId(item.studentId) === id) || null;
+  const row = Number(wanted.rowNumber) || 0;
+  if (!row) return null;
+  return list.find((item) => Number(item.rowNumber) === row) || null;
+}
+
+function sameQueuedDestination(a, b) {
+  return (a?.destination || "sheet") === (b?.destination || "sheet");
+}
+
+/** Finish Pages writes after a switch without writing new daily-grid cells. A fingerprint delete still runs. */
+export function nextGoogleAttendance(items, destination) {
+  return (items || []).find((item) => item.kind === "prints" || item.kind === "prints-all" || destination !== "bouty" || item.destination === "bouty" || item.kind === "time" || item.cell);
+}
+
+/** Today's present list for one Damascus day. Another day does not reuse it. */
+export function todayRecord(people, day) {
+  return {
+    day: String(day || ""),
+    people: (people || []).map((person) => ({
+      name: String(person.name || person.studentName || "").trim(),
+      studentId: canonicalStudentId(person.studentId) || String(person.studentId || "").trim(),
+      rowNumber: Number(person.rowNumber) || 0,
+      time: String(person.time || "").trim(),
+      logRow: Number(person.logRow) || 0,
+    })).filter((person) => person.name || person.studentId),
+  };
+}
+
+export function todayPeople(saved, day) {
+  if (!saved || saved.day !== day || !Array.isArray(saved.people)) return [];
+  return todayRecord(saved.people, day).people;
+}
+
+export function snapshotRows(saved) {
+  return Array.isArray(saved?.rows) ? saved.rows : [];
+}
+
+/** True when that date cell is already the حاضر checkbox. */
+export function attendanceCellPresent(rows, rowNumber, columnIndex) {
+  if (!rowNumber || columnIndex == null || columnIndex < 0) return false;
+  return isPresentMark(rows?.[rowNumber - 1]?.[columnIndex]);
+}
+
+/** An existing stamp stays when the cell was already حاضر. An empty log still gets the scan stamp. */
+export function presentLogAction(alreadyPresent, hits, stamp) {
+  const hit = (hits || []).at(-1) || null;
+  if (alreadyPresent && hit?.stamp) return { op: "keep" };
+  if (!hit) return { op: "append" };
+  if (stamp && hit.stamp !== stamp) return { op: "replace", rowNumber: hit.rowNumber };
+  return { op: "keep" };
+}
+
+export function queuePrintDelete(items, studentId) {
+  const id = canonicalStudentId(studentId);
+  const list = items || [];
+  if (!id || list.some((item) => item.kind === "prints-all")) return list;
+  if (list.some((item) => item.kind === "prints" && canonicalStudentId(item.studentId) === id)) return list;
+  return [...list, { kind: "prints", studentId: id }];
+}
+
+export function queuePrintDeleteAll(items) {
+  return [...(items || []).filter((item) => item.kind !== "prints" && item.kind !== "prints-all"), { kind: "prints-all" }];
+}
+
+/** A new enroll keeps that id. A delete-all still clears every other row. */
+export function forgetQueuedPrintDelete(items, studentId) {
+  const id = canonicalStudentId(studentId);
+  if (!id) return items || [];
+  return (items || []).flatMap((item) => {
+    if (item.kind === "prints" && canonicalStudentId(item.studentId) === id) return [];
+    if (item.kind === "prints-all") {
+      const keep = [...new Set([...(item.keep || []).map((value) => canonicalStudentId(value)).filter(Boolean), id])];
+      return [{ ...item, keep }];
+    }
+    return [item];
+  });
+}
+
+export function pendingPrintDeletes(items) {
+  if ((items || []).some((item) => item.kind === "prints-all")) return { all: true, ids: [] };
+  const ids = [];
+  for (const item of items || []) {
+    if (item.kind !== "prints") continue;
+    const id = canonicalStudentId(item.studentId);
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return { all: false, ids };
+}
+
+/** Pending deletes are not copied back from the sheet. A delete-all copies nothing. */
+export function printsToRestore(planned, pending) {
+  if (pending?.all) return [];
+  const skip = new Set(pending?.ids || []);
+  return (planned || []).filter((item) => !skip.has(canonicalStudentId(item.studentId)));
+}
+
 function queuedPerson(person, kind) {
   return {
     kind,
+    ...(person.destination === "bouty" ? { destination: "bouty" } : {}),
+    ...(person.exactTime ? { exactTime: true } : {}),
     studentId: canonicalStudentId(person.studentId) || String(person.studentId || "").trim(),
     studentName: String(person.studentName || "").trim(),
     rowNumber: Number(person.rowNumber) || 0,
@@ -683,13 +848,20 @@ function queuedPerson(person, kind) {
   };
 }
 
+/** A finger match and a mark without a finger share this. Someone already حاضر keeps the arrival time. */
+export function queueManualPresent(items, people, person, active = null) {
+  const day = outboxDay(person?.at);
+  if (attendanceListed(overlayPresent(people, items, day), person)) return items || [];
+  return queuePresent(items, person, active);
+}
+
 /** One present mark per student per day. A waiting undo for that day is dropped. */
 export function queuePresent(items, person, active = null) {
   const list = items || [];
   const day = outboxDay(person.at);
   if (!attendanceKey(person) || !day) return list;
-  const rest = list.filter((item) => item === active || !(item.kind === "absent" && sameAttendance(item, person) && outboxDay(item.at) === day));
-  if (rest.some((item) => item.kind === "present" && sameAttendance(item, person) && outboxDay(item.at) === day)) return rest;
+  const rest = list.filter((item) => item === active || !(item.kind === "absent" && sameAttendance(item, person) && sameQueuedDestination(item, person) && outboxDay(item.at) === day));
+  if (rest.some((item) => item.kind === "present" && sameAttendance(item, person) && sameQueuedDestination(item, person) && outboxDay(item.at) === day)) return rest;
   return [...rest, queuedPerson(person, "present")];
 }
 
@@ -698,16 +870,16 @@ export function queueAbsent(items, person, active = null) {
   const list = items || [];
   const day = outboxDay(person.at);
   if (!attendanceKey(person) || !day) return list;
-  const open = list.find((item) => item.kind === "present" && sameAttendance(item, person) && outboxDay(item.at) === day);
+  const open = list.find((item) => item.kind === "present" && sameAttendance(item, person) && sameQueuedDestination(item, person) && outboxDay(item.at) === day);
   if (open && open !== active && !open.cell && !open.log) {
-    return list.filter((item) => item !== open && !(item.kind === "time" && sameAttendance(item, person) && outboxDay(item.at) === day));
+    return list.filter((item) => item !== open && !(item.kind === "time" && sameAttendance(item, person) && sameQueuedDestination(item, person) && outboxDay(item.at) === day));
   }
   const kept = list.filter((item) => {
     if (item === active) return true;
-    if (sameAttendance(item, person) && outboxDay(item.at) === day && (item.kind === "time" || item === open)) return false;
+    if (sameAttendance(item, person) && sameQueuedDestination(item, person) && outboxDay(item.at) === day && (item.kind === "time" || item === open)) return false;
     return true;
   });
-  if (kept.some((item) => item.kind === "absent" && sameAttendance(item, person) && outboxDay(item.at) === day)) return kept;
+  if (kept.some((item) => item.kind === "absent" && sameAttendance(item, person) && sameQueuedDestination(item, person) && outboxDay(item.at) === day)) return kept;
   const absent = queuedPerson({ ...person, studentName: person.studentName || open?.studentName || "" }, "absent");
   return [...kept, absent];
 }
@@ -717,9 +889,9 @@ export function queueClock(items, person, active = null) {
   const list = items || [];
   const day = outboxDay(person.at);
   if (!attendanceKey(person) || !day) return list;
-  const open = list.find((item) => item.kind === "present" && sameAttendance(item, person) && outboxDay(item.at) === day && !item.log);
-  if (open && open !== active) return list.map((item) => (item === open ? { ...item, time: String(person.time || "").trim() } : item));
-  const rest = list.filter((item) => item === active || !(item.kind === "time" && sameAttendance(item, person) && outboxDay(item.at) === day));
+  const open = list.find((item) => item.kind === "present" && sameAttendance(item, person) && sameQueuedDestination(item, person) && outboxDay(item.at) === day && !item.log);
+  if (open && open !== active) return list.map((item) => (item === open ? { ...item, exactTime: false, time: String(person.time || "").trim() } : item));
+  const rest = list.filter((item) => item === active || !(item.kind === "time" && sameAttendance(item, person) && sameQueuedDestination(item, person) && outboxDay(item.at) === day));
   return [...rest, queuedPerson(person, "time")];
 }
 
@@ -825,6 +997,11 @@ export function fingerprintHeaderMissing(rows) {
   return !(rows || []).some((row) => (row || []).some((cell) => String(cell ?? "").trim()));
 }
 
+export function isFingerprintHeader(row) {
+  const cells = (row || []).map(headerText);
+  return cells.some(isFingerprintIdHeader) && cells.some(isFingerprintTemplateHeader);
+}
+
 /** One id and one template per row. Several rows may share an id. */
 export function parseFingerprintSheet(rows) {
   const list = rows || [];
@@ -839,7 +1016,7 @@ export function parseFingerprintSheet(rows) {
   const prints = [];
   for (let i = headerLike ? 1 : 0; i < list.length; i++) {
     const row = list[i] || [];
-    const studentId = canonicalStudentId(row[layout.id]);
+    const studentId = canonicalPrintStudentId(row[layout.id]);
     const template = String(row[layout.template] ?? "");
     if (!studentId || !template.trim()) continue;
     prints.push({ studentId, template });
@@ -869,6 +1046,165 @@ export function fingerprintFiles(rows) {
     const file = n === 1 ? primary : `${templateStem(primary)}--${n}.txt`;
     return { studentId: print.studentId, template: print.template, file };
   });
+}
+
+function fingerprintTable(rows) {
+  const list = rows || [];
+  if (fingerprintHeaderMissing(list)) return null;
+  const first = list[0] || [];
+  const headerLike = first.some((cell) => {
+    const text = headerText(cell);
+    return isFingerprintIdHeader(text) || isFingerprintTemplateHeader(text) || isCreatedAtHeader(text);
+  });
+  const header = headerLike ? first : FINGERPRINT_HEADER;
+  return { list, layout: fingerprintLayout(header), start: headerLike ? 1 : 0 };
+}
+
+/** 1-based sheet rows whose fingerprint id is this student. The header row is never included. */
+export function fingerprintRowNumbers(rows, studentId) {
+  const id = canonicalStudentId(studentId);
+  const table = id ? fingerprintTable(rows) : null;
+  if (!table) return [];
+  const found = [];
+  for (let i = table.start; i < table.list.length; i += 1) {
+    if (i + 1 <= 1) continue;
+    if (canonicalStudentId((table.list[i] || [])[table.layout.id]) === id) found.push(i + 1);
+  }
+  return found;
+}
+
+/**
+ * Sheet rows and local template names for one student.
+ * Callers delete the sheet rows first. Local files stay until that delete succeeds.
+ */
+export function planStudentPrintDelete(student, sheetRows, localNames) {
+  const id = canonicalStudentId(student?.studentId);
+  const localFiles = studentTemplateNames(student, localNames);
+  const pointed = String(student?.templateFile || "");
+  if (
+    pointed &&
+    path.basename(pointed) === pointed &&
+    (localNames || []).some((name) => String(name).toLowerCase() === pointed.toLowerCase()) &&
+    !localFiles.some((name) => name.toLowerCase() === pointed.toLowerCase())
+  ) {
+    localFiles.push(pointed);
+  }
+  return {
+    studentId: id,
+    sheetRows: id ? fingerprintRowNumbers(sheetRows, id) : [],
+    localFiles,
+  };
+}
+
+/** A failed sheet delete removes nothing on disk. */
+export function localFilesAfterSheetDelete(plan, sheetDeleted) {
+  if (!sheetDeleted) return [];
+  return [...(plan?.localFiles || [])];
+}
+
+/** Clear this student's template pointer, and any pointer at a file that was just removed. */
+export function dropPrintEnrollment(index, student, files) {
+  const removed = new Set((files || []).map((file) => String(file).toLowerCase()));
+  const keys = new Set();
+  if (student?.key) keys.add(student.key);
+  if (!String(student?.key || "").startsWith("file:")) {
+    const key = studentKey(student);
+    if (key && key !== "name:") keys.add(key);
+  }
+  const students = {};
+  for (const [key, row] of Object.entries(index?.students || {})) {
+    const file = String(row?.templateFile || "").toLowerCase();
+    students[key] = keys.has(key) || (file && removed.has(file)) ? { ...row, templateFile: "", capturedAt: "" } : row;
+  }
+  return { students, pending: index?.pending || null };
+}
+
+function rosterTemplateName(name) {
+  const file = String(name || "");
+  return Boolean(file) && path.basename(file) === file && /^[st]-.+\.txt$/i.test(file) && file.toLowerCase() !== "pending.txt";
+}
+
+/** Students who have at least one local template or fingerprint-sheet row. */
+export function studentsWithPrints(indexStudents, localNames, sheetRows) {
+  const locals = (localNames || []).filter(rosterTemplateName);
+  const people = new Map();
+
+  const ensure = (student, primaryFile) => {
+    const id = canonicalPrintStudentId(student?.studentId);
+    const name = String(student?.studentName || "").trim();
+    const primary = primaryFile || enrollmentTemplateFile(student);
+    const key = id ? studentKey({ studentId: id }) : primaryFile ? `file:${templateStem(primary)}` : studentKey({ studentName: name });
+    if (!key || key === "name:") return null;
+    let row = people.get(key);
+    if (!row) {
+      row = {
+        key,
+        studentId: id || "",
+        studentName: name,
+        primaryFile: primary,
+        templateFile: String(student?.templateFile || ""),
+        localFiles: [],
+        sheetRows: [],
+      };
+      people.set(key, row);
+    } else if (name && !row.studentName) {
+      row.studentName = name;
+    }
+    if (!row.templateFile && student?.templateFile) row.templateFile = String(student.templateFile);
+    const have = new Set(row.localFiles.map((file) => file.toLowerCase()));
+    const pointed = String(student?.templateFile || "");
+    const owned = studentTemplateNames(row, locals);
+    if (rosterTemplateName(pointed) && locals.some((name) => String(name).toLowerCase() === pointed.toLowerCase())) owned.push(pointed);
+    for (const file of owned) {
+      if (have.has(file.toLowerCase())) continue;
+      row.localFiles.push(file);
+      have.add(file.toLowerCase());
+    }
+    return row;
+  };
+
+  for (const student of Object.values(indexStudents || {})) {
+    if (student) ensure(student);
+  }
+
+  const table = fingerprintTable(sheetRows);
+  if (table) {
+    const seen = new Set();
+    for (let i = table.start; i < table.list.length; i += 1) {
+      const id = canonicalStudentId((table.list[i] || [])[table.layout.id]);
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const known = [...people.values()].find((row) => row.studentId === id);
+      const row = known || ensure({ studentId: id, studentName: "" });
+      if (row) row.sheetRows = fingerprintRowNumbers(sheetRows, id);
+    }
+  }
+
+  const claimed = new Set([...people.values()].flatMap((row) => row.localFiles.map((file) => file.toLowerCase())));
+  const orphans = new Map();
+  for (const file of locals) {
+    if (claimed.has(file.toLowerCase())) continue;
+    const primary = `${templateStem(file).replace(/--\d+$/, "")}.txt`;
+    const group = orphans.get(primary) || [];
+    group.push(file);
+    orphans.set(primary, group);
+  }
+  for (const [primary, files] of orphans) {
+    const row = ensure({ studentId: "", studentName: "" }, primary);
+    if (!row) continue;
+    row.localFiles = files;
+    if (!row.studentName) row.studentName = templateStem(primary);
+  }
+
+  return [...people.values()]
+    .map((row) => ({ ...row, count: Math.max(row.localFiles.length, row.sheetRows.length) }))
+    .filter((row) => row.count > 0)
+    .sort(
+      (a, b) =>
+        a.studentName.localeCompare(b.studentName, "en") ||
+        a.studentId.localeCompare(b.studentId, "en") ||
+        a.key.localeCompare(b.key, "en"),
+    );
 }
 
 /**

@@ -1,17 +1,20 @@
 import { test, expect } from "./fixtures/app.mjs";
-import { readFile, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-const id1 = "00 00 000 001";
-const id2 = "00 00 000 002";
+const id1 = "00 00 000 005";
+const id2 = "00 00 000 006";
+const studentId = "bouty:9";
+const studentNumber = "bouty:9";
 
 async function captureUnknown(app, template = "new-print") {
   app.enqueue({ template });
   await expect(app.page.locator("#pending")).toBeVisible();
 }
 
-async function chooseStudent(app, id) {
-  const choice = app.page.locator("#list li button").filter({ hasText: id });
+async function chooseStudent(app) {
+  await app.page.locator("#search").fill("Website");
+  const choice = app.page.locator("#list li button").filter({ hasText: studentNumber });
   await expect(choice).toHaveCount(1);
   await choice.click();
   await expect(app.page.locator("#ready")).toBeVisible();
@@ -23,40 +26,51 @@ async function addScans(app, templates) {
   await expect(app.page.locator("#enroll-done")).toHaveText(`Done · ${templates.length + 1} scans`);
 }
 
-test("assigning an unknown print by id marks the right same-name student and matches it later", async ({ app }) => {
+test("assigning an unknown print links the local student and matches it later", async ({ app }) => {
   await app.ready();
   await captureUnknown(app, "first-capture");
-  await chooseStudent(app, id2);
+  await chooseStudent(app);
 
-  await expect.poll(() => app.sheets.grid("FingerPrints").rows).toHaveLength(2);
-  expect(app.sheets.grid("FingerPrints").rows[1].slice(0, 2)).toEqual([id2, "first-capture"]);
   const index = await app.index();
-  expect(index.students[id2]).toMatchObject({ studentId: id2, templateFile: "s-00-00-000-002.txt" });
-  expect(await readFile(path.join(app.prints, "templates", index.students[id2].templateFile), "utf8")).toBe("first-capture");
+  expect(index.students[studentId]).toMatchObject({ studentId, templateFile: "s-bouty-9.txt" });
+  expect(await readFile(path.join(app.prints, "templates", index.students[studentId].templateFile), "utf8")).toBe("first-capture");
 
-  app.enqueue({ template: "recognized-second-capture", matchSid: "s-00-00-000-002", score: 18 });
-  await expect(app.page.locator("#last-name")).toHaveText("\u0623\u062d\u0645\u062f \u0637\u0627\u0644\u0628");
+  app.enqueue({ template: "recognized-second-capture", matchSid: "s-bouty-9", score: 18 });
+  await expect(app.page.locator("#last-name")).toHaveText("Website Student");
   await expect(app.page.locator("#today-count")).toHaveText("1");
-  expect(app.sheets.grid("Info").rows[3][2]).toBe("حاضر");
-  expect(app.sheets.grid("AttendanceLog").rows[1][0]).toBe(id2);
-  expect(app.sheets.grid("FingerPrints").rows).toHaveLength(2);
 });
 
-test("Done saves three kept scans as separate files and sheet rows", async ({ app }) => {
+test("a second assignment adds a print and keeps the first", async ({ app }) => {
+  await app.ready();
+  await app.seedPrint(studentId, "Website Student", "s-00-00-000-005.txt");
+  await app.restart();
+  await app.ready();
+  await captureUnknown(app, "second-capture");
+  await app.page.locator("#search").fill("Website");
+  const choice = app.page.locator("#list li button").filter({ hasText: studentNumber });
+  await expect(choice).toContainText("1 print");
+  await expect(choice).not.toContainText("replace");
+  await choice.click();
+  await expect(app.page.locator("#ready")).toBeVisible();
+
+  expect(await readFile(path.join(app.prints, "templates", "s-00-00-000-005.txt"), "utf8")).toBe("synthetic-print");
+  expect(await readFile(path.join(app.prints, "templates", "s-00-00-000-005--2.txt"), "utf8")).toBe("second-capture");
+  expect((await app.index()).students[studentId].templateFile).toBe("s-00-00-000-005.txt");
+});
+
+test("Done saves three kept scans as separate files locally", async ({ app }) => {
   await app.ready();
   await captureUnknown(app, "primary");
   await addScans(app, ["extra-one", "extra-two"]);
   await app.page.locator("#enroll-done").click();
   await expect(app.page.locator("#pending")).toBeVisible();
-  await chooseStudent(app, id1);
+  await chooseStudent(app);
 
   const names = (await app.files()).sort();
-  expect(names).toEqual(["s-00-00-000-001--2.txt", "s-00-00-000-001--3.txt", "s-00-00-000-001.txt"]);
-  expect(await readFile(path.join(app.prints, "templates", "s-00-00-000-001.txt"), "utf8")).toBe("primary");
-  expect(await readFile(path.join(app.prints, "templates", "s-00-00-000-001--2.txt"), "utf8")).toBe("extra-one");
-  expect(await readFile(path.join(app.prints, "templates", "s-00-00-000-001--3.txt"), "utf8")).toBe("extra-two");
-  await expect.poll(() => app.sheets.grid("FingerPrints").rows).toHaveLength(4);
-  expect(app.sheets.grid("FingerPrints").rows.slice(1).map((row) => row[0])).toEqual([id1, id1, id1]);
+  expect(names).toEqual(["s-bouty-9--2.txt", "s-bouty-9--3.txt", "s-bouty-9.txt"]);
+  expect(await readFile(path.join(app.prints, "templates", "s-bouty-9.txt"), "utf8")).toBe("primary");
+  expect(await readFile(path.join(app.prints, "templates", "s-bouty-9--2.txt"), "utf8")).toBe("extra-one");
+  expect(await readFile(path.join(app.prints, "templates", "s-bouty-9--3.txt"), "utf8")).toBe("extra-two");
 });
 
 test("Rescan replaces only the latest kept capture", async ({ app }) => {
@@ -72,12 +86,12 @@ test("Rescan replaces only the latest kept capture", async ({ app }) => {
   await expect(app.page.locator("#enroll-done")).toHaveText("Done · 2 scans");
   await app.page.locator("#enroll-done").click();
   await expect(app.page.locator("#pending")).toBeVisible();
-  await chooseStudent(app, id1);
+  await chooseStudent(app);
 
-  expect(await app.files()).toEqual(expect.arrayContaining(["s-00-00-000-001.txt", "s-00-00-000-001--2.txt"]));
+  expect(await app.files()).toEqual(expect.arrayContaining(["s-bouty-9.txt", "s-bouty-9--2.txt"]));
   expect(await app.files()).toHaveLength(2);
-  expect(await readFile(path.join(app.prints, "templates", "s-00-00-000-001--2.txt"), "utf8")).toBe("keep-replacement");
-  expect(await app.files()).not.toContain("s-00-00-000-001--3.txt");
+  expect(await readFile(path.join(app.prints, "templates", "s-bouty-9--2.txt"), "utf8")).toBe("keep-replacement");
+  expect(await app.files()).not.toContain("s-bouty-9--3.txt");
 });
 
 test("unassigned scans collected after More are dropped when the app restarts", async ({ app }) => {
@@ -112,55 +126,60 @@ test("cancel confirmation drops pending scans and keeps prints already enrolled"
   await expect(app.page.locator("#ready")).toBeVisible();
   expect(await app.files()).toEqual(priorFiles);
   expect((await app.index()).pending).toBeNull();
-  expect(app.sheets.grid("FingerPrints").rows).toHaveLength(1);
 });
 
-test("fingerprint sheet append failure keeps the assigned local print", async ({ app }) => {
+test("deleting one student's fingerprints preserves the other student's local files", async ({ app }) => {
   await app.ready();
-  app.sheets.failNextWith(new Error("offline"), (request) => request.url.includes("FingerPrints") && request.url.includes(":append"));
-  await captureUnknown(app, "local-survives-upload-failure");
-  await chooseStudent(app, id1);
-
-  await expect(app.page.locator("#detail")).toContainText("fingerprint sheet was not written");
-  expect(await readFile(path.join(app.prints, "templates", "s-00-00-000-001.txt"), "utf8")).toBe("local-survives-upload-failure");
-  expect((await app.index()).students[id1].templateFile).toBe("s-00-00-000-001.txt");
-  expect(app.sheets.grid("Info").rows[2][2]).toBe("حاضر");
-  expect(app.sheets.grid("FingerPrints").rows).toHaveLength(1);
-});
-
-test("startup restores remote prints and retains local prints absent from the sheet", async ({ app }) => {
-  await app.ready();
-  await app.seedPrint(id2, "\u0623\u062d\u0645\u062f \u0637\u0627\u0644\u0628");
-  app.sheets.grid("FingerPrints").rows.push([id1, "restored-from-sheet", "12/10/2026 16:55:03"]);
+  await app.seedPrint(id1, "Website Student");
+  await app.seedPrint(id2, "Second Student");
   await app.restart();
   await app.ready();
-
-  expect(await readFile(path.join(app.prints, "templates", "s-00-00-000-001.txt"), "utf8")).toBe("restored-from-sheet");
-  expect(await readFile(path.join(app.prints, "templates", "s-00-00-000-002.txt"), "utf8")).toBe("synthetic-print");
-  expect((await app.index()).students[id1].templateFile).toBe("s-00-00-000-001.txt");
-  expect((await app.index()).students[id2].templateFile).toBe("s-00-00-000-002.txt");
+  await app.page.locator("#prints-nav").click();
+  const row = app.page.locator("#prints-list li").filter({ hasText: "Second Student" });
+  await row.getByRole("button").click();
+  await app.page.locator("#confirm-ok").click();
+  await expect.poll(app.files).toEqual(["s-00-00-000-005.txt"]);
+  await expect.poll(async () => (await app.index()).students[id2]).toMatchObject({ templateFile: "", capturedAt: "" });
+  expect(app.sheets.requests).toEqual([]);
 });
 
-test("fingerprint deletion preserves local files when the sheet fails, then clears remote before local", async ({ app }) => {
+test.describe("configured Sheets backup", () => {
+  test.use({ fixtureOptions: { config: { fingerprintSheetGid: 3 } } });
+
+  test("fingerprints back up after a Sheets outage without duplicating on restart", async ({ app }) => {
+    app.sheets.offline = true;
+    await app.seedPrint(studentId, "Website Student", "s-00-00-000-005.txt");
+    await app.restart();
+    await app.ready();
+    await captureUnknown(app, "backup-sample");
+    await chooseStudent(app);
+    await expect.poll(() => app.sheets.requests.length).toBeGreaterThan(0);
+
+    const backedUp = () => app.sheets.grid("FingerPrints").rows.slice(1).map((row) => row.slice(0, 2)).sort();
+    expect(backedUp()).toEqual([]);
+    expect(await app.files()).toHaveLength(2);
+    app.sheets.offline = false;
+    await expect.poll(backedUp).toEqual([[studentId, "backup-sample"], [studentId, "synthetic-print"]]);
+
+    const before = app.sheets.requests.length;
+    await app.restart();
+    await expect.poll(() => app.sheets.requests.slice(before).some((request) => request.url.includes("/values/"))).toBe(true);
+    expect(backedUp()).toHaveLength(2);
+    expect(app.sheets.requests.filter((request) => request.method === "POST")).toHaveLength(1);
+  });
+});
+
+test("an unknown print can enroll a new local student", async ({ app }) => {
   await app.ready();
-  await app.seedPrint(id1, "Ahmed Student");
-  app.sheets.grid("FingerPrints").rows.push([id1, "synthetic-print", "12/10/2026 16:55:03"]);
+  await captureUnknown(app);
+  await app.page.locator("#new-student summary").click();
+  await app.page.getByLabel("Student name").fill("New Local Student");
+  await app.page.getByLabel("Student ID", { exact: true }).fill("123");
+  await app.page.getByRole("button", { name: "Save student and fingerprint" }).click();
+  await expect(app.page.locator("#last-name")).toHaveText("New Local Student");
+  expect((await app.index()).students["123"]).toMatchObject({ studentId: "123", studentName: "New Local Student", templateFile: "s-123.txt" });
   await app.restart();
-  await app.ready();
-  const beforeAttendance = structuredClone(app.sheets.grid("Info").rows);
-
-  app.sheets.offline = true;
-  await app.page.locator("#settings").click();
-  await app.page.locator("#clear-prints").click();
-  await app.page.locator("#confirm-ok").click();
-  await expect(app.page.locator("#error")).toContainText("offline");
-  expect(await app.files()).toContain("s-00-00-000-001.txt");
-  expect(app.sheets.grid("FingerPrints").rows).toHaveLength(2);
-
-  app.sheets.offline = false;
-  await app.page.locator("#clear-prints").click();
-  await app.page.locator("#confirm-ok").click();
-  await expect.poll(() => app.files()).toEqual([]);
-  expect(app.sheets.grid("FingerPrints").rows).toHaveLength(1);
-  expect(app.sheets.grid("Info").rows).toEqual(beforeAttendance);
+  await expect(app.page.locator("#today-list")).toContainText("New Local Student");
+  await app.page.locator("#mark-manual").click();
+  await expect(app.page.locator("#manual-list")).toContainText("New Local Student");
 });

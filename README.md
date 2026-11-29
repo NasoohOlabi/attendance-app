@@ -1,48 +1,46 @@
 # Masjid Attendance
 
-Windows attendance app for a mosque roster in Google Sheets. A ZK4500 fingerprint scan identifies a student by their Marif ID and marks today's checkbox with `حاضر`. The app supports Arabic, enrollment, attendance undo, time corrections, and a persistent queue for network outages.
+Windows app for recording mosque attendance with a ZK4500 fingerprint reader. Sign in with Ashbal in your browser, then record and review attendance in English or Arabic. Attendance is stored locally, with optional backup of linked fingerprint templates to Google Sheets.
 
-See [Contributing](CONTRIBUTING.md) for pull requests into nightly and [Development](docs/development.md) for UI design and parallel testing.
+See [Contributing](CONTRIBUTING.md) for the pull request workflow and [Development](docs/development.md) for UI design and parallel testing.
 
 ## Set up development
 
-Use Windows, Node.js 22.12 or later, Bun 1.4, and the .NET 9 SDK for the scanner project. Install the compatible ZK4500 USB driver and registered x86 Biokey ActiveX SDK from an authorized supplier. The app uses ZKFPEngX; a libzkfp-only SDK is not a replacement.
+On the Windows machine where you use Masjid Attendance, install Node.js 22.12 or later and Bun 1.4. From the repository, run:
 
-1. Supply `scanner/Interop.ZKFPEngXControl.dll` and `scanner/AxInterop.ZKFPEngXControl.dll` from your authorized SDK/tooling. These interop wrappers are ignored by Git. The registered Biokey OCX and driver are also required on the scanning computer.
-2. Install dependencies and publish the local scanner:
+```powershell
+bun install --frozen-lockfile
+bun run setup:hooks
+bun dev
+```
 
-   ```powershell
-   bun install --frozen-lockfile
-   node scripts/scanner-release.mjs
-   Copy-Item attendance.config.example.json attendance.config.json
-   ```
+Use `bun dev` (or `bun start`) for subsequent launches. It closes the installed window normally and waits for it to exit. Opening the installed shortcut switches back. Closing either window ends its practice session. Renderer edits reload live. For main or preload edits, close the dev window and run `bun dev` again.
 
-3. Edit `attendance.config.json`. Set the roster `spreadsheetId`/`sheetGid`, the log `logSpreadsheetId`/`logSheetGid`, and `fingerprintSheetGid`. Set `zk4500Cli` to `staging/scanner/zk4500.exe`. Leave `serviceAccountJson` empty for secure import.
-4. Enable the Google Sheets API for your Google project and share both spreadsheets as Editor with the email in your service-account key.
-5. Run `bun start`.
-6. Open Settings → Service account → Import JSON and choose your Google service-account file.
+Install dependencies in each checkout and use [isolated Electron tests](docs/development.md#parallel-worktrees) when working in parallel. Use one live dev session for hardware testing.
 
-Never commit credentials, real roster data, fingerprint templates, or your local configuration. The example contains no operational identifiers.
+Both apps use the same Windows profile, including language and font preferences, and read and save `%APPDATA%\attendance-service\attendance.config.json`. They share the Ashbal sign-in, local roster, attendance, and fingerprints under `~/Masjid/v1/`. Dev scans and attendance changes are live. Use **Settings → Test mode** for practice.
 
-## Configure the sheets
+Development uses the configured scanner when available. Otherwise it looks in `staging/scanner/` and then in the installed app's resources. To develop without an installed scanner or to test scanner source edits, install the .NET 9 SDK, the compatible ZK4500 driver and the registered x86 Biokey ActiveX SDK. Supply the authorized `Interop.ZKFPEngXControl.dll` and `AxInterop.ZKFPEngXControl.dll` in `scanner/`, then run `node scripts/scanner-release.mjs` with both apps closed. To select that build for a dev session, set `$env:ZK4500_CLI = (Resolve-Path staging/scanner/zk4500.exe).Path` before running `bun dev`.
 
-The roster's `Info` tab needs `إسم كامل` for the name and `معرف` for the unique Marif ID. Row 1 contains headers, row 2 contains counts, and students start at row 3. Date columns use checkbox rules whose checked value is `حاضر`; unchecked cells are empty. Unknown or duplicate IDs are not marked.
+Never commit credentials, real roster data, fingerprint templates, or local configuration.
 
-The time-log tab uses `الطالب` for the ID and `حضور` for the Damascus timestamp. An optional `إسم` column stores the name. The fingerprint tab uses `student_id`, `fingerprint`, and `created_at`. Fingerprints are sensitive biometric data; restrict access to that spreadsheet and local backups.
+## Use the app
 
-The sheet GID is the numeric `gid` in a tab's URL. The spreadsheet ID is the identifier between `/d/` and `/edit`.
+Open **Settings → Sign in with Ashbal** and approve access in your default browser. The app saves your verified account ID and display name with Windows encryption. **Sign out** clears the local sign-in. See the [Ashbal desktop OAuth guide](https://github.com/NasoohOlabi/Ashbal/blob/main/docs/attendance-app-oauth.md).
 
-## Run the installed app
+**Attendance → Search students** searches this device's roster. Select a student to mark them present, or scan a linked finger. On an unknown scan, choose a student from the list or use **Add a local student** with a name and numeric ID.
 
-Open Settings → Service account → Import JSON to import or replace your Google account. Set the roster fields on the General page. Advanced log/fingerprint settings can be supplied in `%APPDATA%\attendance-service\attendance.config.json`. That legacy profile name is retained so upgrades keep existing settings and renderer preferences. The display name remains Masjid Attendance.
+Today and Dashboard reflect this device's attendance for the signed-in account. **Undo** removes the selected student from today's attendance. Ashbal's desktop grant provides account identity only. The local roster and marks stay on the device, and the old Bouty queue is left on disk for recovery.
 
-The imported account is encrypted under `~/Masjid/v1/config/service-account.enc`, beside the fingerprint store. Electron's asynchronous safeStorage API uses Windows DPAPI to protect the encryption key for your Windows account. There is no separate plaintext encryption-key file. The decrypted key stays in the main process and is not sent to the page or written to a temporary plaintext file. The original downloaded JSON is left untouched.
+Turn on **Test mode** in Settings to practice. Turning it off or closing the app discards practice marks and fingerprint changes.
 
-This protects stored data from other Windows users; it does not protect against malware running as you. Moving the encrypted file to another Windows account can make it unreadable; import the original account there instead. If secure Windows storage is unavailable, importing fails rather than saving plaintext. Existing external key paths keep working until you import an encrypted copy.
+Templates live in the Masjid fingerprint folder. **Fingerprints** deletes a student's local templates, and **Settings** can delete all local templates while keeping the roster. Existing Sheets backup rows are retained.
 
-See [Electron safeStorage security semantics](https://www.electronjs.org/docs/latest/api/safe-storage). If an old installer exposed your key, revoke/replace it first; encrypting an exposed key does not invalidate its old copies.
+### Fingerprint backup
 
-Templates live under `~/Masjid/v1/fingerprints/templates/`; logs under `~/Masjid/logs/`; queued attendance under `~/Masjid/attendance-outbox.json`. Settings → Delete all fingerprints clears local prints and fingerprint sheet rows. It leaves the attendance sheet unchanged.
+Set `logSpreadsheetId` and `fingerprintSheetGid` in the local `attendance.config.json` to use the existing fingerprint tab. Installed builds read that file from `%APPDATA%\attendance-service`. Give the backup service account edit access to the sheet. The app reuses the imported Windows-encrypted account if present, or reads the key from the private `serviceAccountJson` path. A new backup tab can start empty. The app adds the `student_id`, `fingerprint`, and `created_at` headers.
+
+The backup copies linked local samples on startup and after enrollment. The app retries after a network failure and preserves previous rows. Backup rows use the ID in the local fingerprint index. Restrict access to the backup sheet because it contains fingerprint templates.
 
 ## Verify and build
 
@@ -54,15 +52,19 @@ bun audit
 
 `bun run dist` publishes a self-contained x86 scanner and builds a Windows installer. The installed scanner does not need a separate .NET installation. The installer still requires the ZK4500 driver and Biokey ActiveX SDK to have been installed separately. It is not yet a complete driver-installing setup.
 
-For a distributable version, first commit the code, then run `bun run release`. This bumps the app version, commits it, and builds from that commit. Keep installer artifacts private until you have verified redistribution rights for every supplied SDK/interop component. Update the scanner to a supported framework before its current runtime reaches end of support.
+Keep installer artifacts private until you have verified redistribution rights for every supplied SDK/interop component. Update the scanner to a supported framework before its current runtime reaches end of support.
 
 ## Publish releases and update the installed app
 
-`bun run release` creates the version commit and an annotated `v<version>` tag. Push that explicit tag from the filtered public clone to start `.github/workflows/release.yml`. The workflow builds the Windows installer and publishes the installer, `latest.yml`, and blockmap to the GitHub Release. GitHub Actions uses the repository URL from its checkout, so the package does not contain a guessed owner name.
+Merging a pull request into `nightly` triggers the [nightly installer workflow](.github/workflows/nightly.yml). It publishes a GitHub prerelease with the installer, update metadata, and blockmap. See the [agent workflow](AGENTS.md#git) for local installation and release verification.
+
+While the app is under development, promote every change from `nightly` to `master` by pull request with the user's explicit approval. See the [branch policy](AGENTS.md#git).
+
+Promote changes from `nightly` to `stable` by pull request. On `stable`, `bun run release` creates the version commit and an annotated `v<version>` tag and builds from that commit. Pushing that explicit tag from the filtered publication clone starts the [stable installer workflow](.github/workflows/release.yml).
 
 Protect `v*` tags and require reviewer approval for a `release` environment. That environment needs `ZK4500_INTEROP_BUNDLE_B64`, `WINDOWS_CODE_SIGNING_CERTIFICATE`, and `WINDOWS_CODE_SIGNING_PASSWORD` secrets. The first is a base64 ZIP with the two licensed scanner wrappers (`AxInterop.ZKFPEngXControl.dll` and `Interop.ZKFPEngXControl.dll`); the certificate secret is the Authenticode certificate accepted by electron-builder. Keep those vendor files and signing material out of Git. The workflow uses the built-in `GITHUB_TOKEN` to publish the release.
 
-Installed builds show **Check for updates** in the window header. A click checks GitHub; when a release is available, the button becomes **Download update**, then **Restart to update** after the signed installer is downloaded. Restarting installs the update and keeps the existing app identity, `%APPDATA%\attendance-service` profile, and fingerprint folder. Development builds hide the control.
+Installed builds use the update track selected in Settings. Select **Check for updates** in the navigation, then **Download update** and **Restart to update** when an update is available. Restarting keeps the existing app identity, `%APPDATA%\attendance-service` profile, and fingerprint folder. Development builds hide the update control.
 
 Only one app and one scanner process may own the device. Close capture normally before scanner diagnostics or prerequisite changes. Force-killing `zk4500.exe` can lock the USB driver. See [AGENTS.md](AGENTS.md) and [scanner/AGENTS.md](scanner/AGENTS.md) for the capture contract.
 

@@ -5,6 +5,10 @@ import path from "node:path";
 /** Profile directory the installed app already uses. Not the display name or the npm package name. */
 export const LEGACY_USER_DATA_DIR = "attendance-service";
 
+export function updateChannelPreferencePath(appData) {
+  return path.join(appData, "Masjid Attendance", "update-channel.json");
+}
+
 export function legacyUserDataPath(appData) {
   return path.join(appData, LEGACY_USER_DATA_DIR);
 }
@@ -54,10 +58,21 @@ export function scannerExeInResources(resourcesPath) {
   return path.join(resourcesPath, "scanner", "zk4500.exe");
 }
 
+export function developmentConfigOptions({ projectDir, userData, localAppData, env = process.env, exists = existsSync }) {
+  const staged = scannerExeInResources(path.join(projectDir, "staging"));
+  const installed = localAppData && scannerExeInResources(path.join(localAppData, "Programs", "attendance-app", "resources"));
+  const scanner = !exists(staged) && installed && exists(installed) ? installed : staged;
+  return {
+    cwd: userData,
+    scannerDefault: scanner,
+    // A deliberate override may point to a test fixture. Never substitute a real reader for it.
+    scannerFallback: filled(env.ZK4500_CLI) ? undefined : scanner,
+    env,
+  };
+}
+
 /**
  * Env wins over attendance.config.json. Paths in the file resolve next to that file.
- * Packaged builds pass scannerDefault and scannerFallback so a missing saved path
- * uses the exe under process.resourcesPath. Dev leaves both unset.
  * @param {{ env?: NodeJS.ProcessEnv, cwd?: string, scannerDefault?: string, scannerFallback?: string, exists?: (file: string) => boolean }} [options]
  */
 export function loadConfig(options = {}) {
@@ -70,7 +85,11 @@ export function loadConfig(options = {}) {
 
   let file = {};
   if (existsSync(configPath)) {
-    file = JSON.parse(readFileSync(configPath, "utf8"));
+    try {
+      file = JSON.parse(readFileSync(configPath, "utf8").replace(/^\uFEFF/, ""));
+    } catch (error) {
+      throw new Error(`The settings file is corrupted or incomplete. Open Settings and save again. (${error.message})`);
+    }
   }
   const baseDir = path.dirname(configPath);
 

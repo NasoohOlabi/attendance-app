@@ -4,9 +4,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { legacyUserDataPath, LEGACY_USER_DATA_DIR, loadConfig, requireGoogleConfig } from "../src/config.mjs";
+import { developmentConfigOptions, legacyUserDataPath, LEGACY_USER_DATA_DIR, loadConfig, requireGoogleConfig, updateChannelPreferencePath } from "../src/config.mjs";
 import { appendAppLog, appLogFile, appLogLine } from "../src/log.mjs";
-import { attendanceCellUpdate, createGoogle, explainApiFailure, isOfflineError } from "../src/google.mjs";
+import { updaterChannel, updaterErrorDetails, updaterInfoDetails, updaterShouldOffer } from "../src/update.mjs";
+import { attendanceTrend } from "../src/trend.mjs";
+import { attendanceCellUpdate, createGoogle, describeApiFailure, explainApiFailure, isOfflineError, sheetOfflineNote } from "../src/google.mjs";
 import { translate } from "../src/renderer/i18n.js";
 import { fingerCue, presentTrace, screenForPhase } from "../src/renderer/view.js";
 import { appendScanTrace, beginScanAttempt, captureKillDelay, formatCommand, identifyArgs, interpretIdentify, interpretScan, mergeCapturedFiles, nextCapture, planScanRetry, scanArgs, SCAN_OUTAGE_MESSAGE, SCAN_RETRY_PAUSE_MS } from "../src/scan.mjs";
@@ -30,6 +32,11 @@ import {
   stampFromClock,
   nextSampleFile,
   planBatchFiles,
+  planStudentPrintDelete,
+  localFilesAfterSheetDelete,
+  dropPrintEnrollment,
+  studentsWithPrints,
+  studentTemplateNames,
   pendingPath,
   studentByTemplateSid,
   attendanceLogRow,
@@ -39,11 +46,24 @@ import {
   fingerprintHeaderMissing,
   fingerprintSheetRow,
   FINGERPRINT_HEADER,
+  attendanceCellPresent,
+  attendanceListed,
+  forgetQueuedPrintDelete,
   overlayPresent,
+  pendingPrintDeletes,
+  personOnList,
   planAttendance,
+  presentLogAction,
+  printsToRestore,
   queueAbsent,
   queueClock,
+  queueManualPresent,
   queuePresent,
+  queuePrintDelete,
+  queuePrintDeleteAll,
+  snapshotRows,
+  todayPeople,
+  todayRecord,
   bestCandidate,
   captureScreen,
   PARTIAL_THRESHOLD,
@@ -55,6 +75,40 @@ import {
   templateFileForStudent,
   templatePath,
 } from "../src/store.mjs";
+
+test("updater channel follows nightly config or version", () => {
+  assert.equal(updaterChannel({ configuredChannel: "nightly", currentVersion: "0.1.13" }), "nightly");
+  assert.equal(updaterChannel({ configuredChannel: "stable", currentVersion: "0.1.13-nightly.7" }), "nightly");
+  assert.equal(updaterChannel({ configuredChannel: "stable", currentVersion: "0.1.13" }), "stable");
+});
+
+test("stable updates ignore an older nightly feed", () => {
+  assert.equal(updaterShouldOffer({ currentVersion: "0.1.21", nextVersion: "0.1.12-nightly.24", channel: "stable" }), false);
+  assert.equal(updaterShouldOffer({ currentVersion: "0.1.21", nextVersion: "0.1.21", channel: "stable" }), false);
+  assert.equal(updaterShouldOffer({ currentVersion: "0.1.21", nextVersion: "0.1.22", channel: "stable" }), true);
+  assert.equal(updaterShouldOffer({ currentVersion: "0.1.12-nightly.24", nextVersion: "0.1.21", channel: "nightly" }), true);
+});
+
+test("updater diagnostics redact error details to safe bounded fields", () => {
+  const error = new Error("first line\nAuthorization: Bearer secret");
+  error.code = "ERR_UPDATER_TEST";
+  error.statusCode = 503;
+  assert.deepEqual(updaterErrorDetails(error), {
+    message: "first line",
+    code: "ERR_UPDATER_TEST",
+    statusCode: 503,
+  });
+  assert.equal(updaterErrorDetails({}).message, "Unknown updater error");
+  assert.equal(updaterErrorDetails(new Error("x".repeat(1000))).message.length, 600);
+});
+
+test("updater info diagnostics keep only summary fields", () => {
+  assert.deepEqual(updaterInfoDetails({ version: "1.2.3", releaseName: "A".repeat(500), files: [{}, {}], token: "secret" }), {
+    version: "1.2.3",
+    releaseName: "A".repeat(200),
+    files: 2,
+  });
+});
 
 test("a capture cycle records started, exited, and the next capture", () => {
   let lines = [];
@@ -280,6 +334,20 @@ test("today's tally is the حاضر names in today's column", () => {
   assert.equal(withScanTimes(people, {}, { "اسم أول": "09:00" }).filter((item) => item.name === "اسم أول").every((item) => item.time === ""), true);
 });
 
+test("attendance trend excludes future sheet dates", () => {
+  const rows = [
+    ["إسم كامل", "معرف", "Sat 10/10", "Sat 17/10", "Sat 24/10", "Sat 31/10", "Sat 7/11", "Sat 14/11"],
+    ["", "", "1", "0", "1", "0", "0", "0"],
+    ["اسم أول", "00 00 000 001", "حاضر", "", "حاضر", "", "", ""],
+  ];
+  assert.deepEqual(attendanceTrend(rows, new Date(2026, 10, 1)), [
+    { label: "Sat 10/10", count: 1 },
+    { label: "Sat 17/10", count: 0 },
+    { label: "Sat 24/10", count: 1 },
+    { label: "Sat 31/10", count: 0 },
+  ]);
+});
+
 test("date headers resolve to a column, including a bare day/month", () => {
   const saturday = findDateColumn(GRID[0], new Date(2026, 6, 4));
   assert.equal(saturday.columnIndex, 5);
@@ -473,6 +541,92 @@ test("a batch of scans fills the primary file then extras", () => {
   assert.deepEqual(planBatchFiles("s-adam.txt", [], 0), []);
 });
 
+test("a second scan adds --2 and keeps the primary", () => {
+  const existing = ["s-00-00-000-001.txt", "s-00-00-000-002.txt", "notes.txt"];
+  const added = planBatchFiles("s-00-00-000-001.txt", existing, 1);
+  assert.deepEqual(added, ["s-00-00-000-001--2.txt"]);
+  assert.equal(added.includes("s-00-00-000-001.txt"), false);
+  assert.deepEqual(
+    studentTemplateNames({ studentId: "00 00 000 001" }, [...existing, ...added]).sort(),
+    ["s-00-00-000-001--2.txt", "s-00-00-000-001.txt"],
+  );
+  assert.deepEqual(studentTemplateNames({ studentId: "", studentName: "No Id" }, ["s-no-id.txt", "s-no-id--2.txt", "s-other.txt"]).sort(), [
+    "s-no-id--2.txt",
+    "s-no-id.txt",
+  ]);
+});
+
+test("deleting a student removes that id's sheet rows and every local name", () => {
+  const rows = [
+    ["student_id", "fingerprint", "created_at"],
+    ["00 00 000 001", "a", "t"],
+    ["00 00 000 002", "b", "t"],
+    ["00 00 000 001", "c", "t"],
+  ];
+  const local = ["s-00-00-000-001.txt", "s-00-00-000-001--2.txt", "s-00-00-000-002.txt", "s-no-id.txt", "s-no-id--2.txt"];
+  const plan = planStudentPrintDelete({ studentId: "00 00 000 001", studentName: "أحد" }, rows, local);
+  assert.deepEqual(plan.sheetRows, [2, 4]);
+  assert.deepEqual([...plan.localFiles].sort(), ["s-00-00-000-001--2.txt", "s-00-00-000-001.txt"]);
+  const named = planStudentPrintDelete({ studentId: "", studentName: "No Id" }, rows, local);
+  assert.deepEqual(named.sheetRows, []);
+  assert.deepEqual([...named.localFiles].sort(), ["s-no-id--2.txt", "s-no-id.txt"]);
+  const listed = studentsWithPrints(
+    { a: { studentId: "00 00 000 001", studentName: "أحد", templateFile: "s-00-00-000-001.txt" } },
+    ["s-00-00-000-001.txt", "s-00-00-000-001--2.txt", "s-00-00-000-003.txt"],
+    rows,
+  );
+  const one = listed.find((student) => student.studentId === "00 00 000 001");
+  assert.equal(one.count, 2);
+  assert.deepEqual(one.sheetRows, [2, 4]);
+  const two = listed.find((student) => student.studentId === "00 00 000 002");
+  assert.equal(two.count, 1);
+  assert.deepEqual(two.localFiles, []);
+  assert.equal(listed.some((student) => student.localFiles.includes("s-00-00-000-003.txt")), true);
+});
+
+test("a failed sheet delete does not remove local fingerprint files", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "attendance-print-delete-"));
+  const student = {
+    key: "00 00 000 001",
+    studentId: "00 00 000 001",
+    studentName: "أحد",
+    templateFile: "s-00-00-000-001.txt",
+  };
+  const names = ["s-00-00-000-001.txt", "s-00-00-000-001--2.txt", "s-00-00-000-002.txt"];
+  const rows = [
+    ["student_id", "fingerprint", "created_at"],
+    ["00 00 000 001", "a", "t"],
+    ["00 00 000 002", "b", "t"],
+  ];
+  await loadIndex(dir);
+  await writeFile(templatePath(dir, "s-00-00-000-001.txt"), "one");
+  await writeFile(templatePath(dir, "s-00-00-000-001--2.txt"), "two");
+  await writeFile(templatePath(dir, "s-00-00-000-002.txt"), "other");
+  const plan = planStudentPrintDelete(student, rows, names);
+  const kept = localFilesAfterSheetDelete(plan, false);
+  assert.deepEqual(kept, []);
+  const index = {
+    students: {
+      "00 00 000 001": { studentId: "00 00 000 001", studentName: "أحد", templateFile: "s-00-00-000-001.txt", capturedAt: "t" },
+      "00 00 000 002": { studentId: "00 00 000 002", studentName: "سلمى", templateFile: "s-00-00-000-002.txt", capturedAt: "t" },
+    },
+    pending: null,
+  };
+  assert.equal(index.students["00 00 000 001"].templateFile, "s-00-00-000-001.txt");
+  assert.equal(await readFile(templatePath(dir, "s-00-00-000-001.txt"), "utf8"), "one");
+  assert.equal(await readFile(templatePath(dir, "s-00-00-000-001--2.txt"), "utf8"), "two");
+  const removed = localFilesAfterSheetDelete(plan, true);
+  for (const file of removed) await rm(templatePath(dir, file));
+  const dropped = dropPrintEnrollment(index, student, removed);
+  assert.equal(dropped.students["00 00 000 001"].templateFile, "");
+  assert.equal(dropped.students["00 00 000 001"].capturedAt, "");
+  assert.equal(dropped.students["00 00 000 002"].templateFile, "s-00-00-000-002.txt");
+  await assert.rejects(readFile(templatePath(dir, "s-00-00-000-001.txt")));
+  await assert.rejects(readFile(templatePath(dir, "s-00-00-000-001--2.txt")));
+  assert.equal(await readFile(templatePath(dir, "s-00-00-000-002.txt"), "utf8"), "other");
+  await rm(dir, { recursive: true, force: true });
+});
+
 test("decidePrint is known only when the matched template is linked", () => {
   const students = {
     "7": { studentId: "7", studentName: "Nasoum", templateFile: "s-7.txt" },
@@ -504,6 +658,25 @@ test("local index roundtrip keeps the template file", async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+test("a Google error becomes one sentence and one developer line", () => {
+  const raw = "Google API POST https://sheets.googleapis.com/v4/spreadsheets/pages-test/values/'AttendanceLog'!A%3AZ:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS failed (403): {\"error\":\"log unavailable\"}";
+  const shown = describeApiFailure(raw);
+  assert.equal(shown.operator, "The time log was not written.");
+  assert.equal(shown.developer, "Time log append failed (403): log unavailable.");
+  assert.equal(shown.operator === shown.developer, false);
+  assert.equal(`${shown.operator} ${shown.developer}`.includes("https://"), false);
+  assert.equal(`${shown.operator} ${shown.developer}`.includes("spreadsheets"), false);
+  assert.equal(explainApiFailure(raw), shown.operator);
+  assert.equal(translate(shown.operator, "ar"), "لم يُكتب سجل الوقت.");
+  assert.match(translate(shown.developer, "ar"), /إضافة سجل الوقت فشلت/);
+  const setup = describeApiFailure("Missing service account JSON path. Set GOOGLE_SERVICE_ACCOUNT_JSON or serviceAccountJson in attendance.config.json.");
+  assert.match(setup.operator, /Missing service account JSON path/);
+  assert.equal(setup.developer, "");
+  const read = describeApiFailure("Google API GET https://sheets.googleapis.com/v4/spreadsheets/attendance-test/values/'Info'!A%3AZZ failed (403): The caller does not have permission", "editor@example.iam.gserviceaccount.com");
+  assert.match(read.operator, /Share as Editor with editor@example/);
+  assert.equal(read.developer, "Roster read failed (403): permission denied.");
+});
+
 test("a sheet permission error asks to share as Editor", () => {
   const email = "editor@example.iam.gserviceaccount.com";
   const other = "Google API POST https://sheets.googleapis.com/v4/spreadsheets/x failed (400): bad request";
@@ -533,10 +706,16 @@ test("a mark shows up before the sheet answers, and an early undo cancels it", (
   assert.deepEqual(overlayPresent([{ name: "اسم أول", studentId: "00 00 000 001", rowNumber: 3, time: "08:00", logRow: 4 }], undo, day), []);
   const half = [{ ...edited[0], cell: true, log: false }];
   assert.equal(queueAbsent(half, person)[0].log, false);
-  assert.equal(isOfflineError("Google API GET https://sheets.googleapis.com failed (no status): getaddrinfo ENOTFOUND"), true);
+  const offline = "Google API GET https://sheets.googleapis.com failed (no status): getaddrinfo ENOTFOUND";
+  assert.equal(isOfflineError(offline), true);
   assert.equal(isOfflineError("The caller does not have permission"), false);
   assert.equal(isOfflineError("Google Sheets is rate limited. Trying again in a minute."), true);
   assert.equal(isOfflineError("Google API GET https://sheets.googleapis.com failed (429): rateLimitExceeded"), true);
+  assert.equal(sheetOfflineNote(offline, true), "Waiting to sync");
+  assert.equal(sheetOfflineNote("The caller does not have permission", true), "");
+  const empty = sheetOfflineNote(offline, false);
+  assert.equal(empty, "The student list could not be loaded. The computer is offline.");
+  assert.equal(translate(empty, "ar"), "تعذّر تحميل قائمة الطلاب. الجهاز غير متصل.");
 });
 
 test("undo and clock changes preserve an active write until it completes", () => {
@@ -552,6 +731,95 @@ test("undo and clock changes preserve an active write until it completes", () =>
   assert.deepEqual(edited.map((item) => [item.kind, item.time]), [["present", "08:00"], ["time", "08:15"]]);
   const afterUndo = queuePresent(undo, person, undo[1]);
   assert.deepEqual(afterUndo.map((item) => item.kind), ["present", "absent"]);
+});
+
+test("undo and clock follow the id when queued marks share an unknown row", () => {
+  const at = "2026-10-10T05:00:00.000Z";
+  const day = "10/10/2026";
+  const first = { studentId: "00 00 000 001", studentName: "اسم أول", rowNumber: 0, at, time: "08:00" };
+  const second = { studentId: "00 00 000 002", studentName: "اسم ثان", rowNumber: 0, at, time: "08:05" };
+  const queued = queuePresent(queuePresent([], first), second);
+  const shown = overlayPresent([], queued, day);
+  assert.equal(personOnList(shown, { rowNumber: 0 }), null);
+  const target = personOnList(shown, { studentId: second.studentId, rowNumber: 0 });
+  assert.equal(target.studentId, second.studentId);
+  const edited = queueClock(queued, { ...target, at, time: "08:15" });
+  assert.deepEqual(edited.map((item) => [item.studentId, item.kind, item.time]), [
+    [first.studentId, "present", "08:00"],
+    [second.studentId, "present", "08:15"],
+  ]);
+  const other = personOnList(overlayPresent([], edited, day), { studentId: first.studentId, rowNumber: 0 });
+  const undone = queueAbsent(edited, { ...other, at });
+  assert.deepEqual(undone.map((item) => [item.studentId, item.time]), [[second.studentId, "08:15"]]);
+});
+
+test("today's saved list returns for the same day and the outbox still wins", () => {
+  const day = "10/10/2026";
+  const at = "2026-10-10T05:00:00.000Z";
+  const saved = todayRecord([{ name: "اسم أول", studentId: "00 00 000 001", rowNumber: 3, time: "08:00", logRow: 4 }], day);
+  assert.deepEqual(todayPeople(saved, day), [{ name: "اسم أول", studentId: "00 00 000 001", rowNumber: 3, time: "08:00", logRow: 4 }]);
+  assert.deepEqual(todayPeople(saved, "11/10/2026"), []);
+  assert.equal(attendanceListed(todayPeople(saved, day), { studentId: "00 00 000 001" }), true);
+  const queued = queuePresent([], { studentId: "00 00 000 002", studentName: "اسم ثان", at, time: "08:10" });
+  const shown = overlayPresent(todayPeople(saved, day), queued, day);
+  assert.deepEqual(shown.map((person) => [person.studentId, person.time]), [
+    ["00 00 000 001", "08:00"],
+    ["00 00 000 002", "08:10"],
+  ]);
+  const clocked = overlayPresent(todayPeople(saved, day), queueClock([], { studentId: "00 00 000 001", studentName: "اسم أول", at, time: "09:00" }), day);
+  assert.equal(clocked[0].time, "09:00");
+  assert.deepEqual(overlayPresent(todayPeople(saved, day), queueAbsent([], { studentId: "00 00 000 001", studentName: "اسم أول", at }), day), []);
+});
+
+test("a manual mark queues the same present as a match and does not double-mark", () => {
+  const at = "2026-10-10T05:00:00.000Z";
+  const person = { studentId: "00 00 000 001", studentName: "اسم أول", rowNumber: 3, at, time: "08:00", exactTime: true };
+  const queued = queueManualPresent([], [], person);
+  const matched = queuePresent([], person);
+  assert.equal(queued.length, 1);
+  assert.deepEqual(
+    [queued[0].kind, queued[0].studentId, queued[0].time, queued[0].exactTime],
+    [matched[0].kind, matched[0].studentId, matched[0].time, matched[0].exactTime],
+  );
+  const later = queueManualPresent(queued, [], { ...person, at: "2026-10-10T06:00:00.000Z", time: "09:00" });
+  assert.equal(later, queued);
+  assert.equal(later[0].time, "08:00");
+  assert.deepEqual(queueManualPresent([], [{ name: "اسم أول", studentId: "00 00 000 001", time: "08:00" }], { ...person, time: "09:00" }), []);
+  const bouty = queueManualPresent([], [], { ...person, destination: "bouty" });
+  assert.equal(bouty[0].destination, "bouty");
+  assert.equal(queueManualPresent(bouty, [], { ...person, destination: "bouty", time: "09:15" }), bouty);
+});
+
+test("a repeat present keeps an existing arrival stamp and still writes one when the log is empty", () => {
+  const rows = [["إسم كامل", "معرف", "10/10"], ["", "", ""], ["اسم أول", "00 00 000 001", "حاضر"]];
+  assert.equal(attendanceCellPresent(rows, 3, 2), true);
+  assert.equal(attendanceCellPresent(rows, 3, 1), false);
+  const stamp = "10/10/2026 09:00:03";
+  assert.deepEqual(presentLogAction(true, [{ rowNumber: 5, stamp: "10/10/2026 08:00:03" }], stamp), { op: "keep" });
+  assert.deepEqual(presentLogAction(true, [], stamp), { op: "append" });
+  assert.deepEqual(presentLogAction(true, [{ rowNumber: 5, stamp: "" }], stamp), { op: "replace", rowNumber: 5 });
+  assert.deepEqual(presentLogAction(false, [{ rowNumber: 5, stamp: "10/10/2026 08:00:03" }], stamp), { op: "replace", rowNumber: 5 });
+  assert.deepEqual(snapshotRows(null), []);
+  assert.deepEqual(snapshotRows({ rows }), rows);
+});
+
+test("a pending fingerprint delete is not copied back from the sheet", () => {
+  const sheet = [
+    ["student_id", "fingerprint", "created_at"],
+    ["00 00 000 001", "a", "t"],
+    ["00 00 000 002", "b", "t"],
+  ];
+  const planned = fingerprintFiles(sheet);
+  const one = queuePrintDelete([], "00 00 000 001");
+  assert.deepEqual(printsToRestore(planned, pendingPrintDeletes(one)).map((item) => item.studentId), ["00 00 000 002"]);
+  assert.equal(forgetQueuedPrintDelete(one, "00 00 000 001").some((item) => item.kind === "prints"), false);
+  const all = queuePrintDeleteAll(one);
+  assert.equal(all.some((item) => item.kind === "prints"), false);
+  assert.deepEqual(printsToRestore(planned, pendingPrintDeletes(all)), []);
+  const kept = forgetQueuedPrintDelete(all, "00 00 000 002");
+  assert.deepEqual(kept[0].keep, ["00 00 000 002"]);
+  assert.equal(pendingPrintDeletes(kept).all, true);
+  assert.deepEqual(printsToRestore(planned, pendingPrintDeletes(kept)), []);
 });
 
 test("a present mark puts the حاضر checkbox back on that cell", () => {
@@ -878,6 +1146,16 @@ test("arabic copy keeps student names and turns known chrome into Arabic", () =>
   assert.match(timed, /مثال/);
   assert.match(timed, /16:55:03/);
   assert.match(translate("3 scans kept. Place another finger.", "ar"), /3/);
+  assert.equal(translate("1 print", "ar"), "بصمة واحدة");
+  assert.equal(translate("2 prints", "ar"), "بصمتان");
+  assert.equal(translate("4 prints", "ar"), "4 بصمات");
+  assert.equal(translate("add", "ar"), "إضافة");
+  assert.equal(translate("Fingerprints", "ar"), "البصمات");
+  assert.equal(translate("Delete", "ar"), "حذف");
+  assert.equal(
+    translate("The fingerprint sheet was not cleared. Prints on this computer were kept.", "ar"),
+    "لم تُمسح ورقة البصمات. بقيت البصمات على هذا الجهاز.",
+  );
   assert.match(translate("Linked اسم. Marked present.", "ar"), /اسم/);
   assert.equal(translate("not a known scanner line", "ar"), "not a known scanner line");
 });
@@ -887,6 +1165,7 @@ test("screenForPhase keeps listening, the picker, and setup apart", () => {
   assert.equal(screenForPhase("pending"), "pending");
   assert.equal(screenForPhase("linking"), "pending");
   assert.equal(screenForPhase("config"), "config");
+  assert.equal(screenForPhase("prints"), "prints");
   assert.equal(screenForPhase("starting"), "ready");
 });
 
@@ -955,6 +1234,13 @@ test("log.json adds a print, replaces it, and drops a file removed from disk", a
   assert.equal(replaced.filter((row) => row.studentId === "7").length, 1);
   assert.equal(replaced.find((row) => row.studentId === "7").capturedAt, "2026-10-03T11:00:00.000Z");
   assert.equal(replaced.find((row) => row.studentId === "7").templateFile, "s-7.txt");
+
+  await writeFile(templatePath(dir, "s-7--2.txt"), Buffer.from("second"));
+  await saveIndex(dir, index);
+  const kept = JSON.parse(await readFile(logPath(dir), "utf8"));
+  assert.equal(kept.find((row) => row.studentId === "7").templateFile, "s-7.txt");
+  assert.equal(await readFile(templatePath(dir, "s-7.txt"), "utf8"), "sample-replaced");
+  assert.equal(await readFile(templatePath(dir, "s-7--2.txt"), "utf8"), "second");
 
   await rm(templatePath(dir, "s-2.txt"));
   await saveIndex(dir, index);
@@ -1039,6 +1325,26 @@ test("default paths stay fixed unless FINGERPRINT_DIR is set", async () => {
   assert.equal(overridden.fingerprintDir, path.join(dir, "prints"));
 });
 
+test("development reads the installed settings even when the repo has a config", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "attendance-dev-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const userData = legacyUserDataPath(root);
+  const installed = path.join(root, "Programs", "attendance-app", "resources", "scanner", "zk4500.exe");
+  const staged = path.join(root, "staging", "scanner", "zk4500.exe");
+  const options = { projectDir: root, localAppData: root, userData, env: {}, exists: file => file === installed };
+  await writeFile(path.join(root, "attendance.config.json"), "invalid repo config");
+  const profile = path.join(userData, "attendance.config.json");
+  assert.equal(loadConfig(developmentConfigOptions(options)).configPath, profile);
+  await mkdir(userData);
+  await writeFile(profile, JSON.stringify({ scanTimeoutSeconds: 17, zk4500Cli: "missing.exe" }));
+  const config = loadConfig(developmentConfigOptions(options));
+  assert.equal(config.scanTimeoutSeconds, 17);
+  assert.equal(config.zk4500Cli, installed);
+  assert.equal(loadConfig(developmentConfigOptions({ ...options, exists: () => true })).zk4500Cli, staged);
+  const override = { ZK4500_CLI: path.join(root, "fake.exe") };
+  assert.equal(loadConfig(developmentConfigOptions({ ...options, env: override })).zk4500Cli, override.ZK4500_CLI);
+});
+
 test("packaged app uses the bundled scanner when the saved path is missing", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "attendance-scanner-"));
   const file = path.join(dir, "attendance.config.json");
@@ -1075,6 +1381,7 @@ test("the installed profile stays in the captured directory", () => {
   const appData = path.join("C:\\Users\\someone\\AppData", "Roaming");
   assert.equal(LEGACY_USER_DATA_DIR, "attendance-service");
   assert.equal(legacyUserDataPath(appData), path.join(appData, "attendance-service"));
+  assert.equal(updateChannelPreferencePath(appData), path.join(appData, "Masjid Attendance", "update-channel.json"));
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(pkg.name, "attendance-app");
   assert.equal(pkg.build.appId, "com.masjid.attendance");
@@ -1082,6 +1389,7 @@ test("the installed profile stays in the captured directory", () => {
   assert.equal(pkg.build.win.executableName, "Masjid Attendance");
   assert.equal(pkg.build.nsis.shortcutName, "Masjid Attendance");
   assert.equal(pkg.build.nsis.uninstallDisplayName, "Masjid Attendance");
+  assert.equal(pkg.build.nsis.deleteAppDataOnUninstall, false);
   assert.equal(pkg.build.nsis.guid, "2febcda6-3658-5c7c-9dfa-528fe71d9a9a");
   assert.deepEqual(pkg.build.publish, { provider: "github", owner: "NasoohOlabi", repo: "attendance-app", releaseType: "release" });
   assert.match(pkg.scripts["dist:publish"], /publish:verified/);

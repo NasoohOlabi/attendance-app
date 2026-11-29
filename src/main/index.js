@@ -2,73 +2,33 @@ import { access, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, writeF
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage } from "electron";
+import { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, shell } from "electron";
 import electronUpdater from "electron-updater";
+import { signInWithAshbal } from "../ashbal-oauth.mjs";
+import { createAshbalAccountStore, createAttendanceStore } from "../attendance-storage.mjs";
+import { createTestWorkspace, discardTestWorkspace } from "../test-mode.mjs";
+import { developmentConfigOptions, legacyUserDataPath, loadConfig, scannerExeInResources, updateChannelPreferencePath } from "../config.mjs";
 import { createCredentialStore, credentialFile } from "../credentials.mjs";
-import { legacyUserDataPath, loadConfig, scannerExeInResources } from "../config.mjs";
+import { createGoogle } from "../google.mjs";
 import { appLogFile, startAppLog } from "../log.mjs";
-import {
-  createGoogle,
-  explainApiFailure,
-  isOfflineError,
-  isSheetPermissionError,
-  appendSheetRow,
-  clearSheetBelowHeader,
-  deleteSheetRows,
-  ensureDateColumn,
-  getDateHeader,
-  getSheetGrid,
-  writeAttendanceCell,
-  writeSheetCell,
-  writeSheetValues,
-} from "../google.mjs";
+import { backupPrints, readPrintBackup } from "../print-backup.mjs";
+import { updaterChannel, updaterErrorDetails, updaterInfoDetails, updaterShouldOffer } from "../update.mjs";
 import { appendScanTrace, beginScanAttempt, mergeCapturedFiles, planScanRetry, runIdentify, SCAN_OUTAGE_MESSAGE, SCAN_RETRY_PAUSE_MS } from "../scan.mjs";
+import { createHash, randomUUID } from "node:crypto";
 import {
-  captureScreen,
-  findDateColumn,
-  fuzzyStudents,
-  clearFingerprints,
-  loadIndex,
-  mergeStudents,
-  attendanceListed,
-  attendanceLogRow,
-  attendanceStamp,
-  attachLogTimes,
-  canonicalStudentId,
-  clocksFromAppLog,
-  clockFromStamp,
-  columnLetter,
-  FINGERPRINT_HEADER,
-  fingerprintFiles,
-  fingerprintHeaderMissing,
-  fingerprintSheetRow,
-  logHits,
-  logLayout,
-  overlayPresent,
-  queueAbsent,
-  queueClock,
-  queuePresent,
-  stampFromClock,
-  withScanTimes,
-  parseAttendanceGrid,
-  presentToday,
-  studentProfile,
-  pendingPath,
-  planAttendance,
-  putStudent,
-  readStudents,
-  saveIndex,
-  sheetProblem,
-  studentKey,
-  planBatchFiles,
-  templateFileForStudent,
-  templatePath,
-  writeLog,
+  attendanceStamp, canonicalPrintStudentId, canonicalStudentId, captureScreen, clearFingerprints, clockFromStamp,
+  dropPrintEnrollment, fuzzyStudents, loadIndex, outboxDay, pendingPath, personOnList,
+  planBatchFiles, planStudentPrintDelete, putStudent, saveIndex, studentsWithPrints,
+  enrollmentTemplateFile, studentKey, studentTemplateNames, templatePath, writeLog,
 } from "../store.mjs";
 
 const mainDir = path.dirname(fileURLToPath(import.meta.url));
 const { autoUpdater } = electronUpdater;
-startAppLog();
+let testSession = null;
+let switchingMode = false;
+let modeRequest = null;
+const activeRequests = new Set();
+startAppLog(undefined, () => !testSession);
 
 const UPDATE_CHECK_ERROR = "Update check failed.";
 const UPDATE_DOWNLOAD_ERROR = "Update download failed.";
@@ -82,7 +42,6 @@ let batchImages = [];
 let batchTokens = [];
 
 let win = null;
-let client = null;
 let currentConfig = null;
 let cached = {};
 let pending = null;
@@ -97,11 +56,11 @@ let appRunning = true;
 let quitRequested = false;
 let printsEpoch = 0;
 let lock = Promise.resolve();
-let sheetDenied = false;
-let sheetReported = false;
-let attendanceRows = [];
 let scannerReady = true;
 let scanFailStreak = 0;
+let updateProgressLog = -1;
+let updateDownloadAttempts = 0;
+let updateRetryTimer = null;
 
 const updateState = {
   enabled: app.isPackaged,
@@ -110,8 +69,43 @@ const updateState = {
   progress: 0,
   error: "",
 };
+const dataDir = path.join(homedir(), "Masjid", "v1", "config");
+const accountStore = createAshbalAccountStore(path.join(dataDir, "ashbal-account.enc"), safeStorage);
+const attendanceStore = createAttendanceStore(path.join(dataDir, "local-attendance.json"));
+let ashbalAccount = null;
+let accountOwner = null;
+let signInAttempt = null;
+let present = [];
+let printBackupPending = false;
+let printBackupRunning = false;
+let printBackupError = false;
+
+function publishAccount(message = "") {
+  publish({
+    ashbal: {
+      name: ashbalAccount?.name || "",
+      signingIn: Boolean(signInAttempt),
+      message,
+    },
+  });
+}
+
+async function setAccount(identity) {
+  ashbalAccount = identity;
+  accountOwner = identity ? createHash("sha256").update(JSON.stringify([identity.issuer, identity.sub])).digest("hex") : null;
+  cached = {};
+  publish({ lastMatch: null, present: [], dashboard: [] });
+  await publishAttendance().catch(() => publish({ error: "Could not read local attendance." }));
+}
+
+async function localStudents(config) {
+  const index = await loadIndex(config.fingerprintDir);
+  return Object.values(index.students).filter((student) => canonicalPrintStudentId(student.studentId));
+}
 
 let state = {
+  appVersion: app.getVersion(),
+  testMode: false,
   phase: "ready",
   headline: "Place a finger",
   detail: "Listening",
@@ -120,7 +114,6 @@ let state = {
   scanImage: "",
   scanImages: [],
   error: "",
-  syncNote: "",
   fingerprintDir: "",
   config: null,
   canCloseSettings: false,
@@ -135,21 +128,61 @@ function publishUpdate(patch) {
   publish({ update: { ...updateState } });
 }
 
+function configureAutoUpdater() {
+  const configuredChannel = currentConfig?.updateChannel;
+  const logicalChannel = updaterChannel({ configuredChannel, currentVersion: app.getVersion() });
+  // Leave the feed on latest.yml. Assigning channel makes electron-updater
+  // allow a downgrade and request stable.yml, which these releases do not publish.
+  autoUpdater.allowPrerelease = logicalChannel === "nightly";
+  autoUpdater.allowDowngrade = false;
+  autoUpdater.disableDifferentialDownload = true;
+  console.info("updater configured", {
+    currentVersion: app.getVersion(),
+    configuredChannel,
+    channel: logicalChannel,
+    feedFile: "latest.yml",
+    allowPrerelease: autoUpdater.allowPrerelease,
+  });
+}
+
 function setupAutoUpdater() {
   if (!app.isPackaged) return;
-  autoUpdater.channel = currentConfig?.updateChannel || "stable";
-  autoUpdater.allowPrerelease = autoUpdater.channel === "nightly";
+  configureAutoUpdater();
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
-  autoUpdater.on("checking-for-update", () => publishUpdate({ status: "checking", error: "" }));
+  autoUpdater.on("checking-for-update", () => {
+    console.info("updater checking", { allowPrerelease: autoUpdater.allowPrerelease, feedFile: "latest.yml" });
+    publishUpdate({ status: "checking", error: "" });
+  });
   autoUpdater.on("update-available", (info) => {
+    const channel = updaterChannel({ configuredChannel: currentConfig?.updateChannel, currentVersion: app.getVersion() });
+    if (!updaterShouldOffer({ currentVersion: app.getVersion(), nextVersion: info.version, channel })) {
+      console.info("updater ignored older feed", updaterInfoDetails(info));
+      publishUpdate({ status: "up-to-date", version: "", progress: 0, error: "" });
+      return;
+    }
+    updateProgressLog = -1;
+    console.info("updater update available", updaterInfoDetails(info));
     publishUpdate({ status: "available", version: info.version, progress: 0, error: "" });
   });
-  autoUpdater.on("update-not-available", () => publishUpdate({ status: "up-to-date", progress: 0, error: "" }));
-  autoUpdater.on("download-progress", (progress) => publishUpdate({ status: "downloading", progress: Math.round(progress.percent || 0), error: "" }));
-  autoUpdater.on("update-downloaded", (info) => publishUpdate({ status: "downloaded", version: info.version, progress: 100, error: "" }));
+  autoUpdater.on("update-not-available", (info) => {
+    console.info("updater up to date", updaterInfoDetails(info));
+    publishUpdate({ status: "up-to-date", progress: 0, error: "" });
+  });
+  autoUpdater.on("download-progress", (progress) => {
+    const percent = Math.round(progress.percent || 0);
+    if (percent === 0 || percent >= 100 || percent >= updateProgressLog + 25) {
+      updateProgressLog = percent;
+      console.info("updater download progress", { percent });
+    }
+    publishUpdate({ status: "downloading", progress: percent, error: "" });
+  });
+  autoUpdater.on("update-downloaded", (info) => {
+    console.info("updater update downloaded", updaterInfoDetails(info));
+    publishUpdate({ status: "downloaded", version: info.version, progress: 100, error: "" });
+  });
   autoUpdater.on("error", (error) => {
-    console.error("update failed", error);
+    console.error("updater event failed", updaterErrorDetails(error));
     publishUpdate({ status: "error", error: UPDATE_CHECK_ERROR });
   });
 }
@@ -157,13 +190,40 @@ function setupAutoUpdater() {
 async function checkForUpdates() {
   if (!app.isPackaged) return { ok: false, error: "Updates are available in installed builds." };
   try {
+    console.info("updater check requested", { currentVersion: app.getVersion(), channel: autoUpdater.channel });
     publishUpdate({ status: "checking", error: "" });
     await autoUpdater.checkForUpdates();
+    console.info("updater check completed", { status: updateState.status, version: updateState.version || "" });
     return { ok: true };
   } catch (error) {
-    console.error("update check failed", error);
+    console.error("updater check failed", updaterErrorDetails(error));
     publishUpdate({ status: "error", error: UPDATE_CHECK_ERROR });
     return { ok: false, error: UPDATE_CHECK_ERROR };
+  }
+}
+
+async function downloadUpdateWithRetry() {
+  try {
+    updateProgressLog = -1;
+    publishUpdate({ status: "downloading", progress: 0, error: "" });
+    console.info("updater download requested", { version: updateState.version || "", feedFile: "latest.yml", attempt: updateDownloadAttempts + 1 });
+    await autoUpdater.downloadUpdate();
+    console.info("updater download completed", { status: updateState.status, version: updateState.version || "" });
+    return { ok: true };
+  } catch (error) {
+    updateDownloadAttempts += 1;
+    console.error("updater download failed", { ...updaterErrorDetails(error), attempt: updateDownloadAttempts });
+    if (updateDownloadAttempts < 5) {
+      publishUpdate({ status: "downloading", error: "Download interrupted. Retrying…" });
+      clearTimeout(updateRetryTimer);
+      updateRetryTimer = setTimeout(() => {
+        updateRetryTimer = null;
+        void downloadUpdateWithRetry();
+      }, 10000);
+      return { ok: true, retrying: true };
+    }
+    publishUpdate({ status: "error", error: UPDATE_DOWNLOAD_ERROR });
+    return { ok: false, error: UPDATE_DOWNLOAD_ERROR };
   }
 }
 
@@ -175,36 +235,18 @@ async function updateAction() {
     return { ok: true };
   }
   if (updateState.status === "available") {
-    try {
-      publishUpdate({ status: "downloading", progress: 0, error: "" });
-      await autoUpdater.downloadUpdate();
-      return { ok: true };
-    } catch (error) {
-      console.error("update download failed", error);
-      publishUpdate({ status: "error", error: UPDATE_DOWNLOAD_ERROR });
-      return { ok: false, error: UPDATE_DOWNLOAD_ERROR };
-    }
+    updateDownloadAttempts = 0;
+    return downloadUpdateWithRetry();
   }
   return checkForUpdates();
 }
 
-function attendanceTrend(rows) {
-  const grid = parseAttendanceGrid(rows);
-  const columns = grid.header
-    .map((value, index) => ({ label: String(value || "").trim(), index }))
-    .filter(({ label }) => /^(?:(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)\s+)?\d{1,2}\/\d{1,2}$/.test(label));
-  return columns.slice(-14).map(({ label, index }) => ({
-    label,
-    count: grid.students.reduce((total, student) => {
-      const value = rows[student.rowNumber - 1]?.[index];
-      const text = String(value ?? "").trim().toLowerCase();
-      return total + (value === true || text === "true" || text === "حاضر" || text === "Ø­Ø§Ø¶Ø±" ? 1 : 0);
-    }, 0),
-  }));
-}
-
 function configOptions() {
-  if (!app.isPackaged) return {};
+  if (!app.isPackaged) return developmentConfigOptions({
+    projectDir: app.getAppPath(),
+    userData: app.getPath("userData"),
+    localAppData: process.env.LOCALAPPDATA,
+  });
   const bundled = scannerExeInResources(process.resourcesPath);
   return { cwd: app.getPath("userData"), scannerDefault: bundled, scannerFallback: bundled };
 }
@@ -228,60 +270,14 @@ function publish(patch, gen) {
   if (win && !win.isDestroyed()) win.webContents.send("state", state);
 }
 
-let accountStore = null;
-let serviceAccount = { status: "missing", email: "", file: "" };
-
-function credentialStore(config) {
-  const file = credentialFile(config.fingerprintDir);
-  if (!accountStore || accountStore.file !== file) accountStore = createCredentialStore({ file, encryption: safeStorage });
-  return accountStore;
-}
-
-async function refreshServiceAccount(config) {
-  const file = credentialStore(config).file;
-  try {
-    const credentials = await credentialStore(config).read();
-    serviceAccount = credentials
-      ? { status: "imported", email: credentials.client_email, file }
-      : { status: config.serviceAccountJson ? "external" : "missing", email: await accountEmail(config), file };
-  } catch (error) {
-    serviceAccount = { status: "locked", email: "", file, error: error.message };
-  }
-}
-
 function publicConfig(config) {
-  return {
-    serviceAccountJson: config.serviceAccountJson || "",
-    serviceAccount,
-    spreadsheetId: config.spreadsheetId || "",
-    sheetGid: config.sheetGid,
-    zk4500Cli: config.zk4500Cli || "",
-    fingerprintDir: config.fingerprintDir,
-    scanTimeoutSeconds: config.scanTimeoutSeconds,
-    syncIntervalSeconds: config.syncIntervalSeconds,
-    updateChannel: config.updateChannel,
-  };
-}
-
-async function accountEmail(config) {
-  try {
-    const credentials = await credentialStore(config).read();
-    if (credentials) return credentials.client_email;
-    const parsed = JSON.parse(await readFile(config.serviceAccountJson, "utf8"));
-    return parsed.client_email || "";
-  } catch {
-    return "";
-  }
-}
-
-async function failureNote(config, err) {
-  return explainApiFailure(err?.message || "", await accountEmail(config));
+  return { zk4500Cli: config.zk4500Cli, fingerprintDir: config.fingerprintDir, updateChannel: config.updateChannel };
 }
 
 async function writeConfigFile(config, patch) {
   let file = {};
   try {
-    file = JSON.parse(await readFile(config.configPath, "utf8"));
+    file = JSON.parse((await readFile(config.configPath, "utf8")).replace(/^\uFEFF/, ""));
   } catch (err) {
     if (err.code !== "ENOENT") throw err;
   }
@@ -290,527 +286,97 @@ async function writeConfigFile(config, patch) {
   delete next.driveFolderId;
   delete next.driveSync;
   await mkdir(path.dirname(config.configPath), { recursive: true });
-  await writeFile(config.configPath, `${JSON.stringify(next, null, 2)}\n`);
+  const temp = `${config.configPath}.${process.pid}.tmp`;
+  await writeFile(temp, `${JSON.stringify(next, null, 2)}\n`, "utf8");
+  await rename(temp, config.configPath);
 }
 
-function cacheStudents(students) {
-  cached = {};
-  for (const student of Object.values(students || {})) {
-    if (!student) continue;
-    if (!String(student.studentId || "").trim() && !String(student.studentName || "").trim()) continue;
-    cached[studentKey(student)] = student;
+async function applyUpdateChannelPreference(config) {
+  try {
+    const saved = JSON.parse(await readFile(updateChannelPreferencePath(app.getPath("appData")), "utf8"));
+    if (saved.channel === "nightly" || saved.channel === "stable") config.updateChannel = saved.channel;
+  } catch (error) {
+    if (error.code !== "ENOENT") console.error("update channel preference failed", error.message);
   }
+  return config;
 }
 
-function cacheFromSheet(merged, rows) {
-  cached = {};
-  const duplicates = new Set((merged.duplicates || []).map((id) => String(id).trim().toLowerCase()));
-  for (const sheet of readStudents(rows)) {
-    const local = duplicates.has(String(sheet.studentId).trim().toLowerCase()) ? {} : merged.students[studentKey(sheet)] || {};
-    cached[String(sheet.rowNumber)] = {
-      studentId: sheet.studentId || "",
-      studentName: sheet.studentName || "",
-      rowNumber: sheet.rowNumber,
-      templateFile: local.templateFile || "",
-      capturedAt: local.capturedAt || "",
-    };
-  }
-}
-
-function profileFieldsFor(student) {
-  if (!student || !attendanceRows.length) return [];
-  const grid = parseAttendanceGrid(attendanceRows);
-  const id = canonicalStudentId(student.studentId);
-  const rowNumber = Number(student.rowNumber);
-  const byRow = rowNumber ? grid.students.find((item) => item.rowNumber === rowNumber) : null;
-  const found = byRow || (id ? grid.students.find((item) => item.studentId === id) : null);
-  if (!found) return [];
-  return studentProfile(grid.header, attendanceRows[found.rowNumber - 1]).fields;
+async function saveUpdateChannelPreference(channel) {
+  const file = updateChannelPreferencePath(app.getPath("appData"));
+  await mkdir(path.dirname(file), { recursive: true });
+  const temp = `${file}.${process.pid}.tmp`;
+  await writeFile(temp, `${JSON.stringify({ channel })}\n`, "utf8");
+  await rename(temp, file);
 }
 
 function lastMatchOf(student, at) {
-  return {
-    studentName: student?.studentName || "",
-    studentId: student?.studentId || "",
-    at,
-    fields: profileFieldsFor(student),
-  };
+  return { studentName: student.studentName || "", studentId: student.studentId, at };
 }
 
-function viewStudent(student) {
-  return {
-    key: student.rowNumber ? String(student.rowNumber) : studentKey(student),
-    studentId: student.studentId || "",
-    studentName: student.studentName || "",
-    hasPrint: Boolean(student.templateFile),
-  };
-}
-
-function reportSheet(title, rows) {
-  if (sheetReported) return;
-  sheetReported = true;
-  const grid = parseAttendanceGrid(rows);
-  const today = findDateColumn(grid.header, new Date());
-  const dateText = (grid.header || [])
-    .map((cell) => String(cell).trim())
-    .filter((cell) => /^(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)\s+\d{1,2}\/\d{1,2}$/i.test(cell) || /^\d{1,2}\/\d{1,2}$/.test(cell))
-    .join(" | ");
-  const names = grid.students.slice(0, 5).map((student) => student.studentName).join(" | ");
-  console.log(
-    `sheet tab ${JSON.stringify(title)} headerRow ${grid.headerRowNumber} summaryRow ${grid.summaryRowNumber} today ${today ? today.header : "missing"} dates ${dateText} names ${names} duplicates ${grid.duplicates.length}`,
-  );
-}
-
-async function reloadStudents(config) {
-  const { title, rows } = await getSheetGrid(client, config.spreadsheetId, config.sheetGid);
-  attendanceRows = rows;
-  reportSheet(title, rows);
-  const problem = sheetProblem(rows);
-  if (problem) throw new Error(problem);
-  const index = await loadIndex(config.fingerprintDir);
-  const merged = mergeStudents(index, rows);
-  await saveIndex(config.fingerprintDir, merged);
-  cacheFromSheet(merged, rows);
-  sheetPeople = await timesFor(config, presentToday(rows, new Date()));
-  publish({ present: shownPresent(), dashboard: attendanceTrend(rows) });
-  return { merged, rows, title };
-}
-
-let scanTimes = { day: "", rows: {} };
-let namedClocks = {};
-let sheetPeople = [];
-let outbox = [];
-let flushTail = Promise.resolve();
-let activeWrite = null;
-let outboxSaveTail = Promise.resolve();
-
-function scanTimesPath() {
-  return path.join(homedir(), "Masjid", "scan-times.json");
-}
-
-async function loadScanTimes() {
-  const day = attendanceStamp(new Date()).split(" ")[0];
-  scanTimes = { day, rows: {} };
-  try {
-    const saved = JSON.parse(await readFile(scanTimesPath(), "utf8"));
-    if (saved?.day === day && saved.rows) scanTimes = { day, rows: saved.rows };
-  } catch {
-    // No remembered scans yet today.
+async function publishAttendance() {
+  const owner = accountOwner;
+  const store = testSession?.attendance || attendanceStore;
+  const records = owner ? await store.read() : [];
+  if (store !== (testSession?.attendance || attendanceStore) || owner !== accountOwner) return;
+  const days = new Map();
+  for (const record of records.sort((a, b) => a.at.localeCompare(b.at))) {
+    if (record.owner !== owner) continue;
+    const day = outboxDay(record.at);
+    if (!days.has(day)) days.set(day, new Map());
+    const students = days.get(day);
+    if (record.kind === "absent") students.delete(record.studentId);
+    else students.set(record.studentId, {
+      studentId: record.studentId,
+      name: record.studentName || record.studentId,
+      time: clockFromStamp(attendanceStamp(new Date(record.at))),
+    });
   }
-  await loadOutbox();
-  try {
-    namedClocks = clocksFromAppLog(await readFile(appLogFile(), "utf8"));
-  } catch {
-    namedClocks = {};
-  }
+
+  present = [...(days.get(outboxDay(new Date()))?.values() || [])];
+  const dashboard = [...days].slice(-14).map(([label, students]) => ({ label, count: students.size }));
+  publish({ present, dashboard });
 }
 
-function rememberClock(rowNumber, clock) {
-  const row = Number(rowNumber);
-  const text = String(clock || "").trim();
-  if (!row || !/^\d{2}:\d{2}$/.test(text)) return;
-  const day = attendanceStamp(new Date()).split(" ")[0];
-  if (scanTimes.day !== day) scanTimes = { day, rows: {} };
-  scanTimes.rows[row] = text;
-  mkdir(path.dirname(scanTimesPath()), { recursive: true })
-    .then(() => writeFile(scanTimesPath(), JSON.stringify(scanTimes)))
-    .catch((err) => console.error(err.message));
-}
-
-function rememberScan(rowNumber, date) {
-  rememberClock(rowNumber, clockFromStamp(attendanceStamp(date)));
-}
-
-function forgetScan(rowNumber) {
-  delete scanTimes.rows[Number(rowNumber)];
-  writeFile(scanTimesPath(), JSON.stringify(scanTimes)).catch((err) => console.error(err.message));
-}
-
-function outboxPath() {
-  return path.join(homedir(), "Masjid", "attendance-outbox.json");
-}
-
-function todayDay() {
-  return attendanceStamp(new Date()).split(" ")[0];
-}
-
-async function loadOutbox() {
-  outbox = [];
-  try {
-    const saved = JSON.parse(await readFile(outboxPath(), "utf8"));
-    if (Array.isArray(saved?.items)) outbox = saved.items;
-  } catch {
-    outbox = [];
-  }
-}
-
-function saveOutbox() {
-  const body = JSON.stringify({ items: outbox });
-  const save = outboxSaveTail.then(async () => {
-    const file = outboxPath();
-    await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(`${file}.tmp`, body);
-    await rename(`${file}.tmp`, file);
+async function recordAttendance(id, kind, at, name) {
+  await (testSession?.attendance || attendanceStore).mark({
+    studentId: id, studentName: name, kind, at, owner: accountOwner,
   });
-  outboxSaveTail = save.catch(() => {});
-  return save;
+  await publishAttendance();
 }
 
-function waitingNote() {
-  return outbox.length ? "Waiting to sync" : "";
+async function acceptPresent(student, at = new Date().toISOString()) {
+  const id = canonicalPrintStudentId(student?.studentId);
+  if (!id) return { op: "missing-id" };
+  if (!accountOwner) throw new Error("Sign in with Ashbal to record attendance.");
+  await publishAttendance();
+  if (present.some((person) => person.studentId === id)) return { op: "already-present" };
+  await recordAttendance(id, "present", at, student.studentName);
+  return { op: "update" };
 }
 
-function shownPresent() {
-  return overlayPresent(sheetPeople, outbox, todayDay());
-}
-
-function rosterStudent(student) {
-  const id = canonicalStudentId(student?.studentId);
-  return (
-    Object.values(cached).find((item) => canonicalStudentId(item.studentId) === id) || {
-      studentId: id || student?.studentId || "",
-      studentName: student?.studentName || "",
-      rowNumber: Number(student?.rowNumber) || 0,
-    }
-  );
-}
-
-function queuedFrom(student, extra = {}) {
-  const found = rosterStudent(student);
-  return {
-    studentId: canonicalStudentId(found.studentId) || found.studentId,
-    studentName: found.studentName || student?.studentName || "",
-    rowNumber: Number(found.rowNumber) || Number(student?.rowNumber) || 0,
-    at: new Date().toISOString(),
-    time: clockFromStamp(attendanceStamp(new Date())),
-    ...extra,
-  };
-}
-
-function publishShown(extra = {}) {
-  const syncNote = outbox.length ? "Waiting to sync" : state.syncNote === "Waiting to sync" ? "" : state.syncNote;
-  publish({ present: shownPresent(), syncNote, ...extra });
-}
-
-/** Show the mark now. The sheet write runs after this returns. */
-function acceptPresent(student) {
-  const person = queuedFrom(student);
-  if (!person.studentId) return { op: "missing-id" };
-  if (attendanceListed(shownPresent(), person)) return { op: "update", value: "حاضر" };
-  outbox = queuePresent(outbox, person, activeWrite);
-  if (person.rowNumber) rememberScan(person.rowNumber, new Date());
-  saveOutbox().catch((err) => console.error(err.message));
-  publishShown();
-  void flushOutbox();
-  return { op: "update", value: "حاضر" };
-}
-
-function acceptAbsent(rowNumber, logRow) {
-  const person = shownPresent().find((item) => item.rowNumber === Number(rowNumber));
-  if (!person) return { ok: false, error: "That student is not on the sheet." };
-  outbox = queueAbsent(outbox, { ...person, at: new Date().toISOString(), logRow }, activeWrite);
-  forgetScan(person.rowNumber);
-  saveOutbox().catch((err) => console.error(err.message));
-  publishShown({ detail: `${person.name} removed from today.`, error: "" });
-  void flushOutbox();
+async function acceptAbsent(input) {
+  if (!accountOwner) return { ok: false, error: "Sign in with Ashbal to record attendance." };
+  await publishAttendance();
+  const person = personOnList(present, input);
+  if (!person) return { ok: false, error: "That student is not on today's list." };
+  await recordAttendance(person.studentId, "absent", new Date().toISOString(), person.name);
   return { ok: true };
-}
-
-function acceptClock(rowNumber, logRow, time) {
-  const stamp = stampFromClock(new Date(), time);
-  if (!stamp) return { ok: false, error: "Enter a time like 16:55." };
-  const person = shownPresent().find((item) => item.rowNumber === Number(rowNumber));
-  if (!person) return { ok: false, error: "That student is not on the sheet." };
-  const clock = clockFromStamp(stamp);
-  outbox = queueClock(outbox, { ...person, at: new Date().toISOString(), time: clock, logRow }, activeWrite);
-  rememberClock(person.rowNumber, clock);
-  saveOutbox().catch((err) => console.error(err.message));
-  publishShown({ detail: `Time for ${person.name} set to ${stamp}.`, error: "" });
-  void flushOutbox();
-  return { ok: true };
-}
-
-async function timesFor(config, people) {
-  let timed = people.map((item) => ({ ...item, time: "", logRow: 0 }));
-  if (config.logSpreadsheetId) {
-    try {
-      const log = await getSheetGrid(client, config.logSpreadsheetId, config.logSheetGid);
-      timed = attachLogTimes(people, log.rows, new Date());
-    } catch (err) {
-      console.error(err.message);
-    }
-  }
-  const day = attendanceStamp(new Date()).split(" ")[0];
-  const rows = scanTimes.day === day ? scanTimes.rows : {};
-  return withScanTimes(timed, rows, namedClocks);
-}
-
-async function publishPresent(config) {
-  if (!client || sheetDenied) {
-    publish({ present: shownPresent() });
-    return;
-  }
-  try {
-    const { rows } = await getSheetGrid(client, config.spreadsheetId, config.sheetGid);
-    sheetPeople = await timesFor(config, presentToday(rows, new Date()));
-  } catch (err) {
-    if (!isOfflineError(err.message)) console.error(err.message);
-  }
-  publish({ present: shownPresent() });
-}
-
-async function writeQueuedPresent(config, item) {
-  const when = new Date(item.at);
-  if (!item.cell) {
-    const [{ title, rows }, layout] = await Promise.all([
-      getSheetGrid(client, config.spreadsheetId, config.sheetGid),
-      getDateHeader(client, config.spreadsheetId, config.sheetGid),
-    ]);
-    const plan = planAttendance(rows, item.studentId, when, true, layout);
-    if (plan.insert) await ensureDateColumn(client, config.spreadsheetId, config.sheetGid, when);
-    if (plan.op !== "update") return plan.op;
-    await writeAttendanceCell(client, config.spreadsheetId, title, plan.a1, plan.value);
-    item.cell = true;
-    item.rowNumber = plan.rowNumber || item.rowNumber;
-    await saveOutbox();
-  }
-  if (!item.log) {
-    if (config.logSpreadsheetId) {
-      const log = await getSheetGrid(client, config.logSpreadsheetId, config.logSheetGid);
-      const header = log.rows[0] || ["الطالب", "حضور"];
-      const values = attendanceLogRow(item.studentId, when, header, item.studentName);
-      const stamp = item.time ? stampFromClock(when, item.time) : "";
-      if (stamp) values[logLayout(header).time] = stamp;
-      const hits = logHits(log.rows, item.studentId, when);
-      const hit = hits.at(-1);
-      if (!hit) {
-        await appendSheetRow(client, config.logSpreadsheetId, config.logSheetGid, values);
-      } else if (stamp && hit.stamp !== stamp) {
-        await writeSheetCell(client, config.logSpreadsheetId, log.title, `${columnLetter(logLayout(header).time)}${hit.rowNumber}`, stamp);
-      }
-    }
-    item.log = true;
-    await saveOutbox();
-  }
-  return "ok";
-}
-
-async function writeQueuedAbsent(config, item) {
-  const when = new Date(item.at);
-  if (!item.cell) {
-    const [{ title, rows }, layout] = await Promise.all([
-      getSheetGrid(client, config.spreadsheetId, config.sheetGid),
-      getDateHeader(client, config.spreadsheetId, config.sheetGid),
-    ]);
-    const plan = planAttendance(rows, item.studentId, when, false, layout);
-    if (plan.op !== "update") return plan.op;
-    await writeAttendanceCell(client, config.spreadsheetId, title, plan.a1, "");
-    item.cell = true;
-    await saveOutbox();
-  }
-  if (!item.log && config.logSpreadsheetId) {
-    const log = await getSheetGrid(client, config.logSpreadsheetId, config.logSheetGid);
-    const hits = logHits(log.rows, item.studentId, when);
-    if (hits.length) await deleteSheetRows(client, config.logSpreadsheetId, config.logSheetGid, hits.map((hit) => hit.rowNumber));
-  }
-  item.log = true;
-  await saveOutbox();
-  return "ok";
-}
-
-async function writeQueuedClock(config, item) {
-  if (!config.logSpreadsheetId) return "ok";
-  const when = new Date(item.at);
-  const stamp = stampFromClock(when, item.time);
-  if (!stamp) return "ok";
-  const log = await getSheetGrid(client, config.logSpreadsheetId, config.logSheetGid);
-  const header = log.rows[0] || ["الطالب", "حضور"];
-  const hits = logHits(log.rows, item.studentId, when);
-  const hit = hits.find((row) => row.rowNumber === item.logRow) || hits[hits.length - 1];
-  if (hit) {
-    await writeSheetCell(client, config.logSpreadsheetId, log.title, `${columnLetter(logLayout(header).time)}${hit.rowNumber}`, stamp);
-  } else {
-    const values = attendanceLogRow(item.studentId, when, header, item.studentName);
-    values[logLayout(header).time] = stamp;
-    await appendSheetRow(client, config.logSpreadsheetId, config.logSheetGid, values);
-  }
-  return "ok";
-}
-
-async function writeQueued(config, item) {
-  if (item.kind === "absent") return writeQueuedAbsent(config, item);
-  if (item.kind === "time") return writeQueuedClock(config, item);
-  return writeQueuedPresent(config, item);
-}
-
-function flushOutbox() {
-  const run = flushTail.then(() => drainOutbox(), () => drainOutbox());
-  flushTail = run.then(
-    () => {},
-    () => {},
-  );
-  return run;
-}
-
-async function drainOutbox() {
-  if (!outbox.length || !client || sheetDenied || !currentConfig) return;
-  const config = currentConfig;
-  while (outbox.length && client && !sheetDenied) {
-    const item = outbox[0];
-    activeWrite = item;
-    try {
-      const result = await writeQueued(config, item);
-      if (result === "ok") sheetPeople = overlayPresent(sheetPeople, [item], todayDay());
-      outbox = outbox.filter((entry) => entry !== item);
-      await saveOutbox();
-      publish({ present: shownPresent(), syncNote: waitingNote() });
-      if (result !== "ok") publish({ error: markDetail({ op: result, value: "حاضر" }) || "The sheet was not changed." });
-    } catch (err) {
-      console.error(err.message);
-      publishShown(item.kind === "present" && item.cell ? {
-        detail: "Marked present. The time log was not written.",
-      } : {});
-      if (isSheetPermissionError(err.message)) {
-        sheetDenied = true;
-        const note = await failureNote(config, err);
-        publish({ syncNote: note, error: note });
-        return;
-      }
-      if (isOfflineError(err.message)) {
-        publish({ syncNote: "Waiting to sync", error: "" });
-        return;
-      }
-      const note = await failureNote(config, err);
-      publish({ syncNote: note, error: note });
-      return;
-    } finally {
-      activeWrite = null;
-    }
-  }
-  if (outbox.length) return;
-  publish({ syncNote: `Synced ${new Date().toLocaleTimeString()}` });
-  try {
-    await reloadStudents(config);
-  } catch (err) {
-    if (isSheetPermissionError(err.message)) {
-      sheetDenied = true;
-      const note = await failureNote(config, err);
-      publish({ syncNote: note, error: note });
-    } else if (!isOfflineError(err.message)) {
-      console.error(err.message);
-    }
-  }
 }
 
 function markDetail(plan) {
-  if (plan.op === "update" && plan.value === "حاضر") {
-    return plan.logError ? "Marked present. The time log was not written." : "Marked present.";
-  }
-  if (plan.op === "missing-date") return "Today's date column is missing, so the sheet was not changed.";
-  if (plan.op === "duplicate") return "That id is on the sheet more than once, so no cell was changed.";
-  if (plan.op === "missing-id") return "That student has no id, so no cell was changed.";
-  if (plan.op === "missing-student") return "That student is not on the sheet. No row was added.";
-  return "";
+  if (plan.op === "update") return testSession ? "Attendance recorded in test mode." : "Attendance saved on this device.";
+  if (plan.op === "already-present") return "Already here today.";
+  if (plan.op === "missing-id") return "This student has no ID.";
+  return plan.error || "";
 }
 
-function templateText(body) {
-  return Buffer.isBuffer(body) ? body.toString("utf8") : String(body ?? "");
-}
-
-/** Append one fingerprints-tab row per print. A failed write leaves the local file in place. */
-async function appendFingerprints(config, studentId, bodies, when = new Date()) {
-  const id = canonicalStudentId(studentId);
-  const texts = (bodies || []).map(templateText).filter((text) => text.trim());
-  if (!id || !texts.length || !config.logSpreadsheetId) return;
-  const gid = config.fingerprintSheetGid;
-  const grid = await getSheetGrid(client, config.logSpreadsheetId, gid);
-  let header = grid.rows[0] || FINGERPRINT_HEADER;
-  if (fingerprintHeaderMissing(grid.rows)) {
-    header = FINGERPRINT_HEADER;
-    await writeSheetValues(client, config.logSpreadsheetId, grid.title, "A1", [header]);
-  }
-  for (const text of texts) {
-    await appendSheetRow(client, config.logSpreadsheetId, gid, fingerprintSheetRow(id, text, header, when));
-  }
-}
-
-/** Copy sheet templates that are missing on disk. Local files the sheet does not list stay. */
-async function syncStoredPrints(config) {
-  if (!config.logSpreadsheetId) return;
-  const index = await loadIndex(config.fingerprintDir);
-  const grid = await getSheetGrid(client, config.logSpreadsheetId, config.fingerprintSheetGid);
-  const existing = await listTemplateNames(config);
-  const have = new Set(existing.map((name) => name.toLowerCase()));
-  const planned = fingerprintFiles(grid.rows);
-  let wrote = 0;
-  for (const item of planned) {
-    if (have.has(item.file.toLowerCase())) continue;
-    await writeFile(templatePath(config.fingerprintDir, item.file), item.template);
-    have.add(item.file.toLowerCase());
-    wrote += 1;
-  }
-  const linked = new Set();
-  let changed = wrote > 0;
-  for (const item of planned) {
-    if (linked.has(item.studentId)) continue;
-    const primary = templateFileForStudent({ studentId: item.studentId });
-    if (!have.has(primary.toLowerCase())) continue;
-    linked.add(item.studentId);
-    const prev = index.students[studentKey({ studentId: item.studentId })] || {};
-    if (String(prev.templateFile || "").toLowerCase() === primary.toLowerCase()) continue;
-    changed = true;
-    putStudent(index, {
-      studentId: item.studentId,
-      studentName: prev.studentName || "",
-      templateFile: primary,
-      capturedAt: prev.capturedAt || "",
-    });
-  }
-  if (changed) await saveIndex(config.fingerprintDir, index);
-  console.log(`fingerprint sheet rows=${planned.length} wrote=${wrote}`);
-}
-
-async function safeSync(config, gen) {
-  if (!outbox.length) return;
-  sheetDenied = false;
-  if (!client) {
-    await prepareGoogle(config, gen);
-    if (!client) return;
-  }
-  publish({ syncNote: outbox.length ? "Waiting to sync" : "Syncing…" }, gen);
-  try {
-    await flushOutbox();
-    if (sheetDenied || gen !== generation) return;
-    if (!outbox.length) publish({ syncNote: `Synced ${new Date().toLocaleTimeString()}` }, gen);
-  } catch (err) {
-    const offline = isOfflineError(err.message);
-    const note = offline ? "Waiting to sync" : await failureNote(config, err);
-    if (isSheetPermissionError(err.message)) sheetDenied = true;
-    console.log(note);
-    publish({ syncNote: note, error: offline ? "" : note }, gen);
-  }
-}
-
-async function showPending(config, gen, reason = "") {
-  let detail = reason || "Choose who this print belongs to.";
-  let error = "";
-  try {
-    await reloadStudents(config);
-  } catch (err) {
-    error = `Can't load students from the sheet: ${err.message}`;
-    detail = error;
-    const index = await loadIndex(config.fingerprintDir);
-    cacheStudents(index.students);
-  }
-  if (!error && Object.keys(cached).length === 0) {
-    detail = "No students on the sheet yet. Add them in Google Sheets. This print is kept.";
-  }
-  publish({ phase: "pending", headline: "New fingerprint", detail, error, canCloseSettings: true, enroll: null }, gen);
+function showPending(gen, reason = "") {
+  cached = {};
+  publish({ phase: "pending", headline: "New fingerprint", detail: reason || "Choose who this print belongs to.", error: "", canCloseSettings: true, enroll: null }, gen);
 }
 
 async function restorePending(config, gen) {
   const index = await loadIndex(config.fingerprintDir);
-  cacheStudents(index.students);
   try {
     await access(pendingPath(config.fingerprintDir));
   } catch {
@@ -865,7 +431,7 @@ async function keepScanImage(source) {
     allowedImage = "";
     return "";
   }
-  const dest = path.join(app.getPath("userData"), "last-scan.jpg");
+  const dest = path.join(testSession?.root || app.getPath("userData"), "last-scan.jpg");
   await mkdir(path.dirname(dest), { recursive: true });
   await copyFile(source, dest);
   allowedImage = dest;
@@ -874,7 +440,7 @@ async function keepScanImage(source) {
 
 async function rememberBatchImage(source) {
   if (!source) return;
-  const dir = path.join(app.getPath("userData"), "batch-scans");
+  const dir = path.join(testSession?.root || app.getPath("userData"), "batch-scans");
   await mkdir(dir, { recursive: true });
   const dest = path.join(dir, `${batchImages.length}.jpg`);
   await copyFile(source, dest);
@@ -952,7 +518,7 @@ async function handleCapture(config, result, body, gen, scanImage) {
   }
   const index = await loadIndex(config.fingerprintDir);
   const decision = captureScreen(index.students, result);
-  const who = decision.student?.studentName || decision.student?.studentId || "";
+  const who = decision.student?.studentId || "";
   pushTrace(
     {
       type: "result",
@@ -968,22 +534,23 @@ async function handleCapture(config, result, body, gen, scanImage) {
   );
   if (decision.attendance) {
     const student = decision.student;
-    const who = student.studentName || student.studentId;
+    const who = student.studentId;
     console.log(`matched ${who || student.templateFile}`);
-    const plan = acceptPresent(student);
+    const plan = await acceptPresent(student).catch((error) => ({ error: error.message }));
     const extra = markDetail(plan);
     const detail = [`Matched ${who}`, extra].filter(Boolean).join(" ");
+    const matchedAt = new Date().toISOString();
+    const match = lastMatchOf(student, matchedAt);
     publish(
       {
         phase: pause ? state.phase : "ready",
         headline: pause ? state.headline : "Place a finger",
         detail: pause ? state.detail : detail,
-        lastMatch: lastMatchOf(student, new Date().toISOString()),
+        lastMatch: match,
         scanImage,
         scanImages: [],
-        error: extra.startsWith("Marked") ? "" : extra,
-        present: shownPresent(),
-        syncNote: waitingNote() || state.syncNote,
+        error: plan.error || (plan.op === "missing-id" ? extra : ""),
+        present,
       },
       gen,
     );
@@ -1004,7 +571,7 @@ async function handleCapture(config, result, body, gen, scanImage) {
     { phase: "pending", headline: "New fingerprint", detail: decision.reason || "Loading students…", scanImage, scanImages: [], error: "", enroll: null },
     gen,
   );
-  await showPending(config, gen, decision.reason);
+  showPending(gen, decision.reason);
 }
 
 async function oneScan(config, gen) {
@@ -1012,7 +579,7 @@ async function oneScan(config, gen) {
   const started = beginScanAttempt({ streak: scanFailStreak });
   scanFailStreak = started.streak;
   if (state.error === SCAN_OUTAGE_MESSAGE) publish({ error: "" }, gen);
-  const outDir = await mkdtemp(path.join(tmpdir(), "attendance-scan-"));
+  const outDir = await mkdtemp(path.join(testSession?.root || tmpdir(), "attendance-scan-"));
   const startedAt = Date.now();
   let result = { ok: false, error: "Scanner did not run.", timedOut: false };
   let body = null;
@@ -1045,7 +612,7 @@ async function oneScan(config, gen) {
     }
     result = mergeCapturedFiles(result, names.map((name) => path.join(outDir, name)));
     if (result.ok && result.templatePath) body = await readFile(result.templatePath);
-    if (result.ok && result.imagePath) {
+    if (!switchingMode && gen === generation && result.ok && result.imagePath) {
       try {
         scanImage = await keepScanImage(result.imagePath);
       } catch (err) {
@@ -1064,7 +631,7 @@ async function oneScan(config, gen) {
   if (result.killed) pushTrace({ type: "killed", elapsedSeconds }, gen);
   else if (!result.ok) pushTrace({ type: "exited", exitCode: result.exitCode, timedOut: Boolean(result.timedOut), elapsedSeconds }, gen);
   await exclusive(async () => {
-    if (gen !== generation || epoch !== printsEpoch) return;
+    if (switchingMode || gen !== generation || epoch !== printsEpoch) return;
     if (pending && !collecting) return;
     await handleCapture(config, result, body, gen, scanImage);
   });
@@ -1072,71 +639,14 @@ async function oneScan(config, gen) {
   if (gen === generation && appRunning) await sleep(SCAN_RETRY_PAUSE_MS);
 }
 
-async function prepareGoogle(config, gen) {
-  sheetDenied = false;
-  sheetReported = false;
-  try {
-    client = await createGoogle(config, await credentialStore(config).read());
-  } catch (err) {
-    client = null;
-    publish({ error: err.message }, gen);
-  }
-  return config;
-}
-
-async function runLoop(config, gen) {
-  await exclusive(async () => {
-    if (gen !== generation) return;
-    await restorePending(config, gen);
+async function runLoop(config, gen, restore = true) {
+  if (restore) await exclusive(async () => {
+    if (gen === generation) await restorePending(config, gen);
   });
-  let sheetReady = false;
-  const googleTask = (async () => {
-    try {
-      config = await prepareGoogle(config, gen);
-      currentConfig = config;
-      if (!client || sheetDenied || gen !== generation) return;
-      await exclusive(async () => {
-        if (gen !== generation) return;
-        try {
-          await syncStoredPrints(config);
-        } catch (err) {
-          console.error(err.message);
-          if (isSheetPermissionError(err.message)) console.log(await failureNote(config, err));
-        }
-        await reloadStudents(config);
-        if (!outbox.length) publish({ syncNote: `Synced ${new Date().toLocaleTimeString()}` }, gen);
-        void flushOutbox();
-      });
-    } catch (err) {
-      const note = await failureNote(config, err);
-      if (isSheetPermissionError(err.message)) sheetDenied = true;
-      console.log(note);
-      publish({ syncNote: note, error: note }, gen);
-    } finally {
-      sheetReady = true;
-    }
-  })();
-  void googleTask;
-  let nextSync = Date.now() + config.syncIntervalSeconds * 1000;
   while (appRunning && gen === generation) {
     try {
-      if (pause) {
-        await sleep(250);
-        continue;
-      }
-      if (outbox.length && sheetReady && Date.now() >= nextSync) {
-        nextSync = Date.now() + config.syncIntervalSeconds * 1000;
-        void safeSync(config, gen);
-        if (gen !== generation) return;
-        if (!pending && !pause && String(state.detail).startsWith("Syncing")) {
-          publish({ detail: "Listening" }, gen);
-        }
-      }
-      if (pause || pending || !scannerReady || gen !== generation) {
-        await sleep(300);
-        continue;
-      }
-      await oneScan(config, gen);
+      if (switchingMode || pause || pending || !scannerReady) await sleep(300);
+      else await oneScan(config, gen);
     } catch (err) {
       publish({ error: err.message }, gen);
       await sleep(2000);
@@ -1144,12 +654,37 @@ async function runLoop(config, gen) {
   }
 }
 
-async function ensureRoster(config) {
+function requestPrintBackup() {
+  if (testSession) return;
+  printBackupPending = true;
+  void syncPrintBackup();
+}
+
+async function syncPrintBackup() {
+  const config = currentConfig;
+  if (testSession || switchingMode || !printBackupPending || printBackupRunning || !net.isOnline() ||
+      !config?.logSpreadsheetId || config.fingerprintSheetGid == null) return;
+  printBackupRunning = true;
+  printBackupPending = false;
   try {
-    const index = await loadIndex(config.fingerprintDir);
-    await writeLog(config.fingerprintDir, index);
-  } catch (err) {
-    console.error(err);
+    const prints = await exclusive(() => config === currentConfig ? readPrintBackup(config.fingerprintDir) : []);
+    if (prints.length && config === currentConfig) {
+      const store = createCredentialStore({ file: credentialFile(config.fingerprintDir), encryption: safeStorage });
+      const client = await createGoogle(config, await store.read());
+      if (config === currentConfig) {
+        const added = await backupPrints(client, config.logSpreadsheetId, config.fingerprintSheetGid, prints);
+        if (added || printBackupError) console.log(`Fingerprint backup complete. Added ${added} samples.`);
+      }
+    }
+    printBackupError = false;
+  } catch {
+    printBackupPending = true;
+    if (!printBackupError) console.error("Fingerprint backup is waiting to sync. Check the Google account and fingerprint tab.");
+    printBackupError = true;
+  } finally {
+    printBackupRunning = false;
+    if (config !== currentConfig) printBackupPending = true;
+    if (printBackupPending && !printBackupError) void syncPrintBackup();
   }
 }
 
@@ -1167,7 +702,7 @@ async function startLoop() {
 
   let config;
   try {
-    config = loadConfig(configOptions());
+    config = await applyUpdateChannelPreference(loadConfig(configOptions()));
   } catch (err) {
     publish({
       phase: "ready",
@@ -1182,20 +717,25 @@ async function startLoop() {
     return;
   }
   currentConfig = config;
-  await refreshServiceAccount(config);
-  await ensureRoster(config);
+  await exclusive(async () => writeLog(config.fingerprintDir, await loadIndex(config.fingerprintDir)));
+  requestPrintBackup();
+  await resumeScanner(config, gen, { restorePendingScan: true, ...(dropGallery ? { scanImage: "" } : {}) });
+}
+
+async function resumeScanner(config, gen, { restorePendingScan = false, ...view } = {}) {
   publish({
+    ...view,
+    testMode: Boolean(testSession),
     phase: "ready",
     headline: "Place a finger",
     detail: "Listening",
     fingerprintDir: config.fingerprintDir,
     config: publicConfig(config),
-    present: shownPresent(),
+    present,
     canCloseSettings: true,
     error: "",
     enroll: null,
     scanImages: [],
-    ...(dropGallery ? { scanImage: "" } : {}),
   });
   console.log("scanner screen");
   scannerReady = true;
@@ -1205,8 +745,7 @@ async function startLoop() {
     scannerReady = false;
     publish({ detail: `Scanner CLI not found at ${config.zk4500Cli}` });
   }
-  if (scannerReady) publish({ detail: "Syncing templates…" });
-  loopDone = runLoop(config, gen).catch((err) => {
+  loopDone = runLoop(config, gen, restorePendingScan).catch((err) => {
     publish({ error: err.message }, gen);
   });
 }
@@ -1233,8 +772,9 @@ async function listTemplateNames(config) {
   }
 }
 
+/** Write each body to the next free template name. Older prints for this student stay. */
 async function writeBatch(config, student, bodies) {
-  const primary = templateFileForStudent(student);
+  const primary = enrollmentTemplateFile(student);
   const files = planBatchFiles(primary, await listTemplateNames(config), bodies.length);
   for (let i = 0; i < files.length; i += 1) {
     await writeFile(templatePath(config.fingerprintDir, files[i]), bodies[i]);
@@ -1370,58 +910,35 @@ async function finishEnroll() {
   });
 }
 
-async function assignStudent(key) {
+async function assignStudent(student) {
   if (!currentConfig) throw new Error("The app is still starting.");
-  const student = cached[key];
+  if (!accountOwner) throw new Error("Sign in with Ashbal to enroll fingerprints.");
   if (!student) throw new Error("Choose a student from the list.");
   const config = currentConfig;
   const batchSave = collecting && batch.length > 0;
   if (!batchSave && !pending) throw new Error("No fingerprint is waiting.");
-  const templateFile = templateFileForStudent(student);
-  let uploadBody = null;
-  let draft;
-  let savedCount = 1;
   let savedBodies = [];
-  if (!batchSave) {
-    uploadBody = await readFile(pendingPath(config.fingerprintDir));
+  if (batchSave) {
+    savedBodies = batch.slice();
+  } else {
+    const uploadBody = await readFile(pendingPath(config.fingerprintDir));
     if (!uploadBody.length) throw new Error("The saved print is empty.");
-    draft = {
-      studentId: student.studentId || "",
-      studentName: student.studentName || "",
-      rowNumber: student.rowNumber,
-      templateFile,
-      capturedAt: new Date().toISOString(),
-    };
+    savedBodies = [uploadBody];
   }
+  const savedCount = savedBodies.length;
 
   publish({
     phase: "linking",
-    detail: batchSave ? "Saving these scans…" : "Saving this print…",
+    detail: savedCount > 1 ? "Saving these scans…" : "Saving this print…",
     error: "",
     enroll: null,
   });
+  const saved = await writeBatch(config, student, savedBodies);
+  requestPrintBackup();
+  const draft = saved.draft;
   if (batchSave) {
-    savedBodies = batch.slice();
-    savedCount = savedBodies.length;
-    const saved = await writeBatch(config, student, savedBodies);
-    draft = saved.draft;
     batch = [];
     collecting = false;
-  } else {
-    const names = await listTemplateNames(config);
-    const stem = templateFile.replace(/\.txt$/i, "").toLowerCase();
-    for (const name of names) {
-      const sid = name.replace(/\.txt$/i, "").toLowerCase();
-      if (sid.startsWith(`${stem}--`) || (name !== templateFile && sid === stem)) {
-        await rm(templatePath(config.fingerprintDir, name), { force: true });
-      }
-    }
-    savedBodies = [uploadBody];
-    const index = await loadIndex(config.fingerprintDir);
-    await writeFile(templatePath(config.fingerprintDir, templateFile), uploadBody);
-    putStudent(index, draft);
-    index.pending = null;
-    await saveIndex(config.fingerprintDir, index);
   }
   const index = await loadIndex(config.fingerprintDir);
   index.pending = null;
@@ -1436,17 +953,9 @@ async function assignStudent(key) {
     headline: "Place a finger",
     lastMatch: lastMatchOf(draft, draft.capturedAt),
   };
-  let extra = "Saved on this computer.";
-  if (client && canonicalStudentId(draft.studentId)) {
-    void appendFingerprints(config, draft.studentId, savedBodies, draft.capturedAt).catch((err) => {
-      console.error(err.message);
-      publish({ detail: `${state.detail} The fingerprint sheet was not written.`.trim() });
-    });
-  }
-  const plan = acceptPresent(draft);
-  const note = markDetail(plan);
-  if (note) extra = note;
-  const who = draft.studentName || draft.studentId;
+  const plan = await acceptPresent(draft).catch((error) => ({ error: error.message }));
+  const extra = markDetail(plan) || "Saved on this computer.";
+  const who = draft.studentId;
   const detail = batchSave
     ? `Saved ${savedCount} scan${savedCount === 1 ? "" : "s"}. ${extra}`
     : `Linked ${who}. ${extra}`;
@@ -1458,11 +967,10 @@ async function assignStudent(key) {
     error: "",
     enroll: null,
     scanImages: [],
-    present: shownPresent(),
-    syncNote: waitingNote() || state.syncNote,
+    present,
     ...(hadGallery ? { scanImage: scanImageUrl() } : {}),
   });
-  console.log(`linked ${who} file=${templateFile} scans=${savedCount}`);
+  console.log(`linked ${who} file=${draft.templateFile} scans=${savedCount}`);
 }
 
 function watchWindow(win) {
@@ -1487,11 +995,11 @@ async function createWindow() {
     minWidth: 900,
     minHeight: 680,
     show: false,
-    backgroundColor: "#efeae2",
+    backgroundColor: "#f5f6f7",
     autoHideMenuBar: true,
     titleBarStyle: "hidden",
     titleBarOverlay: {
-      color: "#efeae2",
+      color: "#f5f6f7",
       symbolColor: "#221e19",
       height: 48,
     },
@@ -1508,7 +1016,8 @@ async function createWindow() {
   });
   win.setMenu(null);
   watchWindow(win);
-  if (process.env.ELECTRON_RENDERER_URL) {
+  const devServer = !app.isPackaged && process.env.ELECTRON_RENDERER_URL;
+  if (devServer) {
     win.webContents.on("before-input-event", (event, input) => {
       if (input.type === "keyDown" && input.key === "F12") {
         win.webContents.toggleDevTools();
@@ -1520,23 +1029,253 @@ async function createWindow() {
     win.show();
     console.log("attendance window open");
   });
-  if (process.env.ELECTRON_RENDERER_URL) {
-    await win.loadURL(process.env.ELECTRON_RENDERER_URL);
+  if (devServer) {
+    await win.loadFile(path.join(app.getAppPath(), "scripts/dev-renderer.html"), { query: { server: devServer } });
   } else {
     await win.loadFile(path.join(mainDir, "../renderer/index.html"));
   }
   win.webContents.send("state", state);
 }
 
-function registerIpc() {
-  ipcMain.handle("getState", () => state);
-  ipcMain.handle("updateAction", () => updateAction());
-  ipcMain.handle("filter", (_event, query) => {
-    return fuzzyStudents(Object.values(cached), query).map(viewStudent);
+async function printRoster(config) {
+  const index = await loadIndex(config.fingerprintDir);
+  const names = await listTemplateNames(config);
+  return { students: studentsWithPrints(index.students, names) };
+}
+
+function publishPrintsDeleted() {
+  publish({
+    phase: "prints",
+    headline: "Fingerprints",
+    detail: "Prints deleted.",
+    error: "",
+    canCloseSettings: true,
   });
-  ipcMain.handle("assign", async (_event, key) => {
+}
+
+async function forgetLocalPrint(config, student, files) {
+  printsEpoch += 1;
+  const id = canonicalPrintStudentId(student.studentId);
+  for (const file of files) await rm(templatePath(config.fingerprintDir, file), { force: true });
+  const index = await loadIndex(config.fingerprintDir);
+  await saveIndex(config.fingerprintDir, dropPrintEnrollment(index, student, files));
+  for (const cachedStudent of Object.values(cached)) {
+    const sameId = id && canonicalPrintStudentId(cachedStudent.studentId) === id;
+    const sameName =
+      !id &&
+      !String(student.key || "").startsWith("file:") &&
+      !canonicalPrintStudentId(cachedStudent.studentId) &&
+      student.studentName &&
+      String(cachedStudent.studentName || "").trim().toLowerCase() === student.studentName.trim().toLowerCase();
+    const pointed = files.some((file) => file.toLowerCase() === String(cachedStudent.templateFile || "").toLowerCase());
+    if (sameId || sameName || pointed) {
+      cachedStudent.templateFile = "";
+      cachedStudent.capturedAt = "";
+    }
+  }
+}
+
+async function deleteStudentPrints(key) {
+  if (!currentConfig?.fingerprintDir) throw new Error("The app is still starting.");
+  const config = currentConfig;
+  const student = (await printRoster(config)).students.find((item) => item.key === String(key || ""));
+  if (!student) throw new Error("Choose a student from the list.");
+  const plan = planStudentPrintDelete(student, [], await listTemplateNames(config));
+  await forgetLocalPrint(config, student, plan.localFiles);
+  publishPrintsDeleted();
+}
+
+async function finishLocalPrintWipe(config) {
+  printsEpoch += 1;
+  pending = null;
+  batch = [];
+  collecting = false;
+  clearBatchImages();
+  allowedImage = "";
+  const removed = await clearFingerprints(config.fingerprintDir, { keepStudents: true });
+  cached = {};
+  console.log(`cleared fingerprints removed=${removed}`);
+  publish({
+    phase: "config",
+    detail: "All fingerprints deleted.",
+    error: "",
+    lastMatch: null,
+    enroll: null,
+    scanImage: "",
+    scanImages: [],
+    canCloseSettings: true,
+  });
+}
+
+function rememberScreen() {
+  if (state.phase === "config" || state.phase === "prints" || state.phase === "linking") return;
+  savedScreen = { phase: state.phase, headline: state.headline, detail: state.detail };
+}
+
+const modeBusy = "Changing test mode. Wait for the scanner to finish.";
+
+async function changeTestMode(enabled) {
+  if (typeof enabled !== "boolean" || switchingMode) return { ok: false, error: modeBusy };
+  if (signInAttempt) return { ok: false, error: "Finish Ashbal sign-in first." };
+  if (enabled === Boolean(testSession)) return { ok: true };
+  if (!currentConfig || state.phase !== "config") return { ok: false, error: "Open Settings to change test mode." };
+  switchingMode = true;
+  try {
+    await Promise.allSettled([...activeRequests]);
+    if (enabled && !accountOwner) return { ok: false, error: "Sign in with Ashbal before starting test mode." };
+    if (state.phase !== "config") return { ok: false, error: "Open Settings to change test mode." };
+    generation += 1;
+    await loopDone;
+    await lock;
+    if (enabled && (pending || collecting)) throw new Error("Finish or discard the current enrollment before starting test mode.");
+    const userDataDir = app.getPath("userData");
+    const live = testSession?.live;
+    if (enabled) {
+      await discardTestWorkspace(userDataDir);
+      const attendance = (await attendanceStore.read()).filter((record) => record.owner === accountOwner);
+      const workspace = await createTestWorkspace({ userDataDir, fingerprintDir: currentConfig.fingerprintDir, attendance });
+      testSession = {
+        root: workspace.root,
+        attendance: createAttendanceStore(workspace.attendanceFile),
+        live: { config: currentConfig, match: state.lastMatch, image: allowedImage, trace: state.trace },
+      };
+      currentConfig = { ...currentConfig, fingerprintDir: workspace.fingerprintDir, fingerprintSheetGid: null };
+    } else {
+      await discardTestWorkspace(userDataDir);
+      currentConfig = live.config;
+      testSession = null;
+    }
+    savedScreen = null;
+    cached = {};
+    pending = null;
+    batch = [];
+    collecting = false;
+    clearBatchImages();
+    allowedImage = live?.image || "";
+    scanFailStreak = 0;
+    pause = false;
+    await resumeScanner(currentConfig, generation, { lastMatch: live?.match || null, trace: live?.trace || [], scanImage: scanImageUrl() });
+    await exclusive(publishAttendance).catch((error) => publish({ error: error.message }));
+    return { ok: true };
+  } catch (error) {
+    // Keep the current workspace active and paused in Settings so the user can retry.
+    pause = true;
+    if (appRunning) loopDone = runLoop(currentConfig, ++generation, false).catch((err) => publish({ error: err.message }));
+    return { ok: false, error: error.message };
+  } finally {
+    switchingMode = false;
+    if (!enabled && !testSession && !quitRequested) {
+      void syncPrintBackup();
+    }
+  }
+}
+
+function registerIpc() {
+  ipcMain.handle("setTestMode", (_event, enabled) => {
+    if (switchingMode || quitRequested) return { ok: false, error: modeBusy };
+    modeRequest = changeTestMode(enabled);
+    return modeRequest;
+  });
+  ipcMain.handle("getState", () => state);
+  const liveSettings = new Set(["saveConfig", "signInAshbal", "signOutAshbal", "updateAction"]);
+  function handle(channel, handler) {
+    ipcMain.handle(channel, (...args) => {
+      if (switchingMode || quitRequested) return { ok: false, error: modeBusy };
+      if (testSession && liveSettings.has(channel)) return { ok: false, error: "Exit test mode to change these settings." };
+      const request = Promise.resolve().then(() => handler(...args));
+      activeRequests.add(request);
+      return request.finally(() => activeRequests.delete(request));
+    });
+  }
+  handle("signInAshbal", async () => {
+    if (signInAttempt || ashbalAccount || state.phase !== "config") return;
+    const attempt = new AbortController();
+    signInAttempt = attempt;
+    publishAccount();
+    let message = "";
     try {
-      await exclusive(() => assignStudent(key));
+      const identity = await signInWithAshbal({
+        openBrowser: (url) => shell.openExternal(url),
+        fetch: (url, options) => net.fetch(url, options),
+        signal: attempt.signal,
+      });
+      await exclusive(async () => {
+        attempt.signal.throwIfAborted();
+        try { await accountStore.save(identity, attempt.signal); }
+        catch { throw new Error("Could not save the Ashbal account on this device."); }
+        await setAccount(identity);
+      });
+    } catch (error) {
+      if (!attempt.signal.aborted) message = error.message;
+    } finally {
+      signInAttempt = null;
+      publishAccount(message);
+    }
+  });
+  handle("cancelAshbalSignIn", () => signInAttempt?.abort());
+  handle("signOutAshbal", () => exclusive(async () => {
+    if (signInAttempt || state.phase !== "config") return;
+    try {
+      await accountStore.clear();
+      await setAccount(null);
+      publishAccount();
+    } catch {
+      publishAccount("Could not sign out of Ashbal on this device.");
+    }
+  }));
+  handle("updateAction", () => updateAction());
+  handle("studentRoster", async (_event, { query, page = 1 } = {}) => {
+    const config = currentConfig;
+    const owner = accountOwner;
+    if (!config || !owner) return { error: "Sign in with Ashbal to look up students." };
+    const roster = await localStudents(config).catch(() => null);
+    if (!roster) return { error: "Could not read the local student list." };
+    const students = fuzzyStudents(roster, String(query || "").trim().slice(0, 120));
+    if (owner !== accountOwner || config !== currentConfig) return { students: [] };
+    const number = Number.isSafeInteger(page) && page > 0 ? page : 1;
+    return {
+      students: students.slice((number - 1) * 15, number * 15).map(({ studentId, studentName }) => ({ studentId, studentName })),
+      hasNext: students.length > number * 15,
+    };
+  });
+  handle("filter", async (_event, query) => {
+    const config = currentConfig;
+    const owner = accountOwner;
+    if (!config || !owner) return { students: [], error: "Sign in with Ashbal to look up students." };
+    const choices = await localStudents(config).catch(() => null);
+    if (!choices) return { students: [], error: "Could not read the local student list." };
+    const names = await listTemplateNames(config);
+    if (owner !== accountOwner || config !== currentConfig) return { students: [] };
+    const matches = fuzzyStudents(choices, String(query || "").trim().slice(0, 120));
+    return { students: matches.map((student) => {
+      const key = studentKey(student);
+      cached[key] = student;
+      const printCount = studentTemplateNames(student, names).length;
+      return { key, studentId: student.studentId, studentName: student.studentName, printCount };
+    }) };
+  });
+  handle("enrollNewStudent", async (_event, input) => {
+    try {
+      await exclusive(async () => {
+        if (state.phase !== "pending" || !currentConfig) throw new Error("No fingerprint is waiting.");
+        const name = typeof input?.studentName === "string" ? input.studentName.trim() : "";
+        const id = typeof input?.studentId === "string" ? canonicalStudentId(input.studentId) : "";
+        if (!name || name.length > 120 || !id || id.length > 40) throw new Error("Enter a name and a numeric student ID.");
+        const existing = await localStudents(currentConfig);
+        if (existing.some((student) => canonicalPrintStudentId(student.studentId) === id)) {
+          throw new Error("A student already uses this ID. Choose them from the list.");
+        }
+        await assignStudent({ studentId: id, studentName: name });
+      });
+      return { ok: true };
+    } catch (error) {
+      publish({ phase: pending ? "pending" : state.phase, error: error.message });
+      return { ok: false, error: error.message };
+    }
+  });
+  handle("assign", async (_event, key) => {
+    try {
+      await exclusive(() => assignStudent(Object.hasOwn(cached, key) ? cached[key] : null));
       return { ok: true };
     } catch (err) {
       publish({
@@ -1547,7 +1286,7 @@ function registerIpc() {
       return { ok: false, error: err.message };
     }
   });
-  ipcMain.handle("rescan", async () => {
+  handle("rescan", async () => {
     try {
       await exclusive(() => rescanCapture());
       return { ok: true };
@@ -1556,7 +1295,7 @@ function registerIpc() {
       return { ok: false, error: err.message };
     }
   });
-  ipcMain.handle("discardScans", async () => {
+  handle("discardScans", async () => {
     try {
       await exclusive(() => discardScans());
       return { ok: true };
@@ -1565,7 +1304,7 @@ function registerIpc() {
       return { ok: false, error: err.message };
     }
   });
-  ipcMain.handle("addMoreScans", async () => {
+  handle("addMoreScans", async () => {
     try {
       await exclusive(() => addMoreScans());
       return { ok: true };
@@ -1578,23 +1317,24 @@ function registerIpc() {
       return { ok: false, error: err.message };
     }
   });
-  ipcMain.handle("finishEnroll", async () => {
+  handle("finishEnroll", async () => {
     await exclusive(() => finishEnroll());
     return { ok: true };
   });
-  ipcMain.handle("openSettings", () => {
+  handle("openSettings", () => {
     if (state.phase === "linking") return;
-    savedScreen = { phase: state.phase, headline: state.headline, detail: state.detail };
+    rememberScreen();
     pause = true;
     publish({
       phase: "config",
       headline: "Setup",
-      detail: "Google account, spreadsheet, gid, and scanner.",
+      detail: "Ashbal account and scanner.",
       error: "",
       canCloseSettings: true,
     });
   });
-  ipcMain.handle("closeSettings", () => {
+  handle("closeSettings", () => {
+    signInAttempt?.abort();
     if (!currentConfig) return;
     pause = false;
     if (pending) {
@@ -1609,119 +1349,120 @@ function registerIpc() {
     }
     const next = savedScreen || { phase: "ready", headline: "Place a finger", detail: "Listening" };
     publish({
-      phase: next.phase === "config" || next.phase === "linking" ? "ready" : next.phase,
+      phase: next.phase === "config" || next.phase === "prints" || next.phase === "linking" ? "ready" : next.phase,
       headline: next.headline || "Place a finger",
       detail: next.detail || "Listening",
       error: "",
     });
   });
-  ipcMain.handle("importServiceAccount", async (event) => {
-    if (!win || event.sender !== win.webContents) return { ok: false, error: "Open Settings to import the account." };
-    try {
-      const picked = await dialog.showOpenDialog(win, { properties: ["openFile"], filters: [{ name: "Service account JSON", extensions: ["json"] }] });
-      if (picked.canceled || !picked.filePaths[0]) return { ok: false, canceled: true };
-      return await exclusive(async () => {
-        const config = loadConfig(configOptions());
-        const imported = await credentialStore(config).importFile(picked.filePaths[0]);
-        await writeConfigFile(config, { serviceAccountJson: "" });
-        currentConfig = loadConfig(configOptions());
-        await refreshServiceAccount(currentConfig);
-        await prepareGoogle(currentConfig, generation);
-        publish({ config: publicConfig(currentConfig) });
-        return { ok: true, email: imported.email };
+  handle("openPrints", () => {
+    signInAttempt?.abort();
+    if (state.phase === "linking") return;
+    rememberScreen();
+    pause = true;
+    publish({
+      phase: "prints",
+      headline: "Fingerprints",
+      detail: "Remove one student's fingerprints from this computer.",
+      error: "",
+      canCloseSettings: true,
+    });
+  });
+  handle("closePrints", () => {
+    if (!currentConfig) return;
+    pause = false;
+    if (pending) {
+      publish({
+        phase: "pending",
+        headline: "New fingerprint",
+        detail: collecting ? chooseDetail(batch.length) : "Choose who this print belongs to.",
+        error: "",
+        enroll: enrollView(),
       });
-    } catch (error) {
-      return { ok: false, error: error.message };
+      return;
+    }
+    const next = savedScreen || { phase: "ready", headline: "Place a finger", detail: "Listening" };
+    publish({
+      phase: next.phase === "config" || next.phase === "prints" || next.phase === "linking" ? "ready" : next.phase,
+      headline: next.headline || "Place a finger",
+      detail: next.detail || "Listening",
+      error: "",
+    });
+  });
+  handle("listPrints", async (_event, query) => {
+    if (!currentConfig?.fingerprintDir) return [];
+    try {
+      const roster = await printRoster(currentConfig);
+      return fuzzyStudents(roster.students, query).map((student) => ({
+        key: student.key,
+        studentId: student.studentId,
+        studentName: student.studentName,
+        count: student.count,
+      }));
+    } catch (err) {
+      console.error(err.message);
+      return [];
     }
   });
-  ipcMain.handle("saveConfig", async (_event, input) => {
+  handle("deleteStudentPrints", async (_event, key) => {
     try {
+      await exclusive(() => deleteStudentPrints(key));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+  handle("saveConfig", async (_event, input) => {
+    try {
+      signInAttempt?.abort();
       const prev = loadConfig(configOptions());
-      const gidText = String(input?.sheetGid ?? "").trim();
-      const sheetGid = gidText ? Number(gidText) : prev.sheetGid;
-      if (!Number.isInteger(sheetGid) || sheetGid < 0) throw new Error("Sheet gid must be a number.");
+      const scannerPath = String(input?.zk4500Cli || "").trim();
       await writeConfigFile(prev, {
-        spreadsheetId: String(input?.spreadsheetId || "").trim(),
-        sheetGid,
-        zk4500Cli: String(input?.zk4500Cli || "").trim() || prev.zk4500Cli,
+        ...(scannerPath && scannerPath !== prev.zk4500Cli ? { zk4500Cli: scannerPath } : {}),
         scanTimeoutSeconds: prev.scanTimeoutSeconds,
         syncIntervalSeconds: prev.syncIntervalSeconds,
         updateChannel: input?.updateChannel === "nightly" ? "nightly" : "stable",
       });
+      await saveUpdateChannelPreference(input?.updateChannel === "nightly" ? "nightly" : "stable");
       pause = false;
       await startLoop();
       if (app.isPackaged) {
-        autoUpdater.channel = currentConfig?.updateChannel || "stable";
-        autoUpdater.allowPrerelease = autoUpdater.channel === "nightly";
+        configureAutoUpdater();
       }
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err.message };
     }
   });
-  ipcMain.handle("syncStudents", async () => {
+  handle("markPresent", async (_event, id) => {
     try {
-      if (!currentConfig || !client) throw new Error("The sheet is not available.");
-      await exclusive(async () => {
-        publish({ syncNote: "Loading students…", error: "" });
-        await reloadStudents(currentConfig);
-        publish({ syncNote: `Synced ${new Date().toLocaleTimeString()}` });
+      return await exclusive(async () => {
+        if (!currentConfig) throw new Error("The app is still starting.");
+        const student = (await localStudents(currentConfig)).find((entry) => entry.studentId === id);
+        if (!student) throw new Error("Choose a student from the list.");
+        const at = new Date().toISOString();
+        await acceptPresent(student, at);
+        publish({ lastMatch: lastMatchOf(student, at) });
+        return { ok: true };
       });
-      return { ok: true };
-    } catch (err) {
-      const message = err?.message || "The sheet is not available.";
-      publish({ syncNote: message, error: message });
-      return { ok: false, error: message };
+    } catch (error) {
+      return { ok: false, error: error.message };
     }
   });
-  ipcMain.handle("undoAttendance", async (_event, input) => {
-    if (!currentConfig) return { ok: false, error: "The sheet is not available." };
-    return acceptAbsent(Number(input?.rowNumber), Number(input?.logRow) || 0);
+  handle("undoAttendance", async (_event, input) => {
+    try { return await exclusive(() => acceptAbsent(input)); }
+    catch (error) { return { ok: false, error: error.message }; }
   });
-  ipcMain.handle("setAttendanceTime", async (_event, input) => {
-    if (!currentConfig) return { ok: false, error: "The sheet is not available." };
-    if (!currentConfig.logSpreadsheetId) return { ok: false, error: "No time log sheet is configured." };
-    return acceptClock(Number(input?.rowNumber), Number(input?.logRow) || 0, input?.time);
-  });
-  ipcMain.handle("clearFingerprints", async () => {
+  handle("clearFingerprints", async () => {
     if (!currentConfig?.fingerprintDir) return { ok: false, error: "The app is still starting." };
-    if (!client || sheetDenied || !currentConfig.logSpreadsheetId) {
-      return { ok: false, error: "The fingerprint sheet is not available." };
-    }
     try {
-      await exclusive(async () => {
-        const grid = await getSheetGrid(client, currentConfig.logSpreadsheetId, currentConfig.fingerprintSheetGid);
-        await clearSheetBelowHeader(client, currentConfig.logSpreadsheetId, currentConfig.fingerprintSheetGid, grid.rows.length);
-        printsEpoch += 1;
-        const removed = await clearFingerprints(currentConfig.fingerprintDir);
-        pending = null;
-        batch = [];
-        collecting = false;
-        clearBatchImages();
-        allowedImage = "";
-        for (const student of Object.values(cached)) {
-          student.templateFile = "";
-          student.capturedAt = "";
-        }
-        console.log(`cleared fingerprints removed=${removed}`);
-        publish({
-          phase: "config",
-          detail: "All fingerprints deleted.",
-          error: "",
-          lastMatch: null,
-          enroll: null,
-          scanImage: "",
-          scanImages: [],
-          canCloseSettings: true,
-        });
-      });
+      await exclusive(() => finishLocalPrintWipe(currentConfig));
       return { ok: true };
-    } catch (err) {
-      console.error(err);
-      return { ok: false, error: err.message };
+    } catch (error) {
+      return { ok: false, error: error.message };
     }
   });
-  ipcMain.handle("pickFile", async (_event, kind) => {
+  handle("pickFile", async (_event, kind) => {
     const filters =
       kind === "exe"
         ? [{ name: "Executable", extensions: ["exe"] }]
@@ -1735,9 +1476,21 @@ function registerIpc() {
 app.setPath("userData", legacyUserDataPath(app.getPath("appData")));
 
 if (!app.requestSingleInstanceLock()) {
+  if (!app.isPackaged) console.error("Close the open Masjid Attendance window, wait for its scan to finish, then run bun dev again.");
   app.quit();
 } else {
-  app.on("second-instance", () => {
+  let switchingToInstalled = false;
+  app.on("second-instance", (_event, argv) => {
+    const installed = path.join(process.env.LOCALAPPDATA || "", "Programs", "attendance-app", "Masjid Attendance.exe");
+    if (!app.isPackaged && argv[0] && path.relative(installed, argv[0]) === "") {
+      if (switchingToInstalled || quitRequested) return;
+      switchingToInstalled = true;
+      // Older installers also honor this variable. Launch them with their own renderer.
+      delete process.env.ELECTRON_RENDERER_URL;
+      app.relaunch({ execPath: installed, args: [] });
+      app.quit();
+      return;
+    }
     if (!win) return;
     if (win.isMinimized()) win.restore();
     win.show();
@@ -1752,13 +1505,27 @@ if (!app.requestSingleInstanceLock()) {
       });
       app.setAppUserModelId("com.masjid.attendance");
       Menu.setApplicationMenu(null);
+      await discardTestWorkspace(app.getPath("userData")).catch((error) => {
+        console.error("Could not clean up the previous test session.", error.message);
+      });
       registerIpc();
       updateState.version = app.getVersion();
+      state.appVersion = app.getVersion();
       setupAutoUpdater();
-      await loadScanTimes();
+      try {
+        await setAccount(await accountStore.read());
+        publishAccount();
+      } catch {
+        publishAccount("The saved Ashbal account could not be opened.");
+      }
       await createWindow();
       await startLoop();
       if (app.isPackaged) setTimeout(() => checkForUpdates(), 5000);
+      setInterval(() => {
+        if (switchingMode || quitRequested) return;
+        void syncPrintBackup();
+        void exclusive(publishAttendance).catch(() => publish({ error: "Could not read local attendance." }));
+      }, (currentConfig?.syncIntervalSeconds || 60) * 1000).unref();
     } catch (err) {
       console.error(err);
       publish({
@@ -1777,6 +1544,9 @@ if (!app.requestSingleInstanceLock()) {
     quitRequested = true;
     appRunning = false;
     generation += 1;
-    Promise.allSettled([identifyPromise, loopDone, outboxSaveTail]).then(() => app.quit());
+    signInAttempt?.abort();
+    Promise.allSettled([identifyPromise, loopDone, lock, ...activeRequests, modeRequest]).then(async () => {
+      if (testSession) await discardTestWorkspace(app.getPath("userData"));
+    }).catch((error) => console.error(error.message)).finally(() => app.quit());
   });
 }

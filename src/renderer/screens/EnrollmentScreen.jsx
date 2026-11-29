@@ -1,0 +1,96 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { ChevronRight, Plus, RotateCw } from "lucide-react";
+import { Button, Card, Input, PageHeading, SearchInput, StudentLabel, Text } from "../ui.jsx";
+import { runAction, useTranslation } from "../state.js";
+import { discardScans, useStudentSearch } from "../controller.js";
+import { scanImages } from "./AttendanceScreen.jsx";
+
+const searchStudents = (query) => window.attendance.filter(query);
+
+export function EnrollmentScreen({ state }) {
+  const t = useTranslation();
+  const [query, setQuery] = useState("");
+  const [delay, setDelay] = useState(0);
+  const [working, setWorking] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const search = useRef(null);
+  const result = useStudentSearch(searchStudents, query, 1, delay, state.detail + revision);
+  const students = Array.isArray(result) ? result : result?.students || [];
+  const images = scanImages(state);
+  const locked = working || state.phase === "linking";
+  const loading = !result || String(state.detail || "").startsWith("Loading");
+
+  useLayoutEffect(() => search.current.focus(), []);
+
+  async function enroll(action) {
+    if (locked) return;
+    setWorking(true);
+    try {
+      await runAction(action);
+      setRevision((value) => value + 1);
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  return (
+    <section id="pending" className="screen narrow-screen enrollment">
+      <PageHeading title="New fingerprint" detail={state.detail || "Choose who this print belongs to."}
+        action={<Button id="discard-scans" disabled={locked} onClick={discardScans}><Text>Cancel</Text></Button>} />
+      <div className="enrollment-tools">
+        {images.length > 0 && <Card id="prints-pending" className="sample-card">
+          <h2><Text>Scanned finger</Text></h2>
+          <div className="sample-images">
+            {images.map((url, index) => <img key={index} className="finger" src={url} alt={t("Scanned finger")} />)}
+          </div>
+          <div className="actions">
+            <Button id="rescan" disabled={locked} onClick={() => enroll(() => window.attendance.rescan())}>
+              <RotateCw aria-hidden="true" /><Text>Rescan</Text>
+            </Button>
+            <Button id="more-scans" disabled={locked} onClick={() => enroll(() => window.attendance.addMoreScans())}>
+              <Plus aria-hidden="true" /><Text>Add more scans</Text>
+            </Button>
+          </div>
+        </Card>}
+        <label className="field" htmlFor="search">
+          <Text>Search students</Text>
+          <SearchInput id="search" ref={search} value={query} onChange={(event) => {
+            setDelay(350);
+            setQuery(event.target.value);
+          }} onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing && students[0]) {
+              void enroll(() => window.attendance.assign(students[0].key));
+            }
+          }} />
+        </label>
+        {state.ashbal?.name && <details id="new-student" className="card">
+          <summary><Text>Add a local student</Text></summary>
+          <form id="new-student-form" onSubmit={(event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            void enroll(() => window.attendance.enrollNewStudent({
+              studentId: data.get("studentId"), studentName: data.get("studentName"),
+            }));
+          }}>
+            <label className="field"><Text>Student name</Text><Input name="studentName" required maxLength={120} dir="auto" /></label>
+            <label className="field"><Text>Student ID</Text><Input name="studentId" required maxLength={40} dir="ltr" /></label>
+            <Button variant="primary" type="submit" disabled={locked}><Text>Save student and fingerprint</Text></Button>
+          </form>
+        </details>}
+      </div>
+      <Card className="results-card">
+        {students.length > 0 ? <ul id="list" className="student-list">
+          {students.map((student) => <li key={student.key}>
+            <Button variant="ghost" className="student-row" disabled={locked}
+              onClick={() => enroll(() => window.attendance.assign(student.key))}>
+              <StudentLabel student={student} count={Number(student.printCount) || 0} />
+              <ChevronRight className="directional" aria-hidden="true" />
+            </Button>
+          </li>)}
+        </ul> : <p id="empty" className="empty" role="status">
+          {t(loading ? "Searching students…" : result?.error || "No matching students")}
+        </p>}
+      </Card>
+    </section>
+  );
+}

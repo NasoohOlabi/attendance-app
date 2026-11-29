@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+
+export function mockAshbal(net, shell) {
+  const issuer = "https://ashbal.up.railway.app/api/auth";
+  const resource = issuer + "/oauth2/userinfo";
+  const fetch = net.fetch.bind(net);
+  let authorization;
+  let subject;
+  globalThis.ashbalTestLaunches = 0;
+  globalThis.ashbalTestExchanges = 0;
+  globalThis.ashbalTestSubject = "test-account";
+  globalThis.ashbalComplete = async (overrides = {}) => {
+    const callback = new URL(authorization.get("redirect_uri"));
+    callback.search = new URLSearchParams({ code: "synthetic-code", state: authorization.get("state"), iss: issuer, ...overrides });
+    if (overrides.code === null) callback.searchParams.delete("code");
+    const response = await globalThis.fetch(callback);
+    await response.text();
+    return response.status;
+  };
+  shell.openExternal = async (href) => {
+    const url = new URL(href);
+    assert.equal(url.origin + url.pathname, issuer + "/oauth2/authorize");
+    authorization = url.searchParams;
+    const callback = new URL(authorization.get("redirect_uri"));
+    assert.equal(callback.hostname, "127.0.0.1");
+    assert.equal(callback.pathname, "/oauth/ashbal/callback");
+    assert.equal(authorization.get("client_id"), "ashbal-attendance-app");
+    assert.equal(authorization.get("response_type"), "code");
+    assert.equal(authorization.get("code_challenge_method"), "S256");
+    assert.equal(authorization.get("scope"), "identity");
+    assert.equal(authorization.get("resource"), resource);
+    globalThis.ashbalTestLaunches += 1;
+    if (!globalThis.ashbalTestHold) {
+      // A real browser opens immediately and follows the redirect independently.
+      void globalThis.ashbalComplete().catch((error) => console.error(error));
+    }
+  };
+  net.fetch = async (url, options) => {
+    if (url === issuer + "/oauth2/token") {
+      assert.equal(options.method, "POST");
+      assert.equal(options.redirect, "error");
+      assert.equal(options.body.get("grant_type"), "authorization_code");
+      assert.equal(options.body.get("client_id"), "ashbal-attendance-app");
+      assert.equal(options.body.get("resource"), resource);
+      assert.equal(options.body.get("code"), "synthetic-code");
+      assert.equal(options.body.get("redirect_uri"), authorization.get("redirect_uri"));
+      assert.equal(createHash("sha256").update(options.body.get("code_verifier")).digest("base64url"), authorization.get("code_challenge"));
+      subject = globalThis.ashbalTestSubject;
+      globalThis.ashbalTestExchanges += 1;
+      return Response.json({ access_token: "synthetic-identity-token" });
+    }
+    if (url === resource) {
+      assert.equal(options.headers.Authorization, "Bearer synthetic-identity-token");
+      return Response.json({ sub: subject, name: subject === "test-account" ? "Ashbal Example" : "Other Account" });
+    }
+    return fetch(url, options);
+  };
+}

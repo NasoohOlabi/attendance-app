@@ -1,0 +1,72 @@
+import { Check, Circle, CircleAlert, Fingerprint, Image, Radio, RotateCw } from "lucide-react";
+import { Button, Card, Text } from "../ui.jsx";
+import { askConfirm, runAction, useTranslation } from "../state.js";
+import { presentTrace } from "../view.js";
+
+const icons = {
+  wait: Fingerprint, down: Fingerprint, listen: Radio, again: RotateCw,
+  ready: Check, saved: Check, picture: Image, match: Check, trouble: CircleAlert,
+};
+
+async function undo(person, testMode) {
+  const accepted = await askConfirm({
+    title: "Remove from today?",
+    name: person.name,
+    detail: testMode ? "Remove this student from today's test attendance." : "Remove this student from today's attendance.",
+    confirmLabel: "Remove",
+  });
+  if (accepted) await runAction(() => window.attendance.undoAttendance({
+    studentId: person.studentId, rowNumber: Number(person.rowNumber) || 0, logRow: Number(person.logRow) || 0,
+  }), "Close the app and open it again, then undo.");
+}
+
+export function Today({ names, testMode }) {
+  const t = useTranslation();
+  const people = (Array.isArray(names) ? names : [])
+    .map((item) => typeof item === "string" ? { name: item, studentId: "" } : item)
+    .filter((item) => item?.name);
+
+  return (
+    <Card as="aside" id="today" className="today" aria-label={t("Here today")}>
+      <div className="panel-heading">
+        <h2><Text>Today</Text></h2>
+        <span className="count" id="today-count" dir="ltr">{Array.isArray(names) ? people.length : "–"}</span>
+      </div>
+      {people.length === 0 ? <p id="today-empty" className="empty">
+        {t(Array.isArray(names) ? "No one yet" : "Loading attendance")}
+      </p> : <ol id="today-list" className="today-list">
+        {people.map((person, index) => (
+          <li key={person.studentId || person.rowNumber || index}>
+            <span className="today-name" dir="auto">{person.name}</span>
+            <span className="today-time" dir="ltr">{person.time}</span>
+            <Button variant="ghost" className="today-undo" onClick={() => undo(person, testMode)}><Text>Undo</Text></Button>
+          </li>
+        ))}
+      </ol>}
+    </Card>
+  );
+}
+
+export function ScanTrace({ trace }) {
+  const t = useTranslation();
+  const steps = presentTrace(trace);
+  return (
+    <Card className="trace-card">
+      <h2><Text>Scan activity</Text></h2>
+      {steps.length === 0 ? <p className="empty"><Text>Listening</Text></p> : <ol id="trace" className="log">
+        {steps.map((step, index) => {
+          const Icon = icons[step.tone] || Circle;
+          return <li key={index} className={`log-${step.tone}${step.live ? " log-now" : ""}`}>
+            <span className="log-icon"><Icon aria-hidden="true" /></span>
+            <span className="log-title">
+              {step.tone === "match" && step.title.startsWith("Matched ")
+                ? <>{t("Matched")} <bdi>{step.title.slice("Matched ".length)}</bdi></>
+                : t(step.title)}
+            </span>
+            {step.meta && <span className="log-meta" dir="ltr">{step.meta}</span>}
+          </li>;
+        })}
+      </ol>}
+    </Card>
+  );
+}

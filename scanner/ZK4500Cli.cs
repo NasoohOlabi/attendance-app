@@ -172,6 +172,7 @@ internal static class ZK4500Cli
     {
         const int WS_EX_TOOLWINDOW = 0x80;
         const int WS_EX_APPWINDOW = 0x40000;
+        const int WS_EX_NOACTIVATE = 0x08000000;
 
         public ScannerForm()
         {
@@ -183,12 +184,14 @@ internal static class ZK4500Cli
             Location = new Point(-32000, -32000);
         }
 
+        protected override bool ShowWithoutActivation => true;
+
         protected override CreateParams CreateParams
         {
             get
             {
                 CreateParams cp = base.CreateParams;
-                cp.ExStyle = (cp.ExStyle | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW;
+                cp.ExStyle = (cp.ExStyle | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW;
                 return cp;
             }
         }

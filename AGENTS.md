@@ -1,6 +1,10 @@
 # Masjid attendance
 
-Local Windows app for the mosque sheet. A finger on the ZK4500 marks the student حاضر. Read this before changing the scanner, the sheet, or the window. Spreadsheet ids and gids live in gitignored `attendance.config.json`, not in source. Settings → Service account imports a Google JSON key into `~/Masjid/v1/config/service-account.enc`, beside the fingerprint folder. `src/credentials.mjs` uses Electron's asynchronous safeStorage API and Windows DPAPI; no separate plaintext encryption key or temporary plaintext account copy is stored. Only account status/email/location reach the renderer. Legacy service-account file paths still work until an account is imported; then the encrypted account takes precedence.
+> [!IMPORTANT]
+> **UNDER DEVELOPMENT. The app is not public and neither branch has users yet.**
+> `master` is this repository's main branch. Every change merged into `nightly` must also reach `master` through a GitHub pull request. The user must explicitly approve the promotion before merging. Keep this policy until the user declares the app public and gives new branch instructions.
+
+Windows app for recording mosque attendance with a ZK4500. Ashbal browser OAuth verifies an approved account. Roster, attendance and templates are stored locally, with optional fingerprint backup to Google Sheets.
 
 Scanner source lives in `scanner/`. `node scripts/scanner-release.mjs` publishes the self-contained exe into `staging/scanner/`, and dev launches the path in `zk4500Cli`. `scanner/AGENTS.md` is the capture and match contract. This file is the host app and the bugs that showed up while wiring the two together. The installer copies that staged folder to `resources/scanner/`. The packaged app runs that copy.
 
@@ -11,8 +15,9 @@ See [Contributing](CONTRIBUTING.md) for contributor setup and pull request evide
 1. For every feature or fix, start a dedicated branch from up-to-date `origin/nightly` before editing. Use one branch and one GitHub pull request per feature or fix.
 2. Commit the work at the end of each prompt. Keep independent changes in small, atomic commits. Run the checks below, push the feature or fix branch, and open its pull request against `nightly`. A feature or fix request authorizes this push, pull request, and the default merge and nightly release. Other pushes still require an explicit request.
 3. Merge through GitHub once required checks and reviews pass. If the user asks to hold the merge, open the pull request and leave it open until the user explicitly asks to merge it. If checks or permissions block the merge, report the blocker and the pull request link.
-4. After confirming the merge, ask whether to build and install the merged nightly locally unless the user already gave that direction. When requested, use a clean checkout of the merged `nightly` commit, apply a nightly prerelease version locally, and run `bun run dist:package`. Close the app normally, install the verified Windows package, and confirm the installed version. Keep the local version override out of Git.
-5. When no local installation is requested or it cannot be completed, use the [Nightly Windows installer workflow](.github/workflows/nightly.yml) to publish a GitHub prerelease for the merged commit. Reuse the run triggered by the merge. Dispatch the workflow on `nightly` only if the merged commit is still its tip and no run was triggered. Verify the release tag points to that commit and report the release link.
+4. After a merge into `nightly`, open or update a GitHub pull request to promote all pending `nightly` changes to `master`. State what it includes. Merge only within the scope the user explicitly approved. If approval is pending, leave the PR open and ask for approval. Use the PR for every promotion to `master`.
+5. After confirming the `nightly` merge, ask whether to build and install the merged nightly locally unless the user already gave that direction. When requested, use a clean checkout of the merged `nightly` commit, apply a nightly prerelease version locally, and run `bun run dist:package`. Close the app normally, install the verified Windows package, and confirm the installed version. Keep the local version override out of Git.
+6. When no local installation is requested or it cannot be completed, use the [Nightly Windows installer workflow](.github/workflows/nightly.yml) to publish a GitHub prerelease for the merged commit. Reuse the run triggered by the merge. Dispatch the workflow on `nightly` only if the merged commit is still its tip and no run was triggered. Verify the release tag points to that commit and report the release link.
 
 Promote to `stable` only through a pull request containing changes already on `nightly`. For stable builds, `bun run release` bumps the version, commits it on the code being shipped, then builds the installer from that commit.
 
@@ -28,23 +33,23 @@ The original working history contains vendor DLLs. Publish from a new filtered c
 
 ## Stack
 
-Use [isolated Electron tests](docs/development.md#parallel-worktrees) for parallel worktrees and screenshots. Follow the [UI design conventions](docs/development.md#ui-design) for renderer changes.
-
-Node ESM, Bun, electron-vite (Vite 6), Electron 44, vanilla renderer (no React). `bun start` serves the renderer at `http://localhost:5173/` and opens the window. Tests: `bun test` (`node --test test/core.test.mjs`).
+Node ESM, Bun, electron-vite (Vite 6), Electron 44, React and Radix. `bun dev` serves the renderer at `http://127.0.0.1:5173/` and opens the window. Run `bun run test` for unit and integration tests and `bun run test:e2e` for Electron tests.
 
 - Main process: `src/main/index.js`
 - Preload: `src/preload/`
-- Renderer: `src/renderer/index.html`, `style.css`, `renderer.js`, `view.js`
+- Renderer: React screens and shadcn/ui controls in `src/renderer/`. Read [Development](docs/development.md) for UI changes, localization, and Electron verification.
 - Scan loop and zk4500 stdout: `src/scan.mjs`
-- Sheet planning: `src/store.mjs`
-- Google writes: `src/google.mjs`
+- Ashbal browser sign-in: [ashbal-oauth.mjs](src/ashbal-oauth.mjs) and the [Ashbal OAuth contract](https://github.com/NasoohOlabi/Ashbal/blob/main/docs/attendance-app-oauth.md)
+- Encrypted local sign-in and attendance: [attendance-storage.mjs](src/attendance-storage.mjs)
 - Paths and ids: `src/config.mjs` and gitignored `attendance.config.json`
 
-One attendance process at a time. One `zk4500.exe` at a time. Do not kill every `electron.exe` on the machine. Cursor is Electron too. Kill only the `electron-vite` node for this app, and only when `zk4500.exe` is not running (see the scanner bug below).
+Use [isolated Electron tests](docs/development.md#parallel-worktrees) for parallel worktrees and screenshots. Reserve live `bun dev` and the real ZK4500 for one session at a time. If you need to stop the dev launcher, wait for the scanner process to exit, then stop only this app's `electron-vite` node.
 
 ## Window
 
-The profile stays `%APPDATA%\attendance-service`, the folder this installation already uses. The NSIS upgrade id stays `2febcda6-3658-5c7c-9dfa-528fe71d9a9a`, the id for `com.masjid.attendance`. Default size is 1120×800 (`minWidth` 900). The caption matches the page (`#efeae2`) and the Attendance / Settings row sits in that bar. The window itself does not scroll: today's names scroll inside the today card, which stays inside the ready area above the footer, the new-fingerprint names scroll inside `#list`, and Settings scrolls inside `#config`. The mark is a fingertip pressed on the sensor: `src/renderer/public/icon.svg` is the source, `build/icon.png` is the dev window icon, and `build/icon.ico` is embedded in the exe for the Start menu, the taskbar, and the packaged window. The ready screen is three columns: the finger cue on the left, the scan log in the middle, and today's حاضر names with their count on the right. On a match, `#last` sits above that log and shows the Info row: every non-empty header that is not a date. The full name is the title, `معرف` sits with the time, short values are chips, phones and long text are rows, and empty cells stay off the card. `TRUE` / `FALSE` is shown as Yes / No. Below 760px the log drops back under the cue, so a narrow window does not crush the columns. The new-fingerprint list and Settings stay a single column, capped at 760px and centered, so the search field does not stretch across the whole window. Browse sits on the same row as the path. Settings can switch the UI to Arabic, and the layout is RTL while that is on.
+Follow the [UI design conventions](docs/development.md#ui-design) for layout, navigation, and localization.
+
+Keep the installed profile at `%APPDATA%\attendance-service` and the NSIS upgrade ID `2febcda6-3658-5c7c-9dfa-528fe71d9a9a` for `com.masjid.attendance`. The fingertip icon source is `src/renderer/public/icon.svg`. Dev uses `build/icon.png` and the installer embeds `build/icon.ico`.
 
 The place cue is an inline SVG of a finger and the sensor (`#place`):
 
@@ -54,28 +59,13 @@ The place cue is an inline SVG of a finger and the sensor (`#place`):
 
 `fingerCue` in `src/renderer/view.js` decides that. Tones `again`, `listen`, `trouble`, and `idle` clear “ready”. `prefers-reduced-motion` parks `now` on the pressed pose with no loop.
 
-## Sheet
+## Sign-in and attendance
 
-Mosque grid: the `spreadsheetId` / `sheetGid` in `attendance.config.json`, tab title `Info`.
+Use the default browser and Ashbal's registered desktop client. Keep the loopback listener, code verifier and identity token in the main process. Discard the token after identity lookup. Windows safeStorage protects the saved Ashbal identity in the Masjid config directory. Local attendance is keyed by issuer and subject. Sign-out clears the local identity.
 
-- Column A header `إسم كامل` is the student name. Column B header `معرف` is the Marif id (`00 00 000 001`). Link the roster, the time log, and fingerprints by that id. The same name may appear twice when the ids differ. Two rows with the same id are a duplicate: `planAttendance` returns `duplicate` and writes nothing. A row with no id is not written.
-- Row 1 is headers. Row 2 is counts (`COUNTA`). Students start at row 3.
-- A present cell is the date checkbox, and that checkbox’s checked value is the Arabic word `حاضر`. An absent cell is empty, which leaves the box unchecked. `attendanceValue` returns that. `COUNTA` counts every non-empty cell, so `TRUE` / `FALSE` is the wrong value.
-- Write the one date cell for that id. Do not restyle the sheet, do not write a whole row, and do not add a row for an unknown name.
-- Date columns are not in strict calendar order. Today’s column is whichever header matches today’s day and month (`findDateColumn`). Inserting `معرف` moved the first date from M to N.
-- The new-fingerprint search only filters the cached roster. Reload the roster at startup, when opening the new-fingerprint picker, and after queued attendance changes are written. Idle sync ticks must not read the sheet; they only retry pending outbox writes. Sheet titles and ids are cached per Google client, including concurrent metadata requests.
+Use the fingerprint index as the local roster. Preserve existing student IDs and primary template names, including legacy Bouty links. Match numbered copies and keep earlier samples when enrolling. The configured Google Sheets fingerprint tab is an append-only backup of linked samples. Keep Google credentials in the main process.
 
-Time log: `logSpreadsheetId` / `logSheetGid` in `attendance.config.json`, tab `AttendanceLog` in the file titled Pages. Headers are `الطالب`, `إسم`, and `حضور`. New rows store the Marif id in `الطالب`, the roster name in `إسم`, and the Damascus stamp in `حضور`. The app does not add that name column; when it is missing, the row is still just the id and the stamp. Existing rows are left as they are. The window still shows the Arabic name by looking the id up on the roster. The timestamp is Asia/Damascus, day/month, no leading zeros, 24-hour clock, for example `3/10/2026 16:55:03` (`attendanceStamp` / `attendanceLogRow`). The log does not store the word حاضر.
-
-The log append runs after the cell write. If the append throws, the حاضر cell stays and the detail line is “Marked present. The time log was not written.” The mark stays in the local queue until the log succeeds, including API and permission failures. A retry skips a cell already written. Today's list keeps the mark when the queue drains, even if the following roster reload fails.
-
-Today’s list updates before Google answers. A mark, an undo, and a clock change land in `~/Masjid/attendance-outbox.json` and on the window immediately. The scan loop does not wait for the sheet. When the network is back, the queue writes the checkbox cell and the time-log row, then reloads. Undo of a mark that has not been written yet drops that queued mark. Undo after the write clears the date cell and leaves the checkbox, then deletes the matching time-log row for today, matched by id. Writing `""` through the values API leaves the checkbox and `COUNTA` still counts it, so the clear goes through `writeAttendanceCell`. Changing the clock keeps the Damascus date and rewrites that log row (`stampFromClock`). When the log has no time, the clock shows when the finger was scanned.
-
-Diagnostic lines for this app go to `~/Masjid/logs/attendance-YYYY-MM-DD.log`. That file gets scanner lines, sheet failures, renderer errors, and uncaught exceptions. Look there first when something breaks after the terminal is gone. The roster file `log.json` inside the fingerprints folder is the enrolled-student list, not this bug log.
-
-Fingerprints tab: same Pages file, `fingerprintSheetGid` in `attendance.config.json`, tab `FingerPrints`. Headers are `student_id`, `fingerprint`, and `created_at`. A saved print appends one row: the Marif id, the template text, and the scan time in the same Damascus stamp as the time log. Several rows can share an id. The scanner still matches local files: `s-{id}.txt`, with spaces in the id turned into hyphens (`s-00-00-000-001.txt`), extras `s-{id}--2.txt`. `zk4500 identify` only loads `*.txt` whose stem starts with `s-` or `t-`. Saving a print writes the local file and appends one sheet row. If that append throws, the local file stays and the detail line says the fingerprint sheet was not written. Startup copies sheet templates that are missing on disk and does not delete local files the sheet lacks.
-
-Prints stay on this computer: `~/Masjid/v1/fingerprints/templates/`. Settings → Delete all fingerprints removes those local files, the pending scan, the roster, and every data row on the fingerprints tab. The header row stays. The attendance sheet is left as it is. The sheet is cleared before the local files, so a failed sheet write does not wipe the copies that startup would restore. Startup still copies sheet templates that are missing on disk and does not delete local files the sheet lacks. Google Drive is not used.
+Look in the Masjid logs directory for scanner, backup and renderer errors.
 
 ## Common bugs
 
@@ -107,22 +97,6 @@ Fix: do not force-kill a process that owns the scanner. Let the capture exit. `O
 
 The host kill timer is `2 * timeout + grace` (45s when timeout is 20 and grace is 5), not `timeout + 5`. The first finger-down extends the CLI deadline once by another full timeout. `SCAN_RETRY_PAUSE_MS` is 2000. The running exe is `staging/scanner/zk4500.exe`, produced by `node scripts/scanner-release.mjs`.
 
-### The checkbox disappears, or the count jumps
-
-Symptom: today’s cell shows the word `حاضر` and the checkbox is gone, or the cell is a boolean and the row-2 count is higher than the number of students who were here.
-
-Cause: the date checkbox is a `BOOLEAN` rule whose checked value is `حاضر`. `spreadsheets.values.update` stores that word and deletes the rule. Boolean `FALSE` is non-empty, so `COUNTA` counts it as present.
-
-Fix: `writeAttendanceCell` sets `حاضر` or clears the value and writes the same checkbox rule, with `showCustomUi`, in that `updateCells` call. `values.clear` deletes the rule, so undo must not use it. Do not write `TRUE` or `FALSE`. Do not write extra test cells.
-
-### The time log never grows
-
-Symptom: the student is حاضر, and the UI says the time log was not written. The API returns `403 PERMISSION_DENIED` for the Pages spreadsheet.
-
-Cause: the Pages spreadsheet is not shared with the service account. The fingerprints tab on that same file is refused too.
-
-Fix: share that spreadsheet as Editor with the service-account email from the key file. The key file is gitignored. Attendance stays queued locally and retries on sync ticks, so sharing takes effect without restarting. Do not undo the حاضر cell when the append fails. A failed fingerprint append leaves the local `s-{id}.txt` in place.
-
 ### The place cue says to put a finger down before the sensor is open
 
 Symptom: the finger animates during “Listening” or “Scanner not ready”.
@@ -145,4 +119,4 @@ Symptom: `InitEngine` fails as soon as a capture starts, or the match behavior d
 
 Cause: another `zk4500.exe` already holds the device, or the process is still the copy in `cli\` while the new build is only under `cli\bin\`.
 
-Fix: one owner. `info` takes the device too. Copy the Release output onto `cli\zk4500.exe` before expecting the app to run it. `cwd` for the spawn is the exe’s folder. The form stays off-screen (opacity 0, no taskbar button) and the spawn uses `windowsHide: false`.
+Fix: one owner. `info` takes the device too. Rebuild with `node scripts/scanner-release.mjs` and point `zk4500Cli` at the staged exe. The spawn uses the exe’s folder as `cwd` and `windowsHide: true` to suppress the console.
