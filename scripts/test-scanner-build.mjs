@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const project = path.resolve(scriptDir, "../test/e2e/fixtures/scanner/zk4500-fake.csproj");
+const project = path.resolve(scriptDir, "../test/e2e/fixtures/scanner-launcher/launcher.csproj");
 const output = path.resolve(scriptDir, "../node_modules/.cache/attendance-test-scanner");
 mkdirSync(output, { recursive: true });
 execFileSync("dotnet", [

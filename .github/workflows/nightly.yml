@@ -28,7 +28,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.0
-      - name: Restore licensed scanner interop wrappers
+      - name: Restore licensed scanner automation interop
         shell: pwsh
         env:
           ZK4500_INTEROP_BUNDLE_B64: ${{ secrets.ZK4500_INTEROP_BUNDLE_B64 }}
@@ -37,7 +37,6 @@ jobs:
           $zip = Join-Path $env:RUNNER_TEMP "zk4500-interop.zip"
           [IO.File]::WriteAllBytes($zip, [Convert]::FromBase64String($env:ZK4500_INTEROP_BUNDLE_B64))
           Expand-Archive $zip (Join-Path $env:RUNNER_TEMP "zk4500-interop") -Force
-          Copy-Item "$env:RUNNER_TEMP\zk4500-interop\AxInterop.ZKFPEngXControl.dll" scanner
           Copy-Item "$env:RUNNER_TEMP\zk4500-interop\Interop.ZKFPEngXControl.dll" scanner
       - run: bun install --frozen-lockfile
       - run: bun run lint
