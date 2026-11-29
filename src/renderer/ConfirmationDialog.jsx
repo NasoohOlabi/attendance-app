@@ -1,73 +1,43 @@
-import { createSignal, For, Show } from "solid-js";
-import { Dialog } from "@kobalte/core/dialog";
-import { language, t } from "./state.js";
+import { Fragment, useRef } from "react";
 import { profileFieldLabel, profileFieldValue } from "./i18n.js";
-import { Button } from "./ui.jsx";
+import { closeConfirm, useTranslation } from "./state.js";
+import { AlertDialog, Button, Confirmation } from "./ui.jsx";
 
-const [request, setRequest] = createSignal(null);
-let answer;
-let opener;
+export function ConfirmationDialog({ request }) {
+  const t = useTranslation();
+  const opener = useRef(null);
+  if (!request) return null;
 
-export function askConfirm(details) {
-  return new Promise((resolve) => {
-    answer?.(false);
-    if (!request()) opener = document.activeElement;
-    answer = resolve;
-    setRequest(details);
-  });
-}
-
-export function closeConfirm(accepted = false) {
-  const resolve = answer;
-  answer = undefined;
-  setRequest(null);
-  resolve?.(accepted);
-}
-
-export function ConfirmationDialog() {
-  let cancelButton;
   return (
-    <Dialog open={Boolean(request())} onOpenChange={(open) => !open && closeConfirm()}>
-      <Dialog.Portal>
-        <Dialog.Overlay class="confirm-overlay" />
-        <Dialog.Content id="confirm" class="confirm-card"
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            cancelButton?.focus();
-          }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (opener?.isConnected) opener.focus();
-            opener = undefined;
-          }}>
-          <Dialog.Title as="h2" id="confirm-title">{t(request()?.title)}</Dialog.Title>
-          <p id="confirm-who" hidden={!request()?.name}>
-            <span id="confirm-name" dir="auto">{request()?.name}</span>
-          </p>
-          <p id="confirm-id" dir="ltr" hidden={!request()?.id}>{request()?.id}</p>
-          <Dialog.Description id="confirm-detail" class="detail" hidden={!request()?.detail}>
-            {t(request()?.detail)}
-          </Dialog.Description>
-          <dl id="confirm-profile-fields" class="profile-fields" hidden={!request()?.fields?.length}>
-            <For each={request()?.fields}>{(field) => (
-              <>
-                <dt dir="auto">{profileFieldLabel(field.label, language())}</dt>
-                <dd dir={field.kind === "phone" ? "ltr" : "auto"}>{profileFieldValue(field, language())}</dd>
-              </>
-            )}</For>
-          </dl>
-          <div class="actions">
-            <Button id="confirm-cancel" ref={(element) => { cancelButton = element; }}
-              class="secondary" onClick={() => closeConfirm()}>
-              {t(request()?.canConfirm === false ? "Close" : "Cancel")}
-            </Button>
-            <Show when={request()?.canConfirm !== false}>
-              <Button id="confirm-ok" class={request()?.tone === "primary" ? "primary" : "danger"}
-                onClick={() => closeConfirm(true)}>{t(request()?.confirmLabel)}</Button>
-            </Show>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog>
+    <Confirmation open onDismiss={() => closeConfirm()} onOpenChange={(open) => !open && closeConfirm()}>
+      <AlertDialog.Content id="confirm" className="confirm-card"
+        onOpenAutoFocus={() => { opener.current = request.opener; }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (opener.current?.isConnected) opener.current.focus();
+        }}>
+        <AlertDialog.Title id="confirm-title">{t(request.title)}</AlertDialog.Title>
+        {request.name && <p id="confirm-who"><span id="confirm-name" dir="auto">{request.name}</span></p>}
+        {request.id && <p id="confirm-id" dir="ltr">{request.id}</p>}
+        <AlertDialog.Description id="confirm-detail" className="detail">
+          {t(request.detail || request.title)}
+        </AlertDialog.Description>
+        {request.fields?.length > 0 && <dl id="confirm-profile-fields" className="profile-fields">
+          {request.fields.map((field, index) => <Fragment key={index}>
+            <dt dir="auto">{profileFieldLabel(field.label)}</dt>
+            <dd dir={field.kind === "phone" ? "ltr" : "auto"}>{profileFieldValue(field)}</dd>
+          </Fragment>)}
+        </dl>}
+        <div className="actions">
+          <AlertDialog.Cancel asChild>
+            <Button id="confirm-cancel">{t(request.canConfirm === false ? "Close" : "Cancel")}</Button>
+          </AlertDialog.Cancel>
+          {request.canConfirm !== false &&
+            <Button id="confirm-ok" variant={request.tone || "danger"} onClick={() => closeConfirm(true)}>
+              {t(request.confirmLabel)}
+            </Button>}
+        </div>
+      </AlertDialog.Content>
+    </Confirmation>
   );
 }

@@ -35,14 +35,17 @@
   },
   "devDependencies": {
     "@electron/asar": "4.3.4",
-    "@kobalte/core": "^0.13.14",
     "@playwright/test": "1.64.0",
+    "@radix-ui/react-alert-dialog": "^1.2.1",
+    "@radix-ui/react-slot": "^1.5.0",
+    "@vitejs/plugin-react": "4",
     "electron": "44.9.1",
     "electron-builder": "26.18.0",
     "electron-vite": "^4.0.1",
-    "solid-js": "^1.9.14",
-    "vite": "6.4.5",
-    "vite-plugin-solid": "^2.11.17"
+    "lucide-react": "^1.83.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "6.4.5"
   },
   "overrides": {
     "minimatch@>=7.0.0 <11.0.1": "11.0.9",
