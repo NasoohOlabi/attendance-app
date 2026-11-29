@@ -2,6 +2,8 @@
 
 Windows USB fingerprint scanner, ZKTeco ZK4500, `USB\VID_1B55&PID_0840`. One-shot 32-bit CLI. Read this before touching the scanner.
 
+Follow the [repository contribution workflow](../AGENTS.md#git). Use the [simulated scanner in Electron tests](../docs/development.md#parallel-worktrees) for parallel development. Use the physical reader for SDK, USB, and capture verification.
+
 ## Stack
 
 `ZK4500Cli.cs` hosts `AxZKFPEngX` (ZKFPEngX ActiveX) on a hidden WinForms message pump. `zk4500.csproj` is `net9.0-windows`, `PlatformTarget` x86, `RuntimeIdentifier` win-x86. A normal build is framework-dependent and needs the x86 .NET 9 desktop runtime. `node scripts/scanner-release.mjs` publishes a self-contained, untrimmed win-x86 output into `staging/scanner/`. That folder is gitignored and is what the installer copies.

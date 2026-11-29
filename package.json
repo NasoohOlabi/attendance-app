@@ -2,7 +2,11 @@
   "name": "attendance-app",
   "version": "0.1.12",
   "private": true,
-  "description": "Masjid attendance fingerprint app",
+  "description": "Bilingual Windows attendance app for mosques with ZK4500 fingerprint scanning",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NasoohOlabi/attendance-app.git"
+  },
   "author": "Masjid",
   "license": "MIT",
   "type": "module",
