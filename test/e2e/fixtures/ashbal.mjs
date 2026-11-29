@@ -10,6 +10,7 @@ export function mockAshbal(net, shell) {
   globalThis.ashbalTestLaunches = 0;
   globalThis.ashbalTestExchanges = 0;
   globalThis.ashbalTestSubject = "test-account";
+  globalThis.ashbalTestStudentRequests = [];
   globalThis.ashbalComplete = async (overrides = {}) => {
     const callback = new URL(authorization.get("redirect_uri"));
     callback.search = new URLSearchParams({ code: "synthetic-code", state: authorization.get("state"), iss: issuer, ...overrides });
@@ -28,7 +29,7 @@ export function mockAshbal(net, shell) {
     assert.equal(authorization.get("client_id"), "ashbal-attendance-app");
     assert.equal(authorization.get("response_type"), "code");
     assert.equal(authorization.get("code_challenge_method"), "S256");
-    assert.equal(authorization.get("scope"), "identity");
+    assert.ok(["identity", "identity attendance:students"].includes(authorization.get("scope")));
     assert.equal(authorization.get("resource"), resource);
     globalThis.ashbalTestLaunches += 1;
     if (!globalThis.ashbalTestHold) {
@@ -53,6 +54,16 @@ export function mockAshbal(net, shell) {
     if (url === resource) {
       assert.equal(options.headers.Authorization, "Bearer synthetic-identity-token");
       return Response.json({ sub: subject, name: subject === "test-account" ? "Ashbal Example" : "Other Account" });
+    }
+    if (url === issuer + "/oauth2/attendance-students") {
+      assert.equal(authorization.get("scope"), "identity attendance:students");
+      assert.equal(options.method, "POST");
+      assert.equal(options.headers.Authorization, "Bearer synthetic-identity-token");
+      assert.equal(options.credentials, "omit");
+      const student = JSON.parse(options.body);
+      globalThis.ashbalTestStudentRequests.push(student);
+      const status = globalThis.ashbalTestStudentError;
+      return status ? Response.json({}, { status }) : Response.json(student);
     }
     return fetch(url, options);
   };

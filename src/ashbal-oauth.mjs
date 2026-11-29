@@ -18,7 +18,7 @@ function singleParam(params, key) {
   return values.length === 1 ? values[0] : null;
 }
 
-export async function signInWithAshbal({ openBrowser, fetch, signal }) {
+async function authorizeWithAshbal({ openBrowser, fetch, signal, scope }) {
   const deadline = AbortSignal.timeout(5 * 60_000);
   const attempt = AbortSignal.any([deadline, signal]);
   const state = randomBytes(32).toString("base64url");
@@ -71,7 +71,7 @@ export async function signInWithAshbal({ openBrowser, fetch, signal }) {
       response_type: "code",
       client_id: CLIENT_ID,
       redirect_uri: redirect.href,
-      scope: "identity",
+      scope,
       resource: RESOURCE,
       state,
       code_challenge: challenge,
@@ -103,7 +103,7 @@ export async function signInWithAshbal({ openBrowser, fetch, signal }) {
     if (!isAshbalIdentity(identity)) throw new Error();
     attempt.throwIfAborted();
     reply(callback, 200, "Ashbal approved sign-in. Return to Masjid Attendance.");
-    return identity;
+    return { identity, token };
   } catch (error) {
     if (callback) reply(callback, 400, "Ashbal sign-in did not complete. Return to Masjid Attendance.");
     if (signal.aborted) throw new Error("Ashbal sign-in cancelled.");
@@ -115,4 +115,31 @@ export async function signInWithAshbal({ openBrowser, fetch, signal }) {
     // Let the browser finish reading any response already sent.
     server.closeIdleConnections();
   }
+}
+
+export async function signInWithAshbal(options) {
+  const { identity } = await authorizeWithAshbal({ ...options, scope: "identity" });
+  return identity;
+}
+
+export async function createStudentWithAshbal({ account, student, ...options }) {
+  const { identity, token } = await authorizeWithAshbal({ ...options, scope: "identity attendance:students" });
+  if (identity.sub !== account.sub) throw new Error("Choose the same Ashbal account you use in this app.");
+
+  const failure = "Could not confirm student creation in Ashbal. Retry with the same name.";
+  const response = await options.fetch(`${ASHBAL_ISSUER}/oauth2/attendance-students`, {
+    method: "POST",
+    redirect: "error",
+    credentials: "omit",
+    signal: AbortSignal.any([options.signal, AbortSignal.timeout(20_000)]),
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ studentId: student.studentId, name: student.studentName }),
+  }).catch(() => null);
+  if (response?.status === 401 || response?.status === 403) {
+    throw new Error("Ashbal administrator access is required to add students.");
+  }
+  const saved = response?.ok ? await response.json().catch(() => null) : null;
+  if (saved?.studentId === student.studentId && saved.name === student.studentName) return student;
+  if (options.signal.aborted) throw new Error("Ashbal sign-in cancelled.");
+  throw new Error(failure);
 }

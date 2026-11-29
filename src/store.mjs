@@ -410,7 +410,12 @@ function legacyBoutyStudentId(value) {
 
 export function canonicalPrintStudentId(value) {
   const id = legacyBoutyStudentId(value);
-  return id ? `bouty:${id}` : canonicalStudentId(value);
+  return id ? `bouty:${id}` : canonicalAshbalStudentId(value) || canonicalStudentId(value);
+}
+
+export function canonicalAshbalStudentId(value) {
+  const text = String(value ?? "").trim().toLowerCase();
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(text) ? text : "";
 }
 
 export function rosterColumns(header) {
