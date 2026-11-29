@@ -1,7 +1,8 @@
 const path = require('node:path');
+const { readFile } = require('node:fs/promises');
 const { listPackage, statFile, extractFile } = require('@electron/asar');
 
-function verifyPackage(appOutDir) {
+async function verifyPackage(appOutDir) {
   const archive = path.join(appOutDir, 'resources', 'app.asar');
   const allowedRoots = new Set(['out', 'node_modules', 'package.json', 'LICENSE']);
   for (const entry of listPackage(archive)) {
@@ -17,16 +18,19 @@ function verifyPackage(appOutDir) {
       throw new Error(`Credential-shaped JSON in package: ${name}. No credential values were printed.`);
     }
   }
-  console.log('Packaged app file boundary and credential JSON checks passed.');
+  const manifest = JSON.parse(await readFile(path.join(__dirname, '../staging/manifest.json'), 'utf8'));
+  const { verifyScannerFiles } = await import('./verify-release.mjs');
+  await verifyScannerFiles(manifest, path.join(appOutDir, 'resources', 'scanner'));
+  console.log('Packaged scanner hashes, app file boundary and credential JSON checks passed.');
 }
 
 module.exports = (context) => verifyPackage(context.appOutDir);
 if (require.main === module) {
-  try {
-    if (!process.argv[2]) throw new Error('Pass the unpacked app directory.');
-    verifyPackage(path.resolve(process.argv[2]));
-  } catch (error) {
+  if (!process.argv[2]) {
+    console.error('Pass the unpacked app directory.');
+    process.exitCode = 1;
+  } else verifyPackage(path.resolve(process.argv[2])).catch((error) => {
     console.error(error.message);
     process.exitCode = 1;
-  }
+  });
 }
