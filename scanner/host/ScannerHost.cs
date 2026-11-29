@@ -38,7 +38,7 @@ internal static class ScannerHost
                 Error = GetStdHandle(-12)
             };
             string exe = Environment.GetEnvironmentVariable("MASJID_SCANNER_TARGET")
-                ?? Path.Combine(AppContext.BaseDirectory, "zk4500-engine.exe");
+                ?? Path.Combine(AppContext.BaseDirectory, "zk4500-worker.exe");
             // A configured CLI can itself be a launcher. Only this process
             // consumes the override, so that launcher starts its own engine.
             Environment.SetEnvironmentVariable("MASJID_SCANNER_TARGET", null);

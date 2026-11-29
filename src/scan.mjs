@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import path from "node:path";
+import { createInterface } from "node:readline";
 
 /**
- * One capture, then the process exits. cwd is the exe folder.
+ * Each request captures once. The bundled worker accepts successive requests over stdin.
  *   zk4500.exe identify --timeout 20 --out DIR --prefix scan --match-dir TEMPLATES --threshold 8
  * The CLI waits `timeout` seconds. The first finger-down extends that once, by another
  * full timeout, so a print can take about two timeouts. Node must not kill before that.
@@ -204,7 +206,12 @@ function consumeLines(buffer, chunk, onLine) {
   return rest;
 }
 
-async function runZk(exe, args, timeoutSeconds, onLine, launcher) {
+function reportLine(line, onLine) {
+  if (/^(error|image|template|capture_success)=/.test(line) || line.startsWith("match_")) console.log(line);
+  onLine?.(line);
+}
+
+async function runExternal(exe, args, timeoutSeconds, onLine, launcher) {
   const command = formatCommand(exe, args);
   const timeoutMs = Number(timeoutSeconds) * 1000;
   const graceMs = SCAN_GRACE_SECONDS * 1000;
@@ -223,12 +230,7 @@ async function runZk(exe, args, timeoutSeconds, onLine, launcher) {
     let timer;
     const take = (chunk) => {
       stdout += chunk;
-      pending = consumeLines(pending, String(chunk), (line) => {
-        if (/^(error|image|template|capture_success)=/.test(line) || line.startsWith("match_")) {
-          console.log(line);
-        }
-        if (onLine) onLine(line);
-      });
+      pending = consumeLines(pending, String(chunk), (line) => reportLine(line, onLine));
     };
     const finish = (exitCode) => {
       if (settled) return;
@@ -249,6 +251,95 @@ async function runZk(exe, args, timeoutSeconds, onLine, launcher) {
     }, delay.waitMs);
     child.on("error", () => finish(1));
     child.on("close", (code) => finish(killed ? 2 : (code ?? 1)));
+  });
+}
+
+let worker;
+let queue = Promise.resolve();
+
+function serialize(operation) {
+  const next = queue.then(operation);
+  queue = next.catch(() => {});
+  return next;
+}
+
+function startWorker(launcher, target) {
+  const env = { ...process.env, MASJID_SCANNER_TARGET: target };
+  const child = spawn(launcher, ["serve"], {
+    cwd: path.dirname(target), env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
+  });
+  const current = { child, launcher, target, pending: null, closed: null, stopping: false };
+  const stdout = createInterface({ input: child.stdout, crlfDelay: Infinity });
+  const stderr = createInterface({ input: child.stderr, crlfDelay: Infinity });
+  stdout.on("line", (line) => {
+    const request = current.pending;
+    if (!request) return;
+    const done = /^worker_done=([012])$/.exec(line);
+    if (done) {
+      if (!current.stopping) request.finish(Number(done[1]));
+    } else {
+      request.line(line);
+    }
+  });
+  stderr.on("line", (line) => current.pending?.line(line));
+  const brokenPipe = (error) => {
+    current.stopping = true;
+    current.pending?.line("error=" + error.message);
+    child.stdin.destroy();
+  };
+  child.stdin.on("error", brokenPipe);
+  child.on("error", brokenPipe);
+  current.closed = new Promise((resolve) => child.once("close", () => {
+    current.stopping = true;
+    current.pending?.finish(1);
+    if (worker === current) worker = undefined;
+    resolve();
+  }));
+  return current;
+}
+
+async function closeWorker() {
+  if (!worker) return;
+  worker.stopping = true;
+  worker.child.stdin.end();
+  await worker.closed;
+}
+
+export function stopScannerWorker() {
+  return serialize(closeWorker);
+}
+
+function runZk(exe, args, timeoutSeconds, onLine, launcher) {
+  return serialize(async () => {
+    // Older installs and explicitly selected third-party CLIs have the one-shot interface.
+    const target = path.join(path.dirname(exe), "zk4500-worker.exe");
+    const bundled = launcher && ["zk4500-host.exe", "zk4500.exe", "zk4500-worker.exe"]
+      .includes(path.basename(exe).toLowerCase()) && existsSync(target);
+    if (worker && (!bundled || worker.stopping || worker.launcher !== launcher || worker.target !== target)) await closeWorker();
+    if (!bundled) return runExternal(exe, args, timeoutSeconds, onLine, launcher);
+    worker ??= startWorker(launcher, target);
+    const current = worker;
+    return new Promise((resolve) => {
+      let stdout = "";
+      let killed = false;
+      const timer = setTimeout(() => {
+        killed = true;
+        current.stopping = true;
+        killTree(current.child.pid);
+      }, captureKillDelay({ timeoutMs: timeoutSeconds * 1000 }).waitMs);
+      current.pending = {
+        line(line) {
+          stdout += line + "\n";
+          reportLine(line, onLine);
+        },
+        finish(code) {
+          clearTimeout(timer);
+          current.pending = null;
+          resolve({ stdout, exitCode: killed ? 2 : code, killed, command: formatCommand(exe, args) });
+        },
+      };
+      current.child.stdin.write(JSON.stringify(args) + "\n");
+    });
   });
 }
 

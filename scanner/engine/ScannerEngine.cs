@@ -1,8 +1,7 @@
 using System;
-using System.IO;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
-using System.Windows.Forms;
 
 internal static class ScannerEngine
 {
@@ -10,27 +9,23 @@ internal static class ScannerEngine
     private static int Main(string[] args)
     {
         Console.OutputEncoding = new UTF8Encoding(false);
+        Console.InputEncoding = new UTF8Encoding(false);
         try
         {
-            var options = ScannerOptions.Parse(args);
-            if (options.ShowHelp)
-            {
-                ScannerOptions.PrintHelp();
-                return options.BadArgs ? 1 : 0;
-            }
             ScannerDesktop.RequirePrivateDesktop();
-            using var owner = new Mutex(false, @"Local\MasjidAttendance.ZK4500");
-            try
+            if (args.Length == 1 && args[0] == "serve")
             {
-                if (!owner.WaitOne(0))
+                string line;
+                while ((line = Console.ReadLine()) != null)
                 {
-                    Console.WriteLine("error=scanner_in_use");
-                    return 1;
+                    int code = 1;
+                    try { code = Run(JsonSerializer.Deserialize<string[]>(line)); }
+                    catch (Exception error) { Console.WriteLine("error=" + error.Message); }
+                    Console.WriteLine("worker_done=" + code);
                 }
+                return 0;
             }
-            catch (AbandonedMutexException) { /* Windows transferred ownership. */ }
-            try { return Run(options); }
-            finally { owner.ReleaseMutex(); }
+            return Run(args);
         }
         catch (Exception error)
         {
@@ -39,11 +34,36 @@ internal static class ScannerEngine
         }
     }
 
-    private static int Run(ScannerOptions options)
+    private static int Run(string[] args)
     {
-        Directory.CreateDirectory(options.OutDir);
-        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
-        using var session = new ScannerSession(options);
-        return session.Run();
+        var options = ScannerOptions.Parse(args);
+        if (options.ShowHelp)
+        {
+            ScannerOptions.PrintHelp();
+            return options.BadArgs ? 1 : 0;
+        }
+        if (options.Command != "compare" && !ScannerPresence.IsConnected())
+        {
+            Console.WriteLine("init=2");
+            Console.WriteLine("sensor_count=0");
+            Console.WriteLine("error=scanner_not_ready");
+            return 1;
+        }
+        using var owner = new Mutex(false, @"Local\MasjidAttendance.ZK4500");
+        try
+        {
+            if (!owner.WaitOne(0))
+            {
+                Console.WriteLine("error=scanner_in_use");
+                return 1;
+            }
+        }
+        catch (AbandonedMutexException) { /* Windows transferred ownership. */ }
+        try
+        {
+            using var session = new ScannerSession(options);
+            return session.Run();
+        }
+        finally { owner.ReleaseMutex(); }
     }
 }

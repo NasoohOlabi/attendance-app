@@ -13,7 +13,7 @@ import { createGoogle } from "../google.mjs";
 import { appLogFile, startAppLog } from "../log.mjs";
 import { backupPrints, readPrintBackup } from "../print-backup.mjs";
 import { updaterChannel, updaterErrorDetails, updaterInfoDetails, updaterShouldOffer } from "../update.mjs";
-import { appendScanTrace, beginScanAttempt, mergeCapturedFiles, planScanRetry, runIdentify, SCAN_OUTAGE_MESSAGE, SCAN_RETRY_PAUSE_MS } from "../scan.mjs";
+import { appendScanTrace, beginScanAttempt, mergeCapturedFiles, planScanRetry, runIdentify, stopScannerWorker, SCAN_OUTAGE_MESSAGE, SCAN_RETRY_PAUSE_MS } from "../scan.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import {
   attendanceStamp, canonicalPrintStudentId, canonicalStudentId, captureScreen, clearFingerprints, clockFromStamp,
@@ -1551,6 +1551,7 @@ if (!app.requestSingleInstanceLock()) {
     generation += 1;
     signInAttempt?.abort();
     Promise.allSettled([identifyPromise, loopDone, lock, ...activeRequests, modeRequest]).then(async () => {
+      await stopScannerWorker();
       if (testSession) await discardTestWorkspace(app.getPath("userData"));
     }).catch((error) => console.error(error.message)).finally(() => app.quit());
   });

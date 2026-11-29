@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using AxInterop.ZKFPEngXControl;
+using Interop.ZKFPEngXControl;
 
-internal sealed class FingerprintMatcher(AxZKFPEngX fp, ScannerOptions options)
+internal sealed class FingerprintMatcher(ZKFPEngXClass fp, ScannerOptions options)
 {
     private sealed class Sample
     {

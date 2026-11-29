@@ -2,19 +2,15 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net9.0-windows</TargetFramework>
-    <UseWindowsForms>true</UseWindowsForms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <PlatformTarget>x86</PlatformTarget>
     <RuntimeIdentifier>win-x86</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
-    <AssemblyName>zk4500-engine</AssemblyName>
+    <AssemblyName>zk4500-worker</AssemblyName>
     <RootNamespace>ZK4500Cli</RootNamespace>
     <StartupObject>ScannerEngine</StartupObject>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="AxInterop.ZKFPEngXControl">
-      <HintPath>../AxInterop.ZKFPEngXControl.dll</HintPath>
-    </Reference>
     <Reference Include="Interop.ZKFPEngXControl">
       <HintPath>../Interop.ZKFPEngXControl.dll</HintPath>
       <EmbedInteropTypes>false</EmbedInteropTypes>

@@ -1387,6 +1387,17 @@ test("packaged app uses the bundled scanner when the saved path is missing", asy
   assert.equal(absent.zk4500Cli, bundled);
 });
 
+test("an upgraded profile uses the headless worker even if the old development scanner still exists", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "attendance-upgrade-"));
+  const file = path.join(dir, "attendance.config.json");
+  const legacy = path.join(dir, "zk4500-cli", "cli", "zk4500.exe");
+  const bundled = path.join(dir, "resources", "scanner", "zk4500.exe");
+  const options = { cwd: dir, scannerDefault: bundled, env: {}, exists: () => true };
+  await writeFile(file, JSON.stringify({ zk4500Cli: legacy }));
+  assert.equal(loadConfig(options).zk4500Cli, bundled);
+  assert.equal(loadConfig({ ...options, env: { ZK4500_CLI: legacy } }).zk4500Cli, legacy);
+});
+
 test("the installed profile stays in the captured directory", () => {
   const appData = path.join("C:\\Users\\someone\\AppData", "Roaming");
   assert.equal(LEGACY_USER_DATA_DIR, "attendance-service");

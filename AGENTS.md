@@ -80,7 +80,7 @@ Cause: the USB device is locked. `sensor_count=1` means the SDK can see it and c
 
 Fix: do not force-kill a process that owns the scanner. Let the capture exit. `OpenEngine` retries `InitEngine` once (`EndEngine`, 500ms, `SensorIndex=0`). If it is still not 0, the CLI prints `error=scanner_not_ready` and exits 1 without `BeginCapture`. To unlock the device, unplug and replug it, or run `pnputil /restart-device` as admin on `USB\VID_1B55&PID_0840\…`. `Disable-PnpDevice` has failed here with `0x80041001`. From Git Bash, `&` in that instance id is eaten unless the id is single-quoted inside PowerShell.
 
-The host kill timer is `2 * timeout + grace` (45s when timeout is 20 and grace is 5), not `timeout + 5`. The first finger-down extends the CLI deadline once by another full timeout. `SCAN_RETRY_PAUSE_MS` is 2000. Electron runs the staged or packaged `zk4500-host.exe`. It starts the configured scanner on a private desktop. The bundled device owner is `zk4500-engine.exe`.
+The host kill timer is `2 * timeout + grace` (45s when timeout is 20 and grace is 5), not `timeout + 5`. The first finger-down extends the CLI deadline once by another full timeout. `SCAN_RETRY_PAUSE_MS` is 2000. Electron runs the staged or packaged `zk4500-host.exe`. It starts the configured scanner on a private desktop. The bundled `zk4500-worker.exe` accepts successive requests over stdin. With the ZK4500 unplugged it checks USB presence and returns before opening the SDK.
 
 ### The place cue says to put a finger down before the sensor is open
 

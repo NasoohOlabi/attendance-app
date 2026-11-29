@@ -11,9 +11,8 @@ import { createSheets } from "./sheets.mjs";
 const require = createRequire(import.meta.url);
 const electronPath = require("electron");
 const repo = fileURLToPath(new URL("../../..", import.meta.url));
-// Exercise the saved external CLI path. The fake engine requires the same
-// private desktop as the real engine, including when no SDK is installed.
-const scannerExe = path.join(repo, "node_modules/.cache/attendance-test-scanner/zk4500-engine.exe");
+// Exercise the worker protocol and desktop isolation without loading the vendor SDK.
+const scannerExe = path.join(repo, "node_modules/.cache/attendance-test-scanner/zk4500-worker.exe");
 const sourceCommit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
 
 async function jsonBody(request) {
@@ -155,13 +154,12 @@ export const test = base.extend({
       for (const gate of gates.splice(0)) gate.release();
       for (const response of waiters.splice(0)) send(response, { exitCode: 2, error: "timeout" });
       scripts.length = 0;
-      await expect.poll(liveScannerPids).toEqual([]);
       if (electron) {
         const trace = testInfo.outputPath(`trace-${Date.now()}.zip`);
         await electron.context().tracing.stop({ path: trace }).catch((error) => runtimeErrors.push(error.message));
         await testInfo.attach("trace", { path: trace, contentType: "application/zip" });
         if (abrupt) {
-          // The fake scanner has exited. End this fixture's Electron main process before quit hooks run.
+          // Bypass quit hooks. Closing the parent pipe must also release its worker.
           const mainPid = await electron.evaluate(() => process.pid);
           process.kill(mainPid);
           await expect.poll(() => isRunning(mainPid)).toBe(false);

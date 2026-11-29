@@ -23,11 +23,9 @@ const publishArgs = [
   out,
 ];
 
-for (const name of ["AxInterop.ZKFPEngXControl.dll", "Interop.ZKFPEngXControl.dll"]) {
-  if (!existsSync(path.join(root, "scanner", name))) {
-    console.error(`Missing scanner/${name}. Supply the interop wrappers from authorized SDK/tooling; see README.md. Existing staged output was preserved.`);
-    process.exit(1);
-  }
+if (!existsSync(path.join(root, "scanner", "Interop.ZKFPEngXControl.dll"))) {
+  console.error("Missing scanner/Interop.ZKFPEngXControl.dll. Supply the automation interop from authorized SDK/tooling; see README.md. Existing staged output was preserved.");
+  process.exit(1);
 }
 
 rmSync(out, { recursive: true, force: true });
@@ -62,7 +60,7 @@ const manifest = {
   files,
 };
 writeFileSync(path.join(root, "staging", "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
-for (const required of ["zk4500.exe", "zk4500-host.exe", "zk4500-engine.exe"]) {
+for (const required of ["zk4500.exe", "zk4500-host.exe", "zk4500-worker.exe"]) {
   if (!files.some((file) => file.path === required)) {
     throw new Error(`Scanner publish is missing ${required}.`);
   }

@@ -1,24 +1,21 @@
 # ZK4500
 
-Windows USB fingerprint scanner, ZKTeco ZK4500, `USB\VID_1B55&PID_0840`. One-shot 32-bit CLI. Read this before touching the scanner.
+Windows USB fingerprint scanner, ZKTeco ZK4500, `USB\VID_1B55&PID_0840`. 32-bit background worker with a CLI for bench tests. Read this before touching the scanner.
 
 ## Stack
 
-Electron starts the windowless `zk4500-host.exe` directly. At a terminal, `zk4500.exe` forwards commands to that same host and streams its output. The host creates a private Windows desktop and starts `zk4500-engine.exe` there with the caller's arguments and output pipes. The engine hosts the Biokey ActiveX control in the logged-in user's session. `node scripts/scanner-release.mjs` publishes the three executables and their x86 .NET 9 runtime into `staging/scanner/`.
+Electron starts one windowless launcher and one worker for its scan loop. The launcher starts the worker on a private Windows desktop before any vendor code runs. The worker checks USB presence through Configuration Manager before opening the SDK for a scan. It uses the Biokey COM automation object directly. An STA message queue delivers fingerprint callbacks without a form or a visual control.
 
-The OCX and its USB libraries are the installed Biokey SDK, typically `C:\Program Files (x86)\FPSensor\Biokey\` (`biokey.ocx`, `USB.dll`, `usb_dll.dll`). Developers supply these interop assemblies locally from authorized SDK/tooling. They are gitignored because redistribution rights have not been established:
-
-- `AxInterop.ZKFPEngXControl.dll`
-- `Interop.ZKFPEngXControl.dll`
+The installed x86 Biokey SDK supplies the registered OCX and USB driver. Supply its authorized automation assembly, `Interop.ZKFPEngXControl.dll`, in `scanner/` for local builds. It is gitignored. The self-contained build uses the .NET runtime and has no Windows Forms dependency.
 
 Stay on ZKFPEngX. Switch to libzkfp only if asked.
 
 ## Rules
 
 1. One process owns the scanner. A second process that calls `InitEngine` (`info`, `scan`, or `identify`) while another holds the device fails or fights it. `info` takes the device too.
-2. Start the engine on the private desktop before loading the SDK. Its STA pumps events on a sited WinForms control. Release the engine while that control and its message pump are still alive.
-3. Today the product is still one-shot: `zk4500.exe scan|identify|info`. Each call starts a process, calls `InitEngine`, and for scan/identify calls `BeginCapture`, arms a timeout (default 20s), prints `key=value` lines, calls `EndEngine`, and exits. Exit code 2 is timeout.
-4. Electron reads the engine's UTF-8 output pipe live through the launcher. The launcher waits for the engine and returns its exit code.
+2. Open, capture, match and release the SDK on the worker STA. Release the device after each request, including failed or timed-out attempts.
+3. Electron sends one UTF-8 JSON argument array per line to `zk4500-host.exe serve`. Each request streams the CLI event lines and ends with `worker_done=<exit code>`. Requests are serialized. Closing stdin ends the worker after the active request.
+4. Terminal callers can still run a single command with `zk4500.exe`. The launcher preserves its output and exit code.
 
 ## Commands
 
@@ -40,7 +37,7 @@ Exit codes: `0` success, `1` error, `2` timeout (`capture_success=False`, `error
 
 ## Capture timing
 
-A WinForms timer ticks every 250ms. The deadline starts at `timeout` seconds from `BeginCapture`. The first finger-down (`OnFingerTouching`, or the timer seeing the finger still down) extends that deadline once, by another `timeout` seconds. The extended deadline is final. On timeout the CLI calls `CancelCapture`, closes the form, and `EndEngine`.
+The deadline starts at `BeginCapture`. The STA waits for SDK messages until the deadline. The first finger-down extends the deadline once by the configured timeout. On timeout the worker calls `CancelCapture` and `EndEngine` before accepting another request.
 
 `OnCapture` with `actionResult` false prints `capture_success=False` and keeps waiting until the deadline.
 
@@ -106,7 +103,7 @@ That runs `dotnet publish` self-contained for `win-x86`, with single-file and tr
 
 ### Keyboard focus disappears on each retry
 
-An unplugged reader still triggers SDK initialization on every retry. Check the running process path and the active profile's scanner setting. Electron passes a configured external CLI through the bundled desktop launcher when available. Keep SDK windows on the private desktop for the entire attempt, including initialization and shutdown. Use a Windows foreground event hook to verify retries because polling can miss brief activations.
+With the ZK4500 unplugged, each request returns `init=2`, `sensor_count=0` and `error=scanner_not_ready` before creating a COM object. The PID stays the same across retries. The launcher confines any vendor-created windows to its private desktop. Verify foreground changes with a Windows foreground event hook and a separate application receiving continuous keyboard input.
 
 ### Same finger scores 0
 
@@ -131,7 +128,3 @@ The idle deadline is `--timeout` seconds. The first finger-down extends it once,
 ### Edited source, old exe
 
 `dotnet publish` writes `staging/scanner/`. That is the exe the host runs. Run `node scripts/scanner-release.mjs` after a scanner change.
-
-## Direction
-
-Not built. The intended next step is one long-running 32-bit process in the logged-in user session: it owns the scanner, streams events on localhost SSE, and takes instant POSTs for enroll, cancel, and reload. The CLI stays a bench tool. Until that process exists, call `zk4500.exe`.

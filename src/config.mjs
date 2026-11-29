@@ -104,6 +104,13 @@ export function loadConfig(options = {}) {
   const zkFromFile = filled(file.zk4500Cli);
   const scannerDefault = options.scannerDefault || DEFAULTS.zk4500Cli;
   let zk4500Cli = resolvePath(zkFromEnv || zkFromFile || scannerDefault, zkFromEnv ? cwd : baseDir);
+  // Profiles from before the scanner was bundled can still point at the old
+  // GUI-based development CLI even after the app and reader driver are upgraded.
+  const oldScanner = /(?:^|[/\\])(?:zk4500-cli[/\\]cli[/\\]zk4500|(?:staging|resources)[/\\]scanner[/\\]zk4500(?:-host|-engine)?)\.exe$/i;
+  if (!zkFromEnv && oldScanner.test(zkFromFile) &&
+      scannerDefault && exists(path.join(path.dirname(scannerDefault), "zk4500-worker.exe"))) {
+    zk4500Cli = scannerDefault;
+  }
   if (options.scannerFallback && (zkFromEnv || zkFromFile) && !exists(zk4500Cli)) {
     zk4500Cli = options.scannerFallback;
   }

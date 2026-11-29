@@ -12,6 +12,22 @@ internal static class Program
     public static async Task<int> Main(string[] args)
     {
         Console.OutputEncoding = new UTF8Encoding(false);
+        if (args is ["serve"])
+        {
+            Console.InputEncoding = new UTF8Encoding(false);
+            string? request;
+            while ((request = Console.ReadLine()) != null)
+            {
+                int code = await Run(JsonSerializer.Deserialize<string[]>(request)!);
+                Console.WriteLine("worker_done=" + code);
+            }
+            return 0;
+        }
+        return await Run(args);
+    }
+
+    private static async Task<int> Run(string[] args)
+    {
         if (args.Length == 1 && args[0] is "--help" or "-h")
         {
             Console.WriteLine("zk4500-fake identify --timeout N --out DIR --prefix scan --match-dir DIR --threshold 8");

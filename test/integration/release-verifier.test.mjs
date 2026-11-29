@@ -18,7 +18,7 @@ async function fixture() {
   const engine = Buffer.from('synthetic capture engine');
   await writeFile(path.join(scannerDirectory, 'zk4500.exe'), exe);
   await writeFile(path.join(scannerDirectory, 'zk4500-host.exe'), exe);
-  await writeFile(path.join(scannerDirectory, 'zk4500-engine.exe'), engine);
+  await writeFile(path.join(scannerDirectory, 'zk4500-worker.exe'), engine);
   const installer = Buffer.from('synthetic installer');
   await writeFile(path.join(dir, 'installer.exe'), installer);
   const manifest = {
@@ -30,7 +30,7 @@ async function fixture() {
     files: [
       { path: 'zk4500.exe', sha256: hash(exe) },
       { path: 'zk4500-host.exe', sha256: hash(exe) },
-      { path: 'zk4500-engine.exe', sha256: hash(engine) },
+      { path: 'zk4500-worker.exe', sha256: hash(engine) },
     ],
   };
   const manifestPath = path.join(dir, 'manifest.json');
@@ -156,7 +156,7 @@ test('rejects a package missing the scanner engine', async (t) => {
   const f = await fixture();
   t.after(() => rm(f.dir, { recursive: true, force: true }));
   const manifest = JSON.parse(await readFile(f.manifestPath, 'utf8'));
-  manifest.files = manifest.files.filter((file) => file.path !== 'zk4500-engine.exe');
+  manifest.files = manifest.files.filter((file) => file.path !== 'zk4500-worker.exe');
   await writeReceipt(f.manifestPath, manifest);
-  await assert.rejects(verifyRelease({ receiptsPath: f.receiptsPath, sourceCommit, version }), /zk4500-engine\.exe/);
+  await assert.rejects(verifyRelease({ receiptsPath: f.receiptsPath, sourceCommit, version }), /zk4500-worker\.exe/);
 });
