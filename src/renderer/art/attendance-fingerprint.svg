@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 386 430">
+  <defs>
+    <radialGradient id="wash">
+      <stop stop-color="#e1ece5" stop-opacity=".85" />
+      <stop offset="1" stop-color="#e1ece5" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="ink" x2="0%" y2="100%">
+      <stop stop-color="#679381" />
+      <stop offset=".65" stop-color="#77a08f" />
+      <stop offset="1" stop-color="#a8c4b6" />
+    </linearGradient>
+  </defs>
+  <ellipse cx="193" cy="200" rx="193" ry="207" fill="url(#wash)" />
+  <g transform="translate(193 215) rotate(-18) scale(.86) translate(-245 -222)"
+    fill="none" stroke="url(#ink)" stroke-width="3.4" stroke-linecap="round" opacity=".66">
+    <path d="M120 355C143 312 149 265 151 213c3-69 42-112 99-112 62 0 106 49 106 113 0 46-5 87-16 124" />
+    <path d="M140 374c25-42 35-96 36-157 1-55 30-92 75-92 47 0 80 39 80 91 0 48-7 98-19 135" />
+    <path d="M160 391c26-44 40-102 41-171 1-42 20-70 50-70 32 0 55 31 55 70 0 61-12 119-30 159" />
+    <path d="M181 402c29-51 44-117 45-179 0-27 9-49 25-49 18 0 31 22 31 50 0 32-4 67-11 94" />
+    <path d="M204 407c27-48 45-118 46-184 0-10 1-16 3-20m-23 211c14-26 27-65 35-97" />
+    <path d="M100 332c19-36 25-78 27-123 3-78 49-132 112-138m31 1c65 9 110 65 110 140 0 38-3 76-9 101" />
+    <path d="M81 302c13-28 19-64 20-96 4-93 62-160 147-160 57 0 107 31 134 80m13 34c7 17 9 42 9 58 0 18-1 40-3 55" />
+    <path d="M66 254c4-18 7-40 8-56 4-69 35-126 85-156m31-14c19-6 38-9 60-9 89 0 158 59 174 141" />
+    <path d="M248 413c10-17 17-32 22-47m30 27c6-13 12-32 16-45" />
+  </g>
+</svg>

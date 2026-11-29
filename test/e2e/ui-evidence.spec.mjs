@@ -5,6 +5,9 @@ import path from "node:path";
 test("screens use the selected language and direction", async ({ app }, testInfo) => {
   const page = app.page;
   const folder = process.env.ATTENDANCE_UI_EVIDENCE || testInfo.outputPath("screenshots");
+  const resize = (size) => app.electron.evaluate(({ BrowserWindow }, [width, height]) => {
+    BrowserWindow.getAllWindows()[0].setSize(width, height);
+  }, size);
   await mkdir(folder, { recursive: true });
   for (const [lang, direction, dashboard] of [["en", "ltr", "Dashboard"], ["ar", "rtl", "لوحة المعلومات"]]) {
     async function capture(name) {
@@ -55,6 +58,13 @@ test("screens use the selected language and direction", async ({ app }, testInfo
     await page.locator("#cancel").click();
     await expect(page.locator("#ready")).toBeVisible();
     await capture("attendance");
+    await resize([900, 680]);
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(900);
+    await expect(page.locator("#manual-search")).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("#today-count")).toBeInViewport({ ratio: 1 });
+    await capture("attendance-minimum-width");
+    await resize([1120, 800]);
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1120);
     await page.locator("#manual-search").fill("Website");
     await expect(page.locator("#manual-list")).toContainText("Website Student");
     await capture("attendance-search");
