@@ -1,6 +1,8 @@
 # Masjid Attendance
 
-Windows app for recording mosque attendance with a ZK4500 fingerprint reader. Sign in with Ashbal in your browser, then record attendance on this device. The app can back up linked fingerprint templates to Google Sheets.
+Windows app for recording mosque attendance with a ZK4500 fingerprint reader. Sign in with Ashbal in your browser, then record and review attendance in English or Arabic. Attendance is stored locally, with optional backup of linked fingerprint templates to Google Sheets.
+
+See [Contributing](CONTRIBUTING.md) for the pull request workflow and [Development](docs/development.md) for UI design and parallel testing.
 
 ## Set up development
 
@@ -14,7 +16,7 @@ bun dev
 
 Use `bun dev` (or `bun start`) for subsequent launches. It closes the installed window normally and waits for it to exit. Opening the installed shortcut switches back. Closing either window ends its practice session. Renderer edits reload live. For main or preload edits, close the dev window and run `bun dev` again.
 
-See [Development](docs/development.md) for the Solid renderer, IPC, localization, and fixture-backed UI tests.
+Install dependencies in each checkout and use [isolated Electron tests](docs/development.md#parallel-worktrees) when working in parallel. Use one live dev session for hardware testing.
 
 Both apps use the same Windows profile, including language and font preferences, and read and save `%APPDATA%\attendance-service\attendance.config.json`. They share the Ashbal sign-in, local roster, attendance, and fingerprints under `~/Masjid/v1/`. Dev scans and attendance changes are live. Use **Settings → Test mode** for practice.
 
@@ -50,15 +52,19 @@ bun audit
 
 `bun run dist` publishes a self-contained x86 scanner and builds a Windows installer. The installed scanner does not need a separate .NET installation. The installer still requires the ZK4500 driver and Biokey ActiveX SDK to have been installed separately. It is not yet a complete driver-installing setup.
 
-For a distributable version, first commit the code, then run `bun run release`. This bumps the app version, commits it, and builds from that commit. Keep installer artifacts private until you have verified redistribution rights for every supplied SDK/interop component. Update the scanner to a supported framework before its current runtime reaches end of support.
+Keep installer artifacts private until you have verified redistribution rights for every supplied SDK/interop component. Update the scanner to a supported framework before its current runtime reaches end of support.
 
 ## Publish releases and update the installed app
 
-`bun run release` creates the version commit and an annotated `v<version>` tag. Push that explicit tag from the filtered public clone to start `.github/workflows/release.yml`. The workflow builds the Windows installer and publishes the installer, `latest.yml`, and blockmap to the GitHub Release. GitHub Actions uses the repository URL from its checkout, so the package does not contain a guessed owner name.
+Merging a pull request into `nightly` triggers the [nightly installer workflow](.github/workflows/nightly.yml). It publishes a GitHub prerelease with the installer, update metadata, and blockmap. See the [agent workflow](AGENTS.md#git) for local installation and release verification.
+
+While the app is under development, promote every change from `nightly` to `master` by pull request with the user's explicit approval. See the [branch policy](AGENTS.md#git).
+
+Promote changes from `nightly` to `stable` by pull request. On `stable`, `bun run release` creates the version commit and an annotated `v<version>` tag and builds from that commit. Pushing that explicit tag from the filtered publication clone starts the [stable installer workflow](.github/workflows/release.yml).
 
 Protect `v*` tags and require reviewer approval for a `release` environment. That environment needs `ZK4500_INTEROP_BUNDLE_B64`, `WINDOWS_CODE_SIGNING_CERTIFICATE`, and `WINDOWS_CODE_SIGNING_PASSWORD` secrets. The first is a base64 ZIP with the licensed scanner automation assembly (`Interop.ZKFPEngXControl.dll`); the certificate secret is the Authenticode certificate accepted by electron-builder. Keep those vendor files and signing material out of Git. The workflow uses the built-in `GITHUB_TOKEN` to publish the release.
 
-Installed builds show **Check for updates** in the window header. A click checks GitHub; when a release is available, the button becomes **Download update**, then **Restart to update** after the signed installer is downloaded. Restarting installs the update and keeps the existing app identity, `%APPDATA%\attendance-service` profile, and fingerprint folder. Development builds hide the control.
+Installed builds use the update track selected in Settings. Select **Check for updates** in the navigation, then **Download update** and **Restart to update** when an update is available. Restarting keeps the existing app identity, `%APPDATA%\attendance-service` profile, and fingerprint folder. Development builds hide the update control.
 
 Only one app and one scanner process may own the device. Close capture normally before scanner diagnostics or prerequisite changes. Force-killing `zk4500.exe` can lock the USB driver. See [AGENTS.md](AGENTS.md) and [scanner/AGENTS.md](scanner/AGENTS.md) for the capture contract.
 

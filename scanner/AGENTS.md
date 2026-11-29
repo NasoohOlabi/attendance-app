@@ -2,6 +2,8 @@
 
 Windows USB fingerprint scanner, ZKTeco ZK4500, `USB\VID_1B55&PID_0840`. 32-bit background worker with a CLI for bench tests. Read this before touching the scanner.
 
+Follow the [repository contribution workflow](../AGENTS.md#git). Use the [simulated scanner in Electron tests](../docs/development.md#parallel-worktrees) for parallel development. Use the physical reader for SDK, USB, and capture verification.
+
 ## Stack
 
 Electron starts one windowless launcher and one worker for its scan loop. The launcher starts the worker on a private Windows desktop before any vendor code runs. The worker checks USB presence through Configuration Manager before opening the SDK for a scan. It uses the Biokey COM automation object directly. An STA message queue delivers fingerprint callbacks without a form or a visual control.
