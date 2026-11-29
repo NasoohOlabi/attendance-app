@@ -4,6 +4,12 @@ const FONTS = ["cairo", "tajawal", "plex", "naskh"];
 
 /** English source strings. Arabic is the only other language. Names are never keys. */
 const AR = {
+  "Masjid Attendance": "حضور المسجد",
+  "Ashbal account": "حساب أشبال",
+  "Scanner": "الماسح",
+  "Scan activity": "نشاط الماسح",
+  "Students present": "الطلاب الحاضرون",
+  "No stored prints were loaded.": "لم تُحمّل أي بصمات محفوظة.",
   "Ashbal account and scanner.": "حساب أشبال والماسح.",
   "Sign in with Ashbal": "تسجيل الدخول عبر أشبال",
   "Restart Masjid Attendance and try Ashbal sign-in again.": "أعد تشغيل تطبيق حضور المسجد وحاول تسجيل الدخول عبر أشبال مرة أخرى.",
@@ -196,6 +202,7 @@ const AR = {
   "Took too long": "طال الانتظار",
   "Trying again": "محاولة أخرى",
   "Scanner not ready": "الماسح غير جاهز",
+  "Scanner launcher missing. Install or rebuild the scanner package.": "مشغّل الماسح مفقود. ثبّت حزمة الماسح أو أعد بناءها.",
   Setup: "الإعداد",
   "Waiting to sync": "بانتظار المزامنة",
   "The student list could not be loaded. The computer is offline.": "تعذّر تحميل قائمة الطلاب. الجهاز غير متصل.",
@@ -407,28 +414,6 @@ export function profileFieldValue(field, lang = currentLang()) {
   return field.value;
 }
 
-export function applyDom() {
-  const lang = currentLang();
-  document.documentElement.lang = lang === "ar" ? "ar" : "en";
-  document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
-  for (const el of document.querySelectorAll("[data-i18n]")) {
-    el.textContent = translate(el.getAttribute("data-i18n"), lang);
-  }
-  for (const el of document.querySelectorAll("[data-i18n-placeholder]")) {
-    el.placeholder = translate(el.getAttribute("data-i18n-placeholder"), lang);
-  }
-  for (const el of document.querySelectorAll("[data-i18n-aria]")) {
-    el.setAttribute("aria-label", translate(el.getAttribute("data-i18n-aria"), lang));
-  }
-  for (const el of document.querySelectorAll("[data-i18n-alt]")) {
-    el.alt = translate(el.getAttribute("data-i18n-alt"), lang);
-  }
-  for (const button of document.querySelectorAll("[data-lang]")) {
-    button.setAttribute("aria-pressed", button.dataset.lang === lang ? "true" : "false");
-  }
-  applyFont();
-}
-
 export function currentFont() {
   try {
     const id = localStorage.getItem(FONT_KEY);
@@ -439,14 +424,6 @@ export function currentFont() {
   return "cairo";
 }
 
-export function applyFont() {
-  const id = currentFont();
-  document.documentElement.dataset.font = id;
-  for (const button of document.querySelectorAll("[data-font]")) {
-    button.setAttribute("aria-pressed", button.dataset.font === id ? "true" : "false");
-  }
-}
-
 export function setFont(id) {
   const next = FONTS.includes(id) ? id : "cairo";
   try {
@@ -454,7 +431,6 @@ export function setFont(id) {
   } catch {
     /* the choice still applies for this view */
   }
-  applyFont();
   return next;
 }
 
@@ -465,6 +441,5 @@ export function setLang(lang) {
   } catch {
     /* the choice still applies for this view */
   }
-  applyDom();
   return next;
 }

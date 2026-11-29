@@ -24,6 +24,26 @@ test("screens use the selected language and direction", async ({ app }, testInfo
     await expect(page.locator("html")).toHaveAttribute("dir", direction);
     await expect(page.locator("#config")).toBeVisible();
     await capture("settings");
+    const scannerPath = page.locator("#cfg-exe");
+    await scannerPath.scrollIntoViewIfNeeded();
+    await scannerPath.focus();
+    const bounds = await scannerPath.evaluate((field) => {
+      const input = field.getBoundingClientRect();
+      const browse = field.nextElementSibling.getBoundingClientRect();
+      const scroll = field.closest(".settings-page").getBoundingClientRect();
+      return {
+        width: input.width,
+        sameRow: Math.abs(input.top - browse.top) < 4,
+        insidePanel: input.left >= scroll.left && input.right <= scroll.right &&
+          browse.left >= scroll.left && browse.right <= scroll.right &&
+          input.top >= scroll.top && input.bottom <= scroll.bottom,
+        direction: getComputedStyle(field).direction,
+      };
+    });
+    expect(bounds).toEqual({ width: expect.any(Number), sameRow: true, insidePanel: true, direction: "ltr" });
+    expect(bounds.width).toBeGreaterThan(240);
+    await expect(page.locator("#save")).toBeInViewport({ ratio: 1 });
+    await capture("settings-scanner-path");
     await page.locator("#clear-prints").scrollIntoViewIfNeeded();
     await capture("settings-scanner");
     await page.locator("#clear-prints").click();
@@ -35,6 +55,10 @@ test("screens use the selected language and direction", async ({ app }, testInfo
     await page.locator("#cancel").click();
     await expect(page.locator("#ready")).toBeVisible();
     await capture("attendance");
+    await page.locator("#manual-search").fill("Website");
+    await expect(page.locator("#manual-list")).toContainText("Website Student");
+    await capture("attendance-search");
+    await page.keyboard.press("Escape");
     if (lang === "ar") {
       await page.locator("#attendance").dispatchEvent("keydown", { key: "ب", code: "KeyF", ctrlKey: true });
       await expect(page.locator("#manual-search")).toBeFocused();
@@ -55,6 +79,27 @@ test("screens use the selected language and direction", async ({ app }, testInfo
     await page.locator("#confirm-ok").click();
     await expect(page.locator("#ready")).toBeVisible();
   }
+});
+
+test("fingerprint rows scroll at the minimum desktop width", async ({ app }, testInfo) => {
+  const page = app.page;
+  const folder = process.env.ATTENDANCE_UI_EVIDENCE || testInfo.outputPath("screenshots");
+  await mkdir(folder, { recursive: true });
+  // Keep Electron's minimum width and exercise a short window.
+  await app.electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 680));
+  for (let index = 0; index < 22; index++) {
+    await app.seedPrint(`audit-${index}`, `Example Student ${String(index + 1).padStart(2, "0")}`);
+  }
+  await page.locator("#prints-nav").click();
+  const rows = page.locator("#prints-list li");
+  await expect(rows).toHaveCount(22);
+  await page.screenshot({ path: path.join(folder, "en-fingerprints-overflow-start.png"), animations: "disabled" });
+  await rows.last().scrollIntoViewIfNeeded();
+  await expect(rows.last()).toBeInViewport({ ratio: 1 });
+  await expect(rows.first()).not.toBeInViewport();
+  await expect(page.locator("#prints-search")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#settings")).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: path.join(folder, "en-fingerprints-overflow-end.png"), animations: "disabled" });
 });
 
 test.describe("keyboard navigation", () => {

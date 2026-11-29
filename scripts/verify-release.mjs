@@ -76,11 +76,15 @@ export async function verifyRelease({ receiptsPath, sourceCommit, version }) {
   if (manifest.sourceCommit !== sourceCommit || manifest.rid !== 'win-x86' || manifest.selfContained !== true || manifest.publishTrimmed !== false || manifest.publishSingleFile !== false) {
     throw new Error('Scanner manifest does not match the required release source and publish settings.');
   }
+  await verifyScannerFiles(manifest, scannerDir);
+  return { sourceCommit, version, installerPath };
+}
+
+export async function verifyScannerFiles(manifest, scannerDir) {
   if (!Array.isArray(manifest.files) || manifest.files.length === 0) throw new Error('Scanner manifest has no files.');
 
   const scannerRoot = await realpath(scannerDir);
   const seen = new Set();
-  let hasScannerExe = false;
   for (const entry of manifest.files) {
     const relative = requiredString(entry?.path, 'Scanner manifest file path');
     const segments = relative.split('/');
@@ -95,10 +99,10 @@ export async function verifyRelease({ receiptsPath, sourceCommit, version }) {
     const actual = await realpath(file);
     if (!actual.startsWith(`${scannerRoot}${path.sep}`)) throw new Error(`Scanner file escapes its directory: ${relative}`);
     if ((await hashFile(actual)).toLowerCase() !== expectedHash.toLowerCase()) throw new Error(`Scanner file hash does not match the manifest: ${relative}`);
-    if (relative === 'zk4500.exe') hasScannerExe = true;
   }
-  if (!hasScannerExe) throw new Error('Scanner manifest does not include zk4500.exe.');
-  return { sourceCommit, version, installerPath };
+  for (const required of ['zk4500.exe', 'zk4500-host.exe', 'zk4500-worker.exe']) {
+    if (!seen.has(required)) throw new Error(`Scanner manifest does not include ${required}.`);
+  }
 }
 
 function git(root, args) {

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <AssemblyName>zk4500-host</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../../scanner/host/ScannerHost.cs" />
+    <ProjectReference Include="../scanner/zk4500-fake.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,6 +1,6 @@
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 import { fileURLToPath } from "node:url";
-import solid from "vite-plugin-solid";
+import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   main: {
@@ -18,7 +18,8 @@ export default defineConfig({
     },
   },
   renderer: {
-    plugins: [solid({ hot: false })],
+    plugins: [react()],
+    build: { minify: "esbuild" },
     server: {
       host: "127.0.0.1",
       port: 5173,

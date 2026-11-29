@@ -15,6 +15,7 @@
     "Done saves three kept scans as separate files locally",
     "each Arabic font is selectable and the latest choice survives restart",
     "fingerprint deletion confirmation can be canceled three ways",
+    "fingerprint rows scroll at the minimum desktop width",
     "fingerprints back up after a Sheets outage without duplicating on restart",
     "fragmented UTF-8 scanner output still identifies an Arabic roster name",
     "keyboard shortcuts open settings and focus the current search",

@@ -1,5 +1,7 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 export function sanitizeToken(value) {
   const cleaned = String(value || "")
@@ -155,13 +157,29 @@ export async function clearFingerprints(dir, { keepStudents = false } = {}) {
   return removed;
 }
 
+async function replaceFingerprintFile(dest, text) {
+  const temporary = `${dest}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, text, { flag: "wx" });
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await rename(temporary, dest);
+        return;
+      } catch (error) {
+        // A Windows reader can temporarily deny replacement of the existing file.
+        if (process.platform !== "win32" || attempt >= 6 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
+        await delay(25 * 2 ** attempt);
+      }
+    }
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
 export async function writeLog(dir, index) {
   await mkdir(dir, { recursive: true });
   const roster = buildRoster(index?.students, await listTemplateFiles(dir));
-  const dest = logPath(dir);
-  const tmp = `${dest}.tmp`;
-  await writeFile(tmp, `${JSON.stringify(roster, null, 2)}\n`);
-  await rename(tmp, dest);
+  await replaceFingerprintFile(logPath(dir), `${JSON.stringify(roster, null, 2)}\n`);
   return roster;
 }
 
@@ -198,10 +216,7 @@ export async function loadIndex(dir) {
 
 export async function saveIndex(dir, index) {
   await mkdir(dir, { recursive: true });
-  const dest = indexPath(dir);
-  const tmp = `${dest}.tmp`;
-  await writeFile(tmp, JSON.stringify({ students: index.students || {}, pending: index.pending || null }, null, 2));
-  await rename(tmp, dest);
+  await replaceFingerprintFile(indexPath(dir), JSON.stringify({ students: index.students || {}, pending: index.pending || null }, null, 2));
   await writeLog(dir, index);
 }
 
