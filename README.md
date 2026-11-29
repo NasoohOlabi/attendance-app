@@ -2,6 +2,8 @@
 
 Windows app for recording mosque attendance with a ZK4500 fingerprint reader. Sign in with Ashbal in your browser, then record and review attendance in English or Arabic. Attendance is stored locally, with optional backup of linked fingerprint templates to Google Sheets.
 
+<a href="https://zkteco.systems/en/product/zk4500/"><img src="https://zkteco.systems/wp-content/uploads/2018/12/7761b71e68ccfb5eadf7a0559b7a80b0.png" alt="ZKTeco ZK4500 USB fingerprint reader" width="280"></a>
+
 See [Contributing](CONTRIBUTING.md) for the pull request workflow and [Development](docs/development.md) for UI design and parallel testing.
 
 ## Set up development
