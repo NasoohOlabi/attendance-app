@@ -5,7 +5,6 @@ import path from "node:path";
 const id1 = "00 00 000 005";
 const id2 = "00 00 000 006";
 const studentId = "bouty:9";
-const studentNumber = "bouty:9";
 
 async function captureUnknown(app, template = "new-print") {
   app.enqueue({ template });
@@ -14,8 +13,9 @@ async function captureUnknown(app, template = "new-print") {
 
 async function chooseStudent(app) {
   await app.page.locator("#search").fill("Website");
-  const choice = app.page.locator("#list li button").filter({ hasText: studentNumber });
+  const choice = app.page.locator("#list li button").filter({ hasText: "Website Student" });
   await expect(choice).toHaveCount(1);
+  await expect(choice).not.toContainText(studentId);
   await choice.click();
   await expect(app.page.locator("#ready")).toBeVisible();
 }
@@ -47,7 +47,7 @@ test("a second assignment adds a print and keeps the first", async ({ app }) => 
   await app.ready();
   await captureUnknown(app, "second-capture");
   await app.page.locator("#search").fill("Website");
-  const choice = app.page.locator("#list li button").filter({ hasText: studentNumber });
+  const choice = app.page.locator("#list li button").filter({ hasText: "Website Student" });
   await expect(choice).toContainText("1 print");
   await expect(choice).not.toContainText("replace");
   await choice.click();
