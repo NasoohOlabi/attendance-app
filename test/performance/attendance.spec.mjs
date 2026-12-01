@@ -8,14 +8,21 @@ const clock = "2026-10-12T13:55:03.000Z";
 const owner = createHash("sha256").update(JSON.stringify([
   "https://ashbal.up.railway.app/api/auth", "test-account",
 ])).digest("hex");
-const roster = Array.from({ length: 240 }, (_, index) => {
+const roster = Array.from({ length: 960 }, (_, index) => {
   const number = String(index + 1).padStart(3, "0");
   return {
     studentId: "bouty:" + (index + 1),
     studentName: (index % 2 ? "طالب تجريبي " : "Sample Student ") + number,
-    ...(index === 0 ? { templateFile: "s-legacy-sample.txt", capturedAt: clock } : {}),
+    ...(index === 0 ? { templateFile: "s-legacy-sample.txt", capturedAt: clock } :
+      index >= 8 ? { templateFile: `s-bouty-${index + 1}.txt`, capturedAt: clock } : {}),
   };
 });
+const templates = { "s-legacy-sample.txt": "synthetic-benchmark-primary" };
+const populated = roster.slice(8);
+for (const student of populated) {
+  templates[student.templateFile] = `synthetic-${student.studentId}-first`;
+  templates[student.templateFile.replace(".txt", "--2.txt")] = `synthetic-${student.studentId}-second`;
+}
 const attendance = Array.from({ length: 30 }, (_, day) =>
   roster.slice(0, 60).map(({ studentId, studentName }) => ({
     owner, studentId, studentName, kind: "present",
@@ -29,7 +36,7 @@ test.use({
     seed: {
       students: Object.fromEntries(roster.map((student) => [student.studentId, student])),
       attendance,
-      templates: { "s-legacy-sample.txt": "synthetic-benchmark-primary" },
+      templates,
     },
   },
 });
@@ -187,8 +194,11 @@ test("attendance desktop benchmark", async ({ app }) => {
   });
 
   await check("Offline enrollment keeps the template and dashboard shows local history", async () => {
-    app.enqueue({ template: "synthetic-benchmark-enrollment" });
-    await expect(page.locator("#pending")).toBeVisible();
+    await measure("enrollmentPickerReady_ms", async () => {
+      app.enqueue({ template: "synthetic-benchmark-enrollment" });
+      await expect(page.locator("#list li")).toHaveCount(roster.length);
+    });
+    await expect(page.locator("#list").getByRole("button", { name: populated[0].studentName })).toContainText("2 prints");
     const student = roster[6];
     await page.locator("#search").fill(student.studentName);
     const choice = page.locator("#list").getByRole("button", { name: student.studentName });
@@ -207,6 +217,69 @@ test("attendance desktop benchmark", async ({ app }) => {
       await expect(page.locator(".trend-day").last().locator("strong")).toHaveText("7");
     });
     await page.keyboard.press("Escape");
+  });
+
+  const removed = populated[2];
+  const removedFiles = [removed.templateFile, removed.templateFile.replace(".txt", "--2.txt")];
+  await check("Fingerprint inventory lists and searches numbered samples, then deletes only the selected student", async () => {
+    const list = page.locator("#prints-list li");
+    const search = page.locator("#prints-search");
+    await measure("fingerprintInventoryOpen_ms", async () => {
+      await page.locator("#prints-nav").click();
+      await expect(list).toHaveCount(populated.length + 2);
+    });
+    for (const student of populated.slice(0, 3)) {
+      await measure("fingerprintInventorySearch_ms", async () => {
+        await search.fill(student.studentName);
+        await expect(list).toHaveCount(1);
+        await expect(list).toContainText(student.studentId);
+        await expect(list).toContainText("2 prints");
+      });
+    }
+    await list.getByRole("button", { name: "Delete" }).click();
+    await expect(page.getByRole("alertdialog")).toBeVisible();
+    await measure("fingerprintDelete_ms", async () => {
+      await page.locator("#confirm-ok").press("Enter");
+      await expect(page.locator("#prints-empty")).toHaveText("No matching students");
+    });
+    const files = await app.files();
+    for (const file of removedFiles) expect(files).not.toContain(file);
+    expect(files).toContain(populated[0].templateFile);
+    await page.locator("#attendance").click();
+    await expect(page.locator("#ready")).toBeVisible();
+  });
+
+  await check("An offline attendance correction survives relaunch", async () => {
+    const student = roster[1];
+    await page.locator("#today-list li").filter({ hasText: student.studentName }).getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByRole("alertdialog")).toBeVisible();
+    await measure("offlineUndo_ms", async () => {
+      await page.locator("#confirm-ok").press("Enter");
+      await expect(page.locator("#today-count")).toHaveText("6");
+    });
+  });
+
+  await check("Practice mode copies real-sized fixtures and discards practice attendance", async () => {
+    const changeMode = async (enabled) => {
+      await page.locator("#test-mode").click();
+      app.enqueue({ exitCode: 2, events: [] });
+      await expect(page.locator("#ready")).toBeVisible();
+      await expect(page.locator("#test-mode-progress")).toBeHidden();
+      await expect(page.locator("#test-mode-indicator")).toBeVisible({ visible: enabled });
+      await expect(page.locator("#today-count")).toHaveText("6");
+    };
+    await page.locator("#settings").click();
+    await measure("practiceModeEnter_ms", () => changeMode(true));
+    const practice = (await app.state()).fingerprintDir;
+    expect(practice).not.toBe(app.prints);
+    const sample = populated[0].templateFile;
+    expect(await readFile(path.join(practice, "templates", sample), "utf8")).toBe(templates[sample]);
+    expect(await page.evaluate((id) => window.attendance.markPresent(id), roster[7].studentId)).toEqual({ ok: true });
+    await expect(page.locator("#today-count")).toHaveText("7");
+    await page.locator("#settings").click();
+    await measure("practiceModeExit_ms", () => changeMode(false));
+    expect((await app.state()).fingerprintDir).toBe(app.prints);
+    await expect(readFile(path.join(practice, "templates", sample))).rejects.toMatchObject({ code: "ENOENT" });
     await page.keyboard.press("Control+,");
     await page.locator("#lang-ar").click();
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
@@ -217,29 +290,45 @@ test("attendance desktop benchmark", async ({ app }) => {
     page = app.page;
     await expect(page.locator("html")).toHaveAttribute("lang", "ar");
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-    await expect(page.locator("#today-count")).toHaveText("7");
+    await expect(page.locator("#today-count")).toHaveText("6");
     const records = JSON.parse(await readFile(path.join(app.home, "Masjid/v1/config/local-attendance.json"), "utf8"));
     expect(records).toHaveLength(attendance.length + 7);
     expect(records.slice(-7).map(({ studentId }) => studentId).sort())
       .toEqual(roster.slice(0, 7).map(({ studentId }) => studentId).sort());
-    expect((await app.files()).sort()).toEqual(["s-bouty-7.txt", "s-legacy-sample.txt"]);
+    expect(records.findLast(({ studentId }) => studentId === roster[1].studentId).kind).toBe("absent");
+    expect((await app.files()).sort()).toEqual(
+      [...Object.keys(templates).filter((file) => !removedFiles.includes(file)), "s-bouty-7.txt"].sort());
   });
 
   await check("Sheets backup recovers on relaunch and stays idempotent", async () => {
     app.sheets.offline = false;
     await app.restart();
     const backedUp = () => app.sheets.grid("FingerPrints").rows.slice(1).map((row) => row.slice(0, 2)).sort();
-    const expected = [["bouty:1", "synthetic-benchmark-primary"], ["bouty:7", "synthetic-benchmark-enrollment"]];
-    await expect.poll(backedUp).toEqual(expected);
+    const expected = [
+      ["bouty:1", "synthetic-benchmark-primary"], ["bouty:7", "synthetic-benchmark-enrollment"],
+      ...populated.filter((student) => student !== removed).flatMap(({ studentId }) =>
+        [[studentId, `synthetic-${studentId}-first`], [studentId, `synthetic-${studentId}-second`]]),
+    ].sort();
+    await expect.poll(() => app.sheets.grid("FingerPrints").rows.length, { timeout: 40_000 }).toBe(expected.length + 1);
+    expect(backedUp()).toEqual(expected);
     metrics.backupAfterRelaunch_ms = [round(app.elapsedSinceLaunchMs)];
+    snapshots.backupComplete = await resources(app);
+    metrics.backupRelaunchMainCpu_ms = [round(
+      snapshots.backupComplete.find(({ type }) => type === "Browser").cpuSeconds * 1000)];
+    await expect.poll(() => app.transcript.join("").includes(`Added ${expected.length} samples.`)).toBe(true);
     const before = app.sheets.requests.length;
     await app.restart();
-    await expect.poll(() => app.sheets.requests.slice(before).some((request) => request.url.includes("/values/"))).toBe(true);
+    await expect.poll(() => app.sheets.requests.slice(before).some((request) => request.url.includes("/values/")),
+      { timeout: 40_000 }).toBe(true);
+    // Let the GET response reach the app so an unexpected append can reach the fixture.
+    await delay(500);
+    expect(app.sheets.requests.slice(before).filter(({ method }) => method === "POST").length).toBe(0);
     expect(backedUp()).toEqual(expected);
   });
 
   await writeFile(path.join(process.env.ATTENDANCE_BENCHMARK_DIR, "measurements.json"), JSON.stringify({
-    workload: { students: roster.length, historicalRecords: attendance.length, markIterations: 5, idleTargetMs: 4000 },
+    workload: { students: roster.length, templates: Object.keys(templates).length,
+      historicalRecords: attendance.length, markIterations: 5, idleTargetMs: 4000 },
     checks, desktop, accessibility, metrics, snapshots,
   }, null, 2) + "\n");
 });

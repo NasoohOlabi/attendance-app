@@ -9,7 +9,7 @@ bun run benchmark --label 01-baseline
 bun run benchmark --label 02-candidate --baseline 01-baseline
 ```
 
-Each run builds the current checkout and uses the real Electron main process, preload and renderer on a private Windows desktop. The runner uses a fresh temporary profile, a synthetic bilingual roster, and fixed attendance history. The scanner, Ashbal sign-in and Sheets use the E2E fixtures. Renderer requests outside the fixture are blocked. The first launch obtains a synthetic identity. Subsequent launches block Ashbal sign-in and initially fail Sheets requests. This exercises the service-outage path with loopback available. The final launches restore Sheets to check backup and deduplication.
+Each run builds the current checkout and uses the real Electron main process, preload and renderer on a private Windows desktop. A fresh profile contains 960 synthetic students, 1,905 primary and numbered templates, and 1,800 historical marks. This is a large-roster stress workload. The scanner, Ashbal sign-in and Sheets use the E2E fixtures. Renderer requests outside the fixture are blocked. The first launch obtains a synthetic identity. Subsequent launches block Ashbal sign-in and initially fail Sheets requests. This exercises the service-outage path with loopback available. The final launches restore Sheets to check backup and deduplication.
 
 ## Results
 
@@ -19,6 +19,14 @@ Open `benchmark-results/<label>/manifest.json` for the status, checkout, build h
 - **Offline actions.** Time to search, mark attendance, handle a recognized scan, link an unknown fingerprint and open the dashboard. Search and manual marking have five samples each. The suite also checks disk persistence, dashboard counts and retained templates after an offline restart.
 - **RAM and CPU.** Electron reports working set and private memory at idle and after five manual marks. Working sets can count shared pages more than once. Idle CPU reports the percentage of one core over four seconds and can exceed 100% across processes. The manual mark journey also reports Electron main-process CPU time. These process counters exclude the simulated scanner, its launcher and the Playwright runner.
 - **Windows integration and accessibility.** The suite checks window geometry against the current display work area, records DPI and native theme settings, and exercises keyboard shortcuts, the confirmation dialog, reduced motion, forced colors and Arabic RTL persistence. It records whether the confirmation has an accessible name.
+
+## Benchmark inventory
+
+- **Startup and recovery.** `freshWindow_ms`, `offlineReady_ms`, `scannerRecovery_ms`, `backupAfterRelaunch_ms`, and `backupRelaunchMainCpu_ms`. The two backup metrics include relaunch and reading the local templates.
+- **Attendance.** `offlineSearch_ms`, `offlineManualMark_ms`, `offlineScanMark_ms`, `offlineUndo_ms`, and `dashboard_ms`. Five manual searches and marks exercise the bilingual roster. Undo writes a correction and the restart verifies it on disk.
+- **Fingerprint management.** `enrollmentPickerReady_ms`, `offlineEnroll_ms`, `fingerprintInventoryOpen_ms`, `fingerprintInventorySearch_ms`, and `fingerprintDelete_ms`. Enrollment waits for the full initial chooser and verifies sample counts. Inventory search has three samples. Delete verifies the two selected files disappear and another student's sample remains.
+- **Practice mode.** `practiceModeEnter_ms` and `practiceModeExit_ms`. The suite checks the copied template and proves the practice mark and workspace disappear when live attendance resumes.
+- **Process resources.** `idleElectronCpu_corePercent`, `idleElectron_workingSetKiB`, `idleElectron_privateKiB`, `offlineMarkJourneyMainCpu_ms`, `afterMarksElectron_workingSetKiB`, and `afterMarksElectron_privateKiB`.
 
 Wall times include Playwright control and observation overhead. Read the raw samples and corroborate a large timing change with CPU, disk receipts or a repeat if the readings are noisy. Passing checks prove the exercised behavior on this Windows setup. For release compatibility, make a manual pass on the supported Windows versions with the packaged installer, a physical ZK4500, network disconnected, and native display scaling, contrast themes and Narrator enabled. First-time Ashbal sign-in and creating a new student in Ashbal require that service.
 
