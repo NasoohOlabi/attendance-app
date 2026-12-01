@@ -44,16 +44,44 @@ export function nextSampleFile(primaryFile, existingNames) {
 
 /** Local names for one student: the primary file and every s-name--N extra. Other students stay out. */
 export function studentTemplateNames(student, existingNames) {
-  const primary = String(student?.primaryFile || enrollmentTemplateFile(student));
-  if (!/^([st]-).+\.txt$/i.test(primary) || path.basename(primary) !== primary) return [];
-  const stem = templateStem(primary);
+  const stem = studentTemplateStem(student);
+  if (!stem) return [];
   const extra = `${stem}--`;
   return (existingNames || []).filter((name) => {
-    const file = String(name || "");
-    if (!file || path.basename(file) !== file || !/^[st]-.+\.txt$/i.test(file)) return false;
-    const sid = templateStem(file);
+    if (!rosterTemplateName(name)) return false;
+    const sid = templateStem(name);
     return sid === stem || sid.startsWith(extra);
   });
+}
+
+function studentTemplateStem(student) {
+  const primary = String(student?.primaryFile || enrollmentTemplateFile(student));
+  return rosterTemplateName(primary) ? templateStem(primary) : "";
+}
+
+/** Match all students against one directory listing, preserving file order and casing. */
+export function indexStudentTemplates(names) {
+  const groups = new Map();
+  const exact = new Set();
+  const add = (stem, name) => {
+    const files = groups.get(stem);
+    if (files) files.push(name);
+    else groups.set(stem, [name]);
+  };
+  for (const name of names || []) {
+    if (!rosterTemplateName(name)) continue;
+    const stem = templateStem(name);
+    exact.add(stem);
+    add(stem, name);
+    // A name can extend more than one legacy primary, including primaries that contain "--".
+    for (let split = stem.indexOf("--", 3); split !== -1; split = stem.indexOf("--", split + 1)) {
+      add(stem.slice(0, split), name);
+    }
+  }
+  return {
+    filesFor: (student) => groups.get(studentTemplateStem(student)) || [],
+    hasFile: (name) => rosterTemplateName(name) && exact.has(templateStem(name)),
+  };
 }
 
 export function enrollmentTemplateFile(student) {
@@ -1158,6 +1186,7 @@ function rosterTemplateName(name) {
 /** Students who have at least one local template or fingerprint-sheet row. */
 export function studentsWithPrints(indexStudents, localNames, sheetRows) {
   const locals = (localNames || []).filter(rosterTemplateName);
+  const templates = indexStudentTemplates(locals);
   const people = new Map();
 
   const ensure = (student, primaryFile) => {
@@ -1184,8 +1213,8 @@ export function studentsWithPrints(indexStudents, localNames, sheetRows) {
     if (!row.templateFile && student?.templateFile) row.templateFile = String(student.templateFile);
     const have = new Set(row.localFiles.map((file) => file.toLowerCase()));
     const pointed = String(student?.templateFile || "");
-    const owned = studentTemplateNames(row, locals);
-    if (rosterTemplateName(pointed) && locals.some((name) => String(name).toLowerCase() === pointed.toLowerCase())) owned.push(pointed);
+    const matching = templates.filesFor(row);
+    const owned = templates.hasFile(pointed) ? [...matching, pointed] : matching;
     for (const file of owned) {
       if (have.has(file.toLowerCase())) continue;
       row.localFiles.push(file);

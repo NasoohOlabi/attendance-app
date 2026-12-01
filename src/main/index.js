@@ -19,7 +19,7 @@ import {
   attendanceStamp, canonicalAshbalStudentId, canonicalPrintStudentId, captureScreen, clearFingerprints, clockFromStamp,
   dropPrintEnrollment, fuzzyStudents, loadIndex, outboxDay, pendingPath, personOnList,
   planBatchFiles, planStudentPrintDelete, putStudent, saveIndex, studentsWithPrints,
-  enrollmentTemplateFile, studentKey, studentTemplateNames, templatePath, writeLog,
+  enrollmentTemplateFile, indexStudentTemplates, studentKey, templatePath, writeLog,
 } from "../store.mjs";
 
 const mainDir = path.dirname(fileURLToPath(import.meta.url));
@@ -1261,10 +1261,11 @@ function registerIpc() {
     const names = await listTemplateNames(config);
     if (owner !== accountOwner || config !== currentConfig) return { students: [] };
     const matches = fuzzyStudents(choices, String(query || "").trim().slice(0, 120));
+    const templates = indexStudentTemplates(names);
     return { students: matches.map((student) => {
       const key = studentKey(student);
       cached[key] = student;
-      const printCount = studentTemplateNames(student, names).length;
+      const printCount = templates.filesFor(student).length;
       return { key, studentId: student.studentId, studentName: student.studentName, printCount };
     }) };
   });
