@@ -14,6 +14,7 @@
     "deleting one student's fingerprints preserves the other student's local files",
     "Done saves three kept scans as separate files locally",
     "each Arabic font is selectable and the latest choice survives restart",
+    "enrollment and inventory agree on counts for legacy primaries with nested names",
     "fingerprint deletion confirmation can be canceled three ways",
     "fingerprint rows scroll at the minimum desktop width",
     "fingerprints back up after a Sheets outage without duplicating on restart",
