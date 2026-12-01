@@ -63,8 +63,14 @@ export async function createTestWorkspace({ userDataDir, fingerprintDir, attenda
       if (index) await copyFile(indexPath(fingerprintDir), indexPath(prints));
       const templates = await statIfPresent(path.join(fingerprintDir, "templates"));
       if (templates && !templates.isDirectory()) throw new Error("The template folder must be a local directory.");
-      for (const name of await listTemplateFiles(fingerprintDir)) {
-        if (isRosterTemplate(name)) await copyFile(templatePath(fingerprintDir, name), templatePath(prints, name));
+      const names = (await listTemplateFiles(fingerprintDir)).filter(isRosterTemplate);
+      const batchSize = 16;
+      for (let start = 0; start < names.length; start += batchSize) {
+        // Drain the batch before cleanup can remove a partially copied workspace.
+        const copied = await Promise.allSettled(names.slice(start, start + batchSize).map((name) =>
+          copyFile(templatePath(fingerprintDir, name), templatePath(prints, name))));
+        const failed = copied.find((result) => result.status === "rejected");
+        if (failed) throw failed.reason;
       }
     }
     const { students } = await loadIndex(prints);
