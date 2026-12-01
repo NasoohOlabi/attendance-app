@@ -20,6 +20,7 @@ export function mockAshbal(net, shell) {
     return response.status;
   };
   shell.openExternal = async (href) => {
+    if (process.env.ATTENDANCE_E2E_ASHBAL_OFFLINE) throw new Error("Ashbal is offline in this fixture.");
     const url = new URL(href);
     assert.equal(url.origin + url.pathname, issuer + "/oauth2/authorize");
     authorization = url.searchParams;
@@ -38,6 +39,9 @@ export function mockAshbal(net, shell) {
     }
   };
   net.fetch = async (url, options) => {
+    if (process.env.ATTENDANCE_E2E_ASHBAL_OFFLINE && String(url).startsWith(issuer + "/")) {
+      throw new Error("Ashbal is offline in this fixture.");
+    }
     if (url === issuer + "/oauth2/token") {
       assert.equal(options.method, "POST");
       assert.equal(options.redirect, "error");

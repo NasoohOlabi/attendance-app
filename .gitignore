@@ -34,3 +34,4 @@ _procs.ps1
 _ildasm.bat
 test-results*/
 playwright-report/
+/benchmark-results/
