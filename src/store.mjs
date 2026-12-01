@@ -965,10 +965,10 @@ export function attendanceValue(present) {
   return present ? "حاضر" : "";
 }
 
-/** Local clock for the log sheet. Day/month, same order as the date headers. */
-export function attendanceStamp(date, timeZone = "Asia/Damascus") {
-  const when = date instanceof Date ? date : new Date(date);
-  const parts = new Intl.DateTimeFormat("en-GB", {
+const defaultAttendanceTimeZone = "Asia/Damascus";
+
+function createAttendanceFormatter(timeZone) {
+  return new Intl.DateTimeFormat("en-GB", {
     timeZone,
     year: "numeric",
     month: "numeric",
@@ -977,7 +977,18 @@ export function attendanceStamp(date, timeZone = "Asia/Damascus") {
     minute: "2-digit",
     second: "2-digit",
     hourCycle: "h23",
-  }).formatToParts(when);
+  });
+}
+
+const defaultAttendanceFormatter = createAttendanceFormatter(defaultAttendanceTimeZone);
+
+/** Local clock for the log sheet. Day/month, same order as the date headers. */
+export function attendanceStamp(date, timeZone = defaultAttendanceTimeZone) {
+  const when = date instanceof Date ? date : new Date(date);
+  const formatter = timeZone === defaultAttendanceTimeZone
+    ? defaultAttendanceFormatter
+    : createAttendanceFormatter(timeZone);
+  const parts = formatter.formatToParts(when);
   const get = (type) => parts.find((part) => part.type === type)?.value ?? "";
   return `${Number(get("day"))}/${Number(get("month"))}/${get("year")} ${get("hour")}:${get("minute")}:${get("second")}`;
 }
