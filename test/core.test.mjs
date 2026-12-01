@@ -369,6 +369,8 @@ test("the date column and Sheets serial follow Damascus midnight across a new ye
   assert.deepEqual(findDateColumn(["Thu 31/12", "Fri 1/1"], instant), { columnIndex: 1, header: "Fri 1/1" });
   assert.equal(sheetsSerial(instant), 46388);
   assert.equal(attendanceStamp(instant), "1/1/2027 00:30:03");
+  assert.equal(attendanceStamp(instant, "UTC"), "31/12/2026 21:30:03");
+  assert.equal(attendanceStamp(instant, "Asia/Damascus"), "1/1/2027 00:30:03");
 });
 
 test("attendance mark patches only the one date cell", () => {
