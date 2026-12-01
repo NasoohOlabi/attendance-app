@@ -45,6 +45,15 @@ test("the Sheets fixture serves real grid reads and restricts endpoints", async 
   await assert.rejects(sheets.request({ url: "https://example.test/v4/spreadsheets/attendance-test" }), /Unknown endpoint/);
 });
 
+test("open-ended Sheets reads include rows past 1000", async () => {
+  const sheets = createSheets();
+  const tab = sheets.grid("FingerPrints");
+  tab.rows.push(...Array.from({ length: 1001 }, (_, index) => [`bouty:${index + 1}`, "synthetic"]));
+  const grid = await getSheetGrid(sheets, "pages-test", 3);
+  assert.equal(grid.rows.length, 1002);
+  assert.deepEqual(grid.rows.at(-1), ["bouty:1001", "synthetic"]);
+});
+
 test("attendance writes update one value and keep its checkbox validation", async () => {
   const sheets = createSheets();
   delete sheets.grid("Info").cells.get("2,2").dataValidation;

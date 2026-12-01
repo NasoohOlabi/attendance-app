@@ -36,6 +36,7 @@ import {
   localFilesAfterSheetDelete,
   dropPrintEnrollment,
   studentsWithPrints,
+  indexStudentTemplates,
   studentTemplateNames,
   pendingPath,
   studentByTemplateSid,
@@ -562,6 +563,19 @@ test("a second scan adds --2 and keeps the primary", () => {
     "s-no-id--2.txt",
     "s-no-id.txt",
   ]);
+});
+
+test("the template index preserves legacy prefix matches, case and listing order", () => {
+  const names = ["S-LeGacy--Team--2.TXT", "s-legacy.txt", "s-legacy--team.txt",
+    "s-legacy---3.txt", "s-legacy-other.txt", "nested/s-legacy--9.txt"];
+  const index = indexStudentTemplates(names);
+  for (const primaryFile of ["s-legacy.txt", "s-legacy--team.txt", "s-legacy-.txt", "bad.txt"]) {
+    const student = { primaryFile };
+    assert.deepEqual(index.filesFor(student), studentTemplateNames(student, names));
+  }
+  assert.equal(index.hasFile("s-legacy--team--2.txt"), true);
+  assert.equal(index.hasFile("s-legacy--9.txt"), false);
+  assert.equal(index.hasFile("s-legacy--team--4.txt"), false);
 });
 
 test("deleting a student removes that id's sheet rows and every local name", () => {
