@@ -1,11 +1,12 @@
 import { access, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, shell } from "electron";
 import electronUpdater from "electron-updater";
 import { createStudentWithAshbal, signInWithAshbal } from "../ashbal-oauth.mjs";
-import { createAshbalAccountStore, createAttendanceStore } from "../attendance-storage.mjs";
+import { createAshbalAccountStore, createAttendanceStore, summarizeAttendance } from "../attendance-storage.mjs";
 import { createTestWorkspace, discardTestWorkspace } from "../test-mode.mjs";
 import { developmentConfigOptions, legacyUserDataPath, loadConfig, scannerExeInResources, updateChannelPreferencePath } from "../config.mjs";
 import { createCredentialStore, credentialFile } from "../credentials.mjs";
@@ -16,8 +17,8 @@ import { updaterChannel, updaterErrorDetails, updaterInfoDetails, updaterShouldO
 import { appendScanTrace, beginScanAttempt, mergeCapturedFiles, planScanRetry, runIdentify, stopScannerWorker, SCAN_OUTAGE_MESSAGE, SCAN_RETRY_PAUSE_MS } from "../scan.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  attendanceStamp, canonicalAshbalStudentId, canonicalPrintStudentId, captureScreen, clearFingerprints, clockFromStamp,
-  dropPrintEnrollment, fuzzyStudents, loadIndex, outboxDay, pendingPath, personOnList,
+  canonicalAshbalStudentId, canonicalPrintStudentId, captureScreen, clearFingerprints,
+  dropPrintEnrollment, fuzzyStudents, loadIndex, pendingPath, personOnList,
   planBatchFiles, planStudentPrintDelete, putStudent, saveIndex, studentsWithPrints,
   enrollmentTemplateFile, indexStudentTemplates, studentKey, templatePath, writeLog,
 } from "../store.mjs";
@@ -51,6 +52,8 @@ let collecting = false;
 let pause = false;
 let savedScreen = null;
 let generation = 0;
+let scannerDelay = new AbortController();
+let nextScanAt = 0;
 let identifyPromise = null;
 let loopDone = Promise.resolve();
 let appRunning = true;
@@ -259,8 +262,17 @@ function configOptions() {
   return { cwd: app.getPath("userData"), scannerDefault: bundled, scannerFallback: bundled };
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function advanceScannerGeneration() {
+  scannerDelay.abort();
+  scannerDelay = new AbortController();
+  return ++generation;
+}
+
+async function waitForScanner(ms, signal) {
+  try { await delay(ms, undefined, { signal }); }
+  catch (error) {
+    if (error.name !== "AbortError") throw error;
+  }
 }
 
 function exclusive(fn) {
@@ -326,23 +338,9 @@ async function publishAttendance() {
   const store = testSession?.attendance || attendanceStore;
   const records = owner ? await store.read() : [];
   if (store !== (testSession?.attendance || attendanceStore) || owner !== accountOwner) return;
-  const days = new Map();
-  for (const record of records.sort((a, b) => a.at.localeCompare(b.at))) {
-    if (record.owner !== owner) continue;
-    const day = outboxDay(record.at);
-    if (!days.has(day)) days.set(day, new Map());
-    const students = days.get(day);
-    if (record.kind === "absent") students.delete(record.studentId);
-    else students.set(record.studentId, {
-      studentId: record.studentId,
-      name: record.studentName || record.studentId,
-      time: clockFromStamp(attendanceStamp(new Date(record.at))),
-    });
-  }
-
-  present = [...(days.get(outboxDay(new Date()))?.values() || [])];
-  const dashboard = [...days].slice(-14).map(([label, students]) => ({ label, count: students.size }));
-  publish({ present, dashboard });
+  const summary = summarizeAttendance(records, owner);
+  present = summary.present;
+  publish(summary);
 }
 
 async function recordAttendance(id, kind, at, name) {
@@ -645,17 +643,24 @@ async function oneScan(config, gen) {
     await handleCapture(config, result, body, gen, scanImage);
   });
   pushTrace({ type: "next" }, gen);
-  if (gen === generation && appRunning) await sleep(SCAN_RETRY_PAUSE_MS);
+  if (gen === generation && appRunning) nextScanAt = performance.now() + SCAN_RETRY_PAUSE_MS;
 }
 
 async function runLoop(config, gen) {
+  const { signal } = scannerDelay;
   while (appRunning && gen === generation) {
     try {
-      if (switchingMode || pause || pending || !scannerReady) await sleep(300);
+      if (switchingMode || pause || pending || !scannerReady) {
+        await waitForScanner(300, signal);
+        continue;
+      }
+      // Changing generations can wake the old loop, but still honors the reader's retry deadline.
+      const remaining = nextScanAt - performance.now();
+      if (remaining > 0) await waitForScanner(Math.ceil(remaining), signal);
       else await oneScan(config, gen);
     } catch (err) {
       publish({ error: err.message }, gen);
-      await sleep(2000);
+      if (gen === generation) nextScanAt = performance.now() + SCAN_RETRY_PAUSE_MS;
     }
   }
 }
@@ -697,7 +702,7 @@ async function syncPrintBackup() {
 async function startLoop() {
   const previous = loopDone;
   const inflight = identifyPromise;
-  const gen = ++generation;
+  const gen = advanceScannerGeneration();
   const dropGallery = batchImages.length > 0;
   batch = [];
   collecting = false;
@@ -1138,7 +1143,7 @@ async function changeTestMode(enabled) {
     await Promise.allSettled([...activeRequests]);
     if (enabled && !accountOwner) return { ok: false, error: "Sign in with Ashbal before starting test mode." };
     if (state.phase !== "config") return { ok: false, error: "Open Settings to change test mode." };
-    generation += 1;
+    advanceScannerGeneration();
     await loopDone;
     await lock;
     if (enabled && (pending || collecting)) throw new Error("Finish or discard the current enrollment before starting test mode.");
@@ -1174,7 +1179,7 @@ async function changeTestMode(enabled) {
   } catch (error) {
     // Keep the current workspace active and paused in Settings so the user can retry.
     pause = true;
-    if (appRunning) loopDone = runLoop(currentConfig, ++generation).catch((err) => publish({ error: err.message }));
+    if (appRunning) loopDone = runLoop(currentConfig, advanceScannerGeneration()).catch((err) => publish({ error: err.message }));
     return { ok: false, error: error.message };
   } finally {
     switchingMode = false;
@@ -1592,7 +1597,7 @@ if (!app.requestSingleInstanceLock()) {
     event.preventDefault();
     quitRequested = true;
     appRunning = false;
-    generation += 1;
+  advanceScannerGeneration();
     signInAttempt?.abort();
     studentCreationAttempt?.abort();
     Promise.allSettled([identifyPromise, loopDone, lock, ...activeRequests, modeRequest]).then(async () => {
