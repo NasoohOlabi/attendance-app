@@ -2,19 +2,56 @@ name: Tests
 
 on:
   push:
+    branches: [nightly, master, stable]
   pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    runs-on: windows-latest
-    timeout-minutes: 30
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      windows: ${{ steps.scope.outputs.windows }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test test/ci-scope.test.mjs
+      - id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/ci-scope.mjs "$BASE_SHA" >> "$GITHUB_OUTPUT"
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+      - run: bun run lint
+      - run: bun run lint:history
+      - name: Audit dependencies
+        run: bun audit --audit-level=high
+
+  windows:
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -25,10 +62,6 @@ jobs:
         with:
           bun-version: 1.4.0
       - run: bun install --frozen-lockfile
-      - run: bun run lint
-      - run: bun run lint:history
-      - name: Audit dependencies
-        run: bun audit --audit-level=high
       - run: node node_modules/electron/install.js
       - run: bun run test
       - run: bun run test:e2e
@@ -40,3 +73,22 @@ jobs:
             test-results/
             playwright-report/
           if-no-files-found: ignore
+
+  test:
+    needs: [changes, security, windows]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require security and the selected tests
+        env:
+          SCOPE_RESULT: ${{ needs.changes.result }}
+          SECURITY_RESULT: ${{ needs.security.result }}
+          WINDOWS_REQUIRED: ${{ needs.changes.outputs.windows }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+        run: |
+          case "$SCOPE_RESULT:$SECURITY_RESULT:$WINDOWS_REQUIRED:$WINDOWS_RESULT" in
+            success:success:false:skipped) echo 'Small docs or project icon change. Windows tests skipped.' ;;
+            success:success:true:success) echo 'Security and Windows tests passed.' ;;
+            *) echo 'A required CI job did not pass.' >&2; exit 1 ;;
+          esac
