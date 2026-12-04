@@ -2,13 +2,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
-export const ASHBAL_ISSUER = "https://ashbal.up.railway.app/api/auth";
+export const ASHBAL_ISSUER = "https://albouti.up.railway.app/api/auth";
 const CLIENT_ID = "ashbal-attendance-app";
 const CALLBACK_PATH = "/oauth/ashbal/callback";
 const RESOURCE = `${ASHBAL_ISSUER}/oauth2/userinfo`;
 
-export function isAshbalIdentity(value) {
-  return value?.issuer === ASHBAL_ISSUER &&
+export function isAshbalIdentity(value, issuer = ASHBAL_ISSUER) {
+  return value?.issuer === issuer &&
     typeof value.sub === "string" && Boolean(value.sub.trim()) &&
     typeof value.name === "string" && Boolean(value.name.trim());
 }
