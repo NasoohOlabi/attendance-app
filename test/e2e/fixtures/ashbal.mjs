@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
 export function mockAshbal(net, shell) {
-  const issuer = "https://ashbal.up.railway.app/api/auth";
+  const issuer = "https://albouti.up.railway.app/api/auth";
   const resource = issuer + "/oauth2/userinfo";
   const fetch = net.fetch.bind(net);
   let authorization;

@@ -1,8 +1,16 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isAshbalIdentity } from "./ashbal-oauth.mjs";
 import { attendanceStamp, clockFromStamp, outboxDay } from "./store.mjs";
+
+const LEGACY_ASHBAL_ISSUER = "https://ashbal.up.railway.app/api/auth";
+
+export function attendanceOwner(identity) {
+  // Both deployments use the same account subjects. Preserve the existing
+  // local owner key across the OAuth hostname change.
+  return createHash("sha256").update(JSON.stringify([LEGACY_ASHBAL_ISSUER, identity.sub])).digest("hex");
+}
 
 async function atomicWrite(file, bytes, signal) {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -35,7 +43,9 @@ export function createAshbalAccountStore(file, encryption) {
       if (!bytes) return null;
       const decrypted = await encryption.decryptStringAsync(bytes);
       const identity = JSON.parse(decrypted.result);
-      if (!isAshbalIdentity(identity)) throw new Error("The saved Ashbal account could not be opened.");
+      if (!isAshbalIdentity(identity) && !isAshbalIdentity(identity, LEGACY_ASHBAL_ISSUER)) {
+        throw new Error("The saved Ashbal account could not be opened.");
+      }
       if (decrypted.shouldReEncrypt) await save(identity);
       return identity;
     },
