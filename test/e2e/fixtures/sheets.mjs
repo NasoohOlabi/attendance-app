@@ -56,7 +56,7 @@ function parseA1(range) {
     startColumn: a1Column(match[3].toUpperCase()),
     startRow: match[4] ? Number(match[4]) - 1 : 0,
     endColumn: match[5] ? a1Column(match[5].toUpperCase()) : a1Column(match[3].toUpperCase()),
-    endRow: match[6] ? Number(match[6]) - 1 : (match[4] ? Number(match[4]) - 1 : 999),
+    endRow: match[6] ? Number(match[6]) - 1 : (match[4] && !match[5] ? Number(match[4]) - 1 : Infinity),
   };
 }
 

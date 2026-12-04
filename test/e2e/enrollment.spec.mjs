@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures/app.mjs";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const id1 = "00 00 000 005";
@@ -25,6 +25,25 @@ async function addScans(app, templates) {
   for (const template of templates) app.enqueue({ template });
   await expect(app.page.locator("#enroll-done")).toHaveText(`Done · ${templates.length + 1} scans`);
 }
+
+test("enrollment and inventory agree on counts for legacy primaries with nested names", async ({ app }) => {
+  await app.seedPrint("bouty:9", "Website Student", "s-legacy.txt");
+  await app.seedPrint("bouty:10", "Another Student", "s-legacy--team.txt");
+  await writeFile(path.join(app.prints, "templates/s-legacy--team--2.txt"), "synthetic-sample");
+  await app.restart();
+  await app.ready();
+
+  await app.page.locator("#prints-nav").click();
+  const inventory = app.page.locator("#prints-list li");
+  await expect(inventory.filter({ hasText: "Website Student" })).toContainText("3 prints");
+  await expect(inventory.filter({ hasText: "Another Student" })).toContainText("2 prints");
+  await app.page.locator("#attendance").click();
+
+  await captureUnknown(app);
+  const choices = app.page.locator("#list li");
+  await expect(choices.filter({ hasText: "Website Student" })).toContainText("3 prints");
+  await expect(choices.filter({ hasText: "Another Student" })).toContainText("2 prints");
+});
 
 test("assigning an unknown print links the local student and matches it later", async ({ app }) => {
   await app.ready();

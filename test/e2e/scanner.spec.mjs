@@ -50,6 +50,8 @@ test("a timed-out capture neither marks attendance nor opens enrollment, and the
   await expect(app.page.locator("#today-count")).toHaveText("1");
   expect(completed()).toHaveLength(2);
   expect(completed()[1].pid).toBe(completed()[0].pid);
+  const starts = app.captures.filter((capture) => capture.type === "started");
+  expect(starts.at(-1).at - completed()[0].at).toBeGreaterThanOrEqual(1_900);
 });
 
 test("the print protocol serves the current capture and rejects an unknown slot", async ({ app }) => {

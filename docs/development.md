@@ -34,6 +34,8 @@ Use one live `bun dev` session at a time. It binds port `5173`, shares the insta
 
 ## Verify
 
+Use the [Windows benchmark](benchmarks.md) to measure resource use, latency and offline workflows.
+
 Use the isolated Electron suite for routine UI verification. In a live dev session, press F12 to inspect the renderer and restart `bun dev` after a main or preload change. When a live scan or IPC call fails, check `~/Masjid/logs/attendance-YYYY-MM-DD.log` and the dev terminal.
 
 Use Tab and Shift+Tab to move through controls. Ctrl+F focuses the current search, Enter runs attendance search, and Ctrl+, opens Settings. Escape dismisses confirmations and backs out of Settings, Dashboard, Fingerprints, or the attendance search.

@@ -36,6 +36,7 @@ import {
   localFilesAfterSheetDelete,
   dropPrintEnrollment,
   studentsWithPrints,
+  indexStudentTemplates,
   studentTemplateNames,
   pendingPath,
   studentByTemplateSid,
@@ -369,6 +370,8 @@ test("the date column and Sheets serial follow Damascus midnight across a new ye
   assert.deepEqual(findDateColumn(["Thu 31/12", "Fri 1/1"], instant), { columnIndex: 1, header: "Fri 1/1" });
   assert.equal(sheetsSerial(instant), 46388);
   assert.equal(attendanceStamp(instant), "1/1/2027 00:30:03");
+  assert.equal(attendanceStamp(instant, "UTC"), "31/12/2026 21:30:03");
+  assert.equal(attendanceStamp(instant, "Asia/Damascus"), "1/1/2027 00:30:03");
 });
 
 test("attendance mark patches only the one date cell", () => {
@@ -560,6 +563,19 @@ test("a second scan adds --2 and keeps the primary", () => {
     "s-no-id--2.txt",
     "s-no-id.txt",
   ]);
+});
+
+test("the template index preserves legacy prefix matches, case and listing order", () => {
+  const names = ["S-LeGacy--Team--2.TXT", "s-legacy.txt", "s-legacy--team.txt",
+    "s-legacy---3.txt", "s-legacy-other.txt", "nested/s-legacy--9.txt"];
+  const index = indexStudentTemplates(names);
+  for (const primaryFile of ["s-legacy.txt", "s-legacy--team.txt", "s-legacy-.txt", "bad.txt"]) {
+    const student = { primaryFile };
+    assert.deepEqual(index.filesFor(student), studentTemplateNames(student, names));
+  }
+  assert.equal(index.hasFile("s-legacy--team--2.txt"), true);
+  assert.equal(index.hasFile("s-legacy--9.txt"), false);
+  assert.equal(index.hasFile("s-legacy--team--4.txt"), false);
 });
 
 test("deleting a student removes that id's sheet rows and every local name", () => {

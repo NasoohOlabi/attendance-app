@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isAshbalIdentity } from "./ashbal-oauth.mjs";
-import { outboxDay } from "./store.mjs";
+import { attendanceStamp, clockFromStamp, outboxDay } from "./store.mjs";
 
 async function atomicWrite(file, bytes, signal) {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -59,5 +59,42 @@ export function createAttendanceStore(file) {
         entry.owner !== record.owner || entry.studentId !== record.studentId || outboxDay(entry.at) !== date);
       await atomicWrite(file, JSON.stringify([...records, record]));
     },
+  };
+}
+
+export function summarizeAttendance(records, owner, now = new Date()) {
+  const today = outboxDay(now);
+  const days = new Map();
+  const present = new Map();
+  let lastAt;
+  let day;
+  let time;
+  for (const record of records.filter((entry) => entry.owner === owner).sort((a, b) => a.at.localeCompare(b.at))) {
+    if (day === undefined || lastAt !== record.at) {
+      lastAt = record.at;
+      day = outboxDay(record.at);
+      time = undefined;
+    }
+    if (!days.has(day)) days.set(day, new Set());
+    const students = days.get(day);
+    if (record.kind === "absent") {
+      students.delete(record.studentId);
+      if (day === today) present.delete(record.studentId);
+      continue;
+    }
+    if (!day) throw new RangeError("Invalid time value");
+    students.add(record.studentId);
+    if (day === today) {
+      time ??= clockFromStamp(attendanceStamp(new Date(record.at)));
+      present.set(record.studentId, {
+        studentId: record.studentId,
+        name: record.studentName || record.studentId,
+        time,
+      });
+    }
+  }
+  return {
+    present: [...present.values()],
+    dashboard: [...days].slice(-14).map(([label, students]) => ({ label, count: students.size })),
   };
 }

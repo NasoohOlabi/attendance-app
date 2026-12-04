@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>Masjid Attendance</title>
+  <rect width="64" height="64" rx="15" fill="#154e33"/>
+  <path d="M14 46V32c0-10 9-16 18-22 9 6 18 12 18 22v4M21 50c2-5 3-10 3-18 0-5 4-8 8-11 4 3 8 6 8 11v4M29 51c2-6 3-12 3-19"
+        fill="none" stroke="#fffdf9" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m37 46 6 6 11-11" fill="none" stroke="#eac888" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

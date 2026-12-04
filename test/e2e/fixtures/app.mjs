@@ -33,14 +33,23 @@ export const test = base.extend({
     const home = path.join(root, "home");
     const temp = path.join(root, "temp");
     const prints = path.join(home, "Masjid/v1/fingerprints");
+    const seed = fixtureOptions.seed;
     await Promise.all([mkdir(temp, { recursive: true }), mkdir(path.join(prints, "templates"), { recursive: true })]);
     await writeFile(path.join(prints, "index.json"), JSON.stringify({
-      students: {
+      students: seed?.students ?? {
         "bouty:9": { studentId: "bouty:9", studentName: "Website Student" },
         "bouty:10": { studentId: "bouty:10", studentName: "Another Student" },
       },
       pending: null,
     }));
+    if (seed) {
+      const data = path.join(home, "Masjid/v1/config");
+      await mkdir(data, { recursive: true });
+      await writeFile(path.join(data, "local-attendance.json"), JSON.stringify(seed.attendance));
+      for (const [file, body] of Object.entries(seed.templates)) {
+        await writeFile(path.join(prints, "templates", file), body);
+      }
+    }
     const key = path.join(root, "synthetic-key.json");
     const configPath = path.join(root, "attendance.config.json");
     await writeFile(key, JSON.stringify({ client_email: "test@example.invalid", private_key: "synthetic-not-a-real-key" }));
@@ -58,6 +67,7 @@ export const test = base.extend({
     };
     await writeFile(configPath, fixtureOptions.configText ?? JSON.stringify(config));
     const sheets = createSheets(fixtureOptions.sheets);
+    sheets.offline = Boolean(fixtureOptions.sheetsOffline);
     const scripts = [];
     const waiters = [];
     const captures = [];
@@ -132,15 +142,21 @@ export const test = base.extend({
     };
     let electron;
     let page;
+    let launchStartedAt;
+    let windowReadyMs;
     const connect = async () => {
       stopping = false;
+      launchStartedAt = performance.now();
       electron = await _electron.launch({ executablePath: electronPath, args: [path.join(repo, "test/e2e/entry.mjs")], cwd: repo, env, timeout: 20_000 });
       electron.process().stdout?.on("data", (chunk) => transcript.push(String(chunk)));
       electron.process().stderr?.on("data", (chunk) => transcript.push(String(chunk)));
-      await electron.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
+      if (fixtureOptions.trace !== false) {
+        await electron.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
+      }
       page = await electron.firstWindow();
       page.on("pageerror", (error) => runtimeErrors.push(error.message));
       await expect(page.locator("#settings")).toBeVisible();
+      windowReadyMs = performance.now() - launchStartedAt;
       if (fixtureOptions.signedIn !== false && !(await page.evaluate(() => window.attendance.getState())).ashbal?.name) {
         await page.locator("#settings").click();
         await page.locator("#sign-in-ashbal").click();
@@ -155,9 +171,11 @@ export const test = base.extend({
       for (const response of waiters.splice(0)) send(response, { exitCode: 2, error: "timeout" });
       scripts.length = 0;
       if (electron) {
-        const trace = testInfo.outputPath(`trace-${Date.now()}.zip`);
-        await electron.context().tracing.stop({ path: trace }).catch((error) => runtimeErrors.push(error.message));
-        await testInfo.attach("trace", { path: trace, contentType: "application/zip" });
+        if (fixtureOptions.trace !== false) {
+          const trace = testInfo.outputPath(`trace-${Date.now()}.zip`);
+          await electron.context().tracing.stop({ path: trace }).catch((error) => runtimeErrors.push(error.message));
+          await testInfo.attach("trace", { path: trace, contentType: "application/zip" });
+        }
         if (abrupt) {
           // Bypass quit hooks. Closing the parent pipe must also release its worker.
           const mainPid = await electron.evaluate(() => process.pid);
@@ -172,6 +190,8 @@ export const test = base.extend({
       root, home, prints, configPath, sheets, captures, transcript,
       get electron() { return electron; },
       get page() { return page; },
+      get windowReadyMs() { return windowReadyMs; },
+      get elapsedSinceLaunchMs() { return performance.now() - launchStartedAt; },
       block(predicate) {
         let hit;
         let release;
@@ -187,7 +207,11 @@ export const test = base.extend({
         if (response) send(response, value);
         else scripts.push(value);
       },
-      async restart(options) { await stop(options); await connect(); },
+      async restart(options) {
+        await stop(options);
+        if (options?.ashbalOffline) env.ATTENDANCE_E2E_ASHBAL_OFFLINE = "1";
+        await connect();
+      },
       async state() { return page.evaluate(() => window.attendance.getState()); },
       async outbox() {
         try { return JSON.parse(await readFile(path.join(home, "Masjid/attendance-outbox.json"), "utf8")); }
