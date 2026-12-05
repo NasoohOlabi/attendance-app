@@ -7,6 +7,48 @@ import { scanImages } from "./AttendanceScreen.jsx";
 
 const searchStudents = (query) => window.attendance.filter(query);
 
+function NewStudentForm({ locked, enroll }) {
+  const t = useTranslation();
+  const [teachers, setTeachers] = useState(null);
+  return <details id="new-student" className="card">
+    <summary><Text>Add a student in Ashbal</Text></summary>
+    <form id="new-student-form" onSubmit={(event) => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      void enroll(() => window.attendance.enrollNewStudent({
+        ...Object.fromEntries(data),
+        active: data.has("active"),
+      }));
+    }}>
+      <fieldset className="new-student-fields" disabled={locked}>
+        <label className="field"><Text>First name</Text><Input name="firstName" required maxLength={200} dir="auto" /></label>
+        <label className="field"><Text>Last name</Text><Input name="lastName" required maxLength={200} dir="auto" /></label>
+        <label className="field"><Text>Father's name</Text><Input name="fatherName" maxLength={200} dir="auto" /></label>
+        <label className="field"><Text>Birth year</Text><Input name="birthYear" inputMode="numeric" maxLength={4} dir="ltr" /></label>
+        <label className="field"><Text>WhatsApp number</Text><Input name="whatsapp" type="tel" maxLength={40} dir="ltr" /></label>
+        <label className="field"><Text>Location</Text><Input name="location" maxLength={200} dir="auto" /></label>
+        <div className="field">
+          <label htmlFor="student-teacher"><Text>Teacher</Text></label>
+          <div className="file-row">
+            <select id="student-teacher" name="teacherId" className="input" disabled={!teachers?.length}>
+              <option value="">{t("Unassigned")}</option>
+              {teachers?.map(({ id, name }) => <option key={id} value={id} dir="auto">{name}</option>)}
+            </select>
+            {!teachers && <Button onClick={() => enroll(async () => {
+              const result = await window.attendance.loadEnrollmentTeachers();
+              if (result.ok) setTeachers(result.teachers);
+              return result;
+            })}><Text>Load teachers</Text></Button>}
+          </div>
+          {teachers?.length === 0 && <span className="detail"><Text>No teachers available.</Text></span>}
+        </div>
+        <label className="new-student-active"><input name="active" type="checkbox" defaultChecked /><Text>Active</Text></label>
+      </fieldset>
+      <Button variant="primary" type="submit" disabled={locked}><Text>Save student and fingerprint</Text></Button>
+    </form>
+  </details>;
+}
+
 export function EnrollmentScreen({ state }) {
   const t = useTranslation();
   const [query, setQuery] = useState("");
@@ -65,19 +107,7 @@ export function EnrollmentScreen({ state }) {
             }
           }} />
         </label>
-        {state.ashbal?.name && !state.testMode && <details id="new-student" className="card">
-          <summary><Text>Add a student in Ashbal</Text></summary>
-          <form id="new-student-form" onSubmit={(event) => {
-            event.preventDefault();
-            const data = new FormData(event.currentTarget);
-            void enroll(() => window.attendance.enrollNewStudent({
-              studentName: data.get("studentName"),
-            }));
-          }}>
-            <label className="field"><Text>Student name</Text><Input name="studentName" required maxLength={120} dir="auto" disabled={locked} /></label>
-            <Button variant="primary" type="submit" disabled={locked}><Text>Save student and fingerprint</Text></Button>
-          </form>
-        </details>}
+        {state.ashbal?.name && !state.testMode && <NewStudentForm locked={locked} enroll={enroll} />}
       </div>
       <Card className="results-card">
         {students.length > 0 ? <ul id="list" className="student-list">

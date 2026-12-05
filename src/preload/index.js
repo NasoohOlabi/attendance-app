@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("attendance", {
   },
   filter: (query) => ipcRenderer.invoke("filter", query),
   studentRoster: (input) => ipcRenderer.invoke("studentRoster", input),
+  loadEnrollmentTeachers: () => ipcRenderer.invoke("loadEnrollmentTeachers"),
   enrollNewStudent: (input) => ipcRenderer.invoke("enrollNewStudent", input),
   cancelStudentCreation: () => ipcRenderer.invoke("cancelStudentCreation"),
   assign: (key) => ipcRenderer.invoke("assign", key),
