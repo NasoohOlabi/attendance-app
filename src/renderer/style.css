@@ -118,6 +118,8 @@ svg { flex: none; }
 .narrow-screen { width: 100%; max-width: 760px; align-self: center; }
 .page-heading { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; }
 .page-heading > div { min-inline-size: 0; }
+.course-picker { display: flex; align-items: center; gap: 12px; }
+.course-picker select { inline-size: min(320px, 100%); }
 .app-version { margin-block-start: 4px; color: var(--muted); font-size: 13px; }
 .app-version strong { font-variant-numeric: tabular-nums; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

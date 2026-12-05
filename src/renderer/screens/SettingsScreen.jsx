@@ -10,9 +10,8 @@ const signInError = "Restart Masjid Attendance and try Ashbal sign-in again.";
 export function SettingsScreen({ state, lang, font, switching, onTestMode }) {
   const t = useTranslation();
   const [path, setPath] = useState(state.config?.zk4500Cli || "");
-  const [channel, setChannel] = useState(state.config?.updateChannel || "stable");
   const [busy, setBusy] = useState("");
-  const { config, ashbal = {}, testMode } = state;
+  const { config, ashbal = {}, testMode, localEnvironment } = state;
 
   async function perform(name, action, fallback) {
     setBusy(name);
@@ -36,6 +35,19 @@ export function SettingsScreen({ state, lang, font, switching, onTestMode }) {
         <p className="app-version"><Text>Version</Text> <strong id="app-version" dir="ltr">{state.appVersion || state.update?.version || "—"}</strong></p>
       </PageHeading>
       <div className="settings-page">
+        <Card className="setting-card">
+          <h2 id="local-environment-label"><Text>Data environment</Text></h2>
+          <div className="choices" role="group" aria-labelledby="local-environment-label">
+            {Object.entries({ prod: "Production", dev: "Local dev" }).map(([id, label]) => (
+              <Button key={id} id={`local-${id}`} aria-pressed={localEnvironment === id}
+                disabled={Boolean(busy || testMode || switching || ashbal.signingIn)}
+                onClick={() => perform("environment", () => window.attendance.setLocalEnvironment(id), "Could not change the local environment.")}>
+                <Text>{label}</Text>
+              </Button>
+            ))}
+          </div>
+          <p className="detail"><Text>Production connects to Railway. Local dev uses the Ashbal server on this computer and keeps its own records.</Text></p>
+        </Card>
         <Card id="ashbal-fields" className="setting-card">
           <h2><Text>Ashbal account</Text></h2>
           <p id="ashbal-status" className="detail" role="status">{t(ashbal.message ||
@@ -50,6 +62,8 @@ export function SettingsScreen({ state, lang, font, switching, onTestMode }) {
             </Button>
             <Button id="sign-out-ashbal" hidden={!ashbal.name} disabled={testMode || busy === "account"}
               onClick={() => perform("account", () => window.attendance.signOutAshbal(), signInError)}><Text>Sign out</Text></Button>
+            <Button id="load-ashbal-courses" hidden={!ashbal.name || ashbal.signingIn} disabled={testMode || Boolean(busy)}
+              onClick={() => perform("account", () => window.attendance.loadAshbalCourses(), signInError)}><Text>Load Ashbal courses</Text></Button>
           </div>
         </Card>
         <fieldset id="persistent-settings" disabled={testMode} aria-label={t("Settings")}>
@@ -86,14 +100,6 @@ export function SettingsScreen({ state, lang, font, switching, onTestMode }) {
               <p id="cfg-dir" className="path" dir="ltr">{state.fingerprintDir || config?.fingerprintDir || ""}</p>
             </div>
           </Card>
-          <Card className="setting-card">
-            <h2 id="update-track-label"><Text>Update track</Text></h2>
-            <div className="choices" role="group" dir="ltr" aria-labelledby="update-track-label">
-              <Button id="track-stable" aria-pressed={channel === "stable"} onClick={() => setChannel("stable")}><Text>Stable</Text></Button>
-              <Button id="track-nightly" aria-pressed={channel === "nightly"} onClick={() => setChannel("nightly")}><Text>Nightly</Text></Button>
-            </div>
-            <p className="detail"><Text>Nightly receives pre-release builds first.</Text></p>
-          </Card>
         </fieldset>
         <Card className="setting-card">
           <label htmlFor="test-mode" className="test-mode-label">
@@ -110,7 +116,7 @@ export function SettingsScreen({ state, lang, font, switching, onTestMode }) {
       </div>
       <div className="actions settings-footer">
         {!testMode && <Button id="save" variant="primary" disabled={busy === "save"}
-          onClick={() => perform("save", () => window.attendance.saveConfig({ zk4500Cli: path, updateChannel: channel }))}><Text>Save</Text></Button>}
+          onClick={() => perform("save", () => window.attendance.saveConfig({ zk4500Cli: path }))}><Text>Save</Text></Button>}
         {state.canCloseSettings && <Button id="cancel" onClick={() => runAction(() => window.attendance.closeSettings())}>
           <Text>{testMode ? "Done" : "Cancel"}</Text>
         </Button>}

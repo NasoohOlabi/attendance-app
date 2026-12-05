@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { isAshbalIdentity } from "./ashbal-oauth.mjs";
+import { ASHBAL_ISSUER, isAshbalIdentity } from "./ashbal-oauth.mjs";
 import { attendanceStamp, clockFromStamp, outboxDay } from "./store.mjs";
 
 const LEGACY_ASHBAL_ISSUER = "https://ashbal.up.railway.app/api/auth";
@@ -9,7 +9,8 @@ const LEGACY_ASHBAL_ISSUER = "https://ashbal.up.railway.app/api/auth";
 export function attendanceOwner(identity) {
   // Both deployments use the same account subjects. Preserve the existing
   // local owner key across the OAuth hostname change.
-  return createHash("sha256").update(JSON.stringify([LEGACY_ASHBAL_ISSUER, identity.sub])).digest("hex");
+  const issuer = identity.issuer === ASHBAL_ISSUER ? LEGACY_ASHBAL_ISSUER : identity.issuer;
+  return createHash("sha256").update(JSON.stringify([issuer, identity.sub])).digest("hex");
 }
 
 async function atomicWrite(file, bytes, signal) {
@@ -29,7 +30,7 @@ async function readIfPresent(file) {
   catch (error) { if (error.code === "ENOENT") return null; throw error; }
 }
 
-export function createAshbalAccountStore(file, encryption) {
+export function createAshbalAccountStore(file, encryption, issuer = ASHBAL_ISSUER) {
   async function save(identity, signal) {
     if (!await encryption.isAsyncEncryptionAvailable()) throw new Error("Windows secure storage is unavailable.");
     const bytes = await encryption.encryptStringAsync(JSON.stringify(identity));
@@ -43,7 +44,8 @@ export function createAshbalAccountStore(file, encryption) {
       if (!bytes) return null;
       const decrypted = await encryption.decryptStringAsync(bytes);
       const identity = JSON.parse(decrypted.result);
-      if (!isAshbalIdentity(identity) && !isAshbalIdentity(identity, LEGACY_ASHBAL_ISSUER)) {
+      const isLegacyProd = issuer === ASHBAL_ISSUER && isAshbalIdentity(identity, LEGACY_ASHBAL_ISSUER);
+      if (!isLegacyProd && !isAshbalIdentity(identity, issuer)) {
         throw new Error("The saved Ashbal account could not be opened.");
       }
       if (decrypted.shouldReEncrypt) await save(identity);
@@ -66,7 +68,7 @@ export function createAttendanceStore(file) {
       // The app serializes marks with its scanner and manual attendance lock.
       const date = outboxDay(record.at);
       const records = (await read()).filter((entry) =>
-        entry.owner !== record.owner || entry.studentId !== record.studentId || outboxDay(entry.at) !== date);
+        entry.owner !== record.owner || entry.courseId !== record.courseId || entry.studentId !== record.studentId || outboxDay(entry.at) !== date);
       await atomicWrite(file, JSON.stringify([...records, record]));
     },
   };

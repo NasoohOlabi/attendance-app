@@ -28,6 +28,7 @@ function App() {
   const [dismissedUpdate, setDismissedUpdate] = useState(null);
   const [updating, setUpdating] = useState(false);
   const [switching, setSwitching] = useState(false);
+  const [selectingCourse, setSelectingCourse] = useState(false);
   const progress = useRef(null);
   const mode = screenForPhase(state.phase);
   const screen = dashboard && mode === "ready" ? "dashboard" : mode;
@@ -85,6 +86,7 @@ function App() {
   }
 
   const message = error || state.error;
+  const courses = state.ashbal?.courses || [];
   return (<>
     <div className="app">
       <Navigation screen={screen} linking={state.phase === "linking"} onNavigate={navigate}
@@ -93,6 +95,20 @@ function App() {
       <main className="workspace">
         {testing && <div id="test-mode-indicator" role="status"><Text>Test mode · Attendance stays on this device</Text></div>}
         {message && <p id="error" role="alert">{t(message)}</p>}
+        {courses.length > 0 && (screen === "ready" || screen === "dashboard") &&
+          <div className="course-picker">
+            <label htmlFor="ashbal-course"><Text>Course</Text></label>
+            <select id="ashbal-course" className="input" value={state.ashbal.courseId} disabled={selectingCourse || Boolean(state.enroll)}
+              onChange={async (event) => {
+                const id = event.target.value;
+                setSelectingCourse(true);
+                try { await runAction(() => window.attendance.selectAshbalCourse(id), "Could not save the selected course."); }
+                finally { setSelectingCourse(false); }
+              }}>
+              <option value="">{t("Local attendance")}</option>
+              {courses.map(({ id, name }) => <option key={id} dir="auto" value={id}>{name}</option>)}
+            </select>
+          </div>}
         {screen === "ready" && <AttendanceScreen state={state} key={testing} />}
         {screen === "dashboard" && <DashboardScreen days={state.dashboard} onClose={() => setDashboard(false)} />}
         {screen === "pending" && <EnrollmentScreen state={state} key={testing} />}

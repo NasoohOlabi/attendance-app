@@ -1,7 +1,7 @@
 # Masjid attendance
 
 > [!IMPORTANT]
-> **UNDER DEVELOPMENT. The app is not public and neither branch has users yet.**
+> **UNDER DEVELOPMENT. There are no users yet.**
 > `master` is this repository's main branch. Every change merged into `nightly` must also reach `master` through a GitHub pull request. The user must explicitly approve the promotion before merging. Keep this policy until the user declares the app public and gives new branch instructions.
 
 Windows app for recording mosque attendance with a ZK4500. Ashbal browser OAuth verifies an approved account. Roster, attendance and templates are stored locally, with optional fingerprint backup to Google Sheets.
@@ -12,14 +12,10 @@ Scanner source lives in `scanner/`. `node scripts/scanner-release.mjs` publishes
 
 See [Contributing](CONTRIBUTING.md) for contributor setup and pull request evidence.
 
-1. For every feature or fix, start a dedicated branch from up-to-date `origin/nightly` before editing. Use one branch and one GitHub pull request per feature or fix.
-2. Commit the work at the end of each prompt. Keep independent changes in small, atomic commits. Run the checks below, push the feature or fix branch, and open its pull request against `nightly`. A feature or fix request authorizes this push, pull request, and the default merge and nightly release. Other pushes still require an explicit request.
-3. Merge through GitHub once required checks and reviews pass. If the user asks to hold the merge, open the pull request and leave it open until the user explicitly asks to merge it. If checks or permissions block the merge, report the blocker and the pull request link.
-4. After a merge into `nightly`, open or update a GitHub pull request to promote all pending `nightly` changes to `master`. State what it includes. Merge only within the scope the user explicitly approved. If approval is pending, leave the PR open and ask for approval. Use the PR for every promotion to `master`.
-5. After confirming the `nightly` merge, ask whether to build and install the merged nightly locally unless the user already gave that direction. When requested, use a clean checkout of the merged `nightly` commit, apply a nightly prerelease version locally, and run `bun run dist:package`. Close the app normally, install the verified Windows package, and confirm the installed version. Keep the local version override out of Git.
-6. When no local installation is requested or it cannot be completed, use the [Nightly Windows installer workflow](.github/workflows/nightly.yml) to publish a GitHub prerelease for the merged commit. Reuse the run triggered by the merge. Dispatch the workflow on `nightly` only if the merged commit is still its tip and no run was triggered. Verify the release tag points to that commit and report the release link.
-
-Promote to `stable` only through a pull request containing changes already on `nightly`. For stable builds, `bun run release` bumps the version, commits it on the code being shipped, then builds the installer from that commit.
+1. Branch from the latest `origin/master` and open one GitHub pull request into `master` per feature or fix.
+2. Run the checks below, commit, push, and merge through GitHub after required checks and reviews pass. Keep a requested hold in place until the user approves the merge.
+3. Build the production installer from the merged `master` commit. Follow the [release instructions](README.md#publish-releases-and-update-the-installed-app) for versioned builds. When asked to install, close the running app normally, install the verified package, and confirm the installed version.
+4. Use the installed app for live testing. Under **Settings → Data environment**, choose **Production** for Railway or **Local dev** for the separate Ashbal Compose database. Use the isolated Electron suite for automated checks. Close any source-run app after debugging.
 
 ## Security before committing or pushing
 
@@ -33,7 +29,7 @@ The original working history contains vendor DLLs. Publish from a new filtered c
 
 ## Stack
 
-Node ESM, Bun, electron-vite (Vite 6), Electron 44, React and Radix. `bun dev` serves the renderer at `http://127.0.0.1:5173/` and opens the window. Run `bun run test` for unit and integration tests and `bun run test:e2e` for Electron tests.
+Node ESM, Bun, electron-vite (Vite 6), Electron 44, React and Radix. `bun dev` serves the renderer at `http://127.0.0.1:5174/` and opens the window. Run `bun run test` for unit and integration tests and `bun run test:e2e` for Electron tests.
 
 - Main process: `src/main/index.js`
 - Preload: `src/preload/`
@@ -61,7 +57,7 @@ The place cue is an inline SVG of a finger and the sensor (`#place`):
 
 ## Sign-in and attendance
 
-Use the default browser and Ashbal's registered desktop client. Keep the loopback listener, code verifier and identity token in the main process. Discard the token after identity lookup. Windows safeStorage protects the saved Ashbal identity in the Masjid config directory. Local attendance is keyed by issuer and subject. Sign-out clears the local identity.
+Use the default browser and Ashbal's registered desktop client. Keep the loopback listener, verifier and OAuth tokens in the main process. The selected data environment controls the Ashbal issuer and local storage. Production is the default. Windows safeStorage protects the saved identity and optional rotating course grant. Local attendance is scoped to the account and selected course. Sign-out clears the local identity and grant.
 
 Use the fingerprint index as the local roster. Preserve existing student IDs and primary template names, including legacy Bouty links. Match numbered copies and keep earlier samples when enrolling. The configured Google Sheets fingerprint tab is an append-only backup of linked samples. Keep Google credentials in the main process.
 

@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    branches: [nightly, master, stable]
+    branches: [master]
   pull_request:
 
 permissions:

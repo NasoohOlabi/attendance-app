@@ -30,7 +30,7 @@ test("Ashbal browser sign-in validates the callback and persists only local iden
   expect(await app.electron.evaluate(() => globalThis.ashbalTestExchanges)).toBe(0);
   expect(await app.electron.evaluate(() => globalThis.ashbalComplete())).toBe(200);
   await expect(page.locator("#ashbal-name")).toHaveText("Ashbal Example");
-  expect((await app.state()).ashbal).toEqual({ name: "Ashbal Example", signingIn: false, message: "" });
+  expect((await app.state()).ashbal).toMatchObject({ name: "Ashbal Example", signingIn: false, message: "" });
 
   const file = path.join(app.home, "Masjid/v1/config/ashbal-account.enc");
   const encrypted = await readFile(file);
@@ -51,6 +51,29 @@ test("Ashbal browser sign-in validates the callback and persists only local iden
   await app.page.locator("#sign-out-ashbal").click();
   await expect(app.page.locator("#ashbal-status")).toHaveText("Signed out of Ashbal");
   await expect(access(file)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+test("Ashbal courses keep attendance and selections separate", async ({ app }) => {
+  const { page } = app;
+  await page.locator("#settings").click();
+  await page.locator("#sign-in-ashbal").click();
+  await expect(page.locator("#ashbal-name")).toHaveText("Ashbal Example");
+  await page.locator("#load-ashbal-courses").click();
+  await expect.poll(async () => (await app.state()).ashbal.courseId).toBe("dawn");
+  await page.locator("#cancel").click();
+
+  const picker = page.locator("#ashbal-course");
+  await expect(picker).toHaveValue("dawn");
+  await page.locator("#mark-manual").click();
+  await page.locator("#manual-list").getByRole("button", { name: /Website Student/ }).click();
+  await page.locator("#confirm-ok").click();
+  await expect(page.locator("#today-count")).toHaveText("1");
+  await picker.selectOption("evening");
+  await expect(page.locator("#today-count")).toHaveText("0");
+  await app.restart();
+  await expect(app.page.locator("#ashbal-course")).toHaveValue("evening");
+  await app.page.locator("#ashbal-course").selectOption("dawn");
+  await expect(app.page.locator("#today-list")).toContainText("Website Student");
 });
 
 test("declined and cancelled Ashbal sign-ins leave the app signed out", async ({ app }) => {

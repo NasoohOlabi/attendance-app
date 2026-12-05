@@ -96,7 +96,7 @@ test("a local mark survives a practice undo", async ({ app }) => {
   await markManually(app, "Another Student");
   const blocked = await page.evaluate(() => Promise.all([
     window.attendance.signOutAshbal(),
-    window.attendance.saveConfig({ updateChannel: "nightly" }),
+    window.attendance.saveConfig({ zk4500Cli: "unused-test-scanner" }),
   ]));
   for (const result of blocked) expect(result).toEqual({ ok: false, error: "Exit test mode to change these settings." });
   expect(await attendance()).toEqual(before);

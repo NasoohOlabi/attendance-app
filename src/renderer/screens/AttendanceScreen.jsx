@@ -67,7 +67,7 @@ export function AttendanceScreen({ state }) {
       tone: "primary",
     })) {
       cancelManual();
-      await runAction(() => window.attendance.markPresent(student.studentId));
+      await runAction(() => window.attendance.markPresent(student.studentId, state.ashbal?.attendanceContext));
     }
   }
 
@@ -141,7 +141,7 @@ export function AttendanceScreen({ state }) {
           </Card>}
           <ScanTrace trace={state.trace} />
         </div>
-        <Today names={state.present} testMode={state.testMode} />
+        <Today names={state.present} testMode={state.testMode} context={state.ashbal?.attendanceContext} />
       </div>
     </section>
   );

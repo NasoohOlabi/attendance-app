@@ -8,7 +8,7 @@ const icons = {
   ready: Check, saved: Check, picture: Image, match: Check, trouble: CircleAlert,
 };
 
-async function undo(person, testMode) {
+async function undo(person, testMode, context) {
   const accepted = await askConfirm({
     title: "Remove from today?",
     name: person.name,
@@ -16,11 +16,11 @@ async function undo(person, testMode) {
     confirmLabel: "Remove",
   });
   if (accepted) await runAction(() => window.attendance.undoAttendance({
-    studentId: person.studentId, rowNumber: Number(person.rowNumber) || 0, logRow: Number(person.logRow) || 0,
+    studentId: person.studentId, rowNumber: Number(person.rowNumber) || 0, logRow: Number(person.logRow) || 0, context,
   }), "Close the app and open it again, then undo.");
 }
 
-export function Today({ names, testMode }) {
+export function Today({ names, testMode, context }) {
   const t = useTranslation();
   const people = (Array.isArray(names) ? names : [])
     .map((item) => typeof item === "string" ? { name: item, studentId: "" } : item)
@@ -39,7 +39,7 @@ export function Today({ names, testMode }) {
           <li key={person.studentId || person.rowNumber || index}>
             <span className="today-name" dir="auto">{person.name}</span>
             <span className="today-time" dir="ltr">{person.time}</span>
-            <Button variant="ghost" className="today-undo" onClick={() => undo(person, testMode)}><Text>Undo</Text></Button>
+            <Button variant="ghost" className="today-undo" onClick={() => undo(person, testMode, context)}><Text>Undo</Text></Button>
           </li>
         ))}
       </ol>}
