@@ -44,7 +44,10 @@ export function createAshbalAccountStore(file, encryption, issuer = ASHBAL_ISSUE
       if (!bytes) return null;
       const decrypted = await encryption.decryptStringAsync(bytes);
       const identity = JSON.parse(decrypted.result);
-      const isLegacyProd = issuer === ASHBAL_ISSUER && isAshbalIdentity(identity, LEGACY_ASHBAL_ISSUER);
+      const legacy = isAshbalIdentity(identity, LEGACY_ASHBAL_ISSUER);
+      // Earlier Dev builds could store a hosted identity in the local slot.
+      if (issuer !== ASHBAL_ISSUER && (legacy || isAshbalIdentity(identity))) return null;
+      const isLegacyProd = issuer === ASHBAL_ISSUER && legacy;
       if (!isLegacyProd && !isAshbalIdentity(identity, issuer)) {
         throw new Error("The saved Ashbal account could not be opened.");
       }
