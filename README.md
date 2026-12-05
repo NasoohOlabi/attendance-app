@@ -62,7 +62,7 @@ Keep installer artifacts private until you have verified redistribution rights f
 
 Merge changes and the release version into `master` by pull request. Create an annotated `v<version>` tag on that merged commit, then push the explicit tag from the filtered publication clone. The [installer workflow](.github/workflows/release.yml) builds and verifies the installer, update metadata, and blockmap for the single update feed.
 
-Protect `v*` tags and require reviewer approval for a `release` environment. That environment needs `ZK4500_INTEROP_BUNDLE_B64`, `WINDOWS_CODE_SIGNING_CERTIFICATE`, and `WINDOWS_CODE_SIGNING_PASSWORD` secrets. The first is a base64 ZIP with the licensed scanner automation assembly (`Interop.ZKFPEngXControl.dll`); the certificate secret is the Authenticode certificate accepted by electron-builder. Keep those vendor files and signing material out of Git. The workflow uses the built-in `GITHUB_TOKEN` to publish the release.
+Protect `v*` tags and require reviewer approval for the `release` environment. The workflow reads `ZK4500_INTEROP_BUNDLE_B64`, a base64 ZIP with the licensed scanner automation assembly (`Interop.ZKFPEngXControl.dll`), and publishes using GitHub's built-in `GITHUB_TOKEN`. Keep the vendor files out of Git.
 
 Select **Check for updates** in the installed app's navigation, then **Download update** and **Restart to update** when an update is available. Both data environments use the same installer and update feed.
 
