@@ -2,7 +2,7 @@
 
 > [!IMPORTANT]
 > **UNDER DEVELOPMENT. There are no users yet.**
-> `master` is this repository's main branch. Every change merged into `nightly` must also reach `master` through a GitHub pull request. The user must explicitly approve the promotion before merging. Keep this policy until the user declares the app public and gives new branch instructions.
+> `master` is the only integration and release branch. Use the latest installed Masjid Attendance build from `master` for live work.
 
 Windows app for recording mosque attendance with a ZK4500. Ashbal browser OAuth verifies an approved account. Roster, attendance and templates are stored locally, with optional fingerprint backup to Google Sheets.
 
