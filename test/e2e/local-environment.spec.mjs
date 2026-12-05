@@ -17,17 +17,25 @@ test("Dev keeps a separate roster and attendance across switches and restarts", 
   const devRoot = path.join(app.home, "Masjid", "dev");
   const devPrints = path.join(devRoot, "fingerprints");
   const devStudent = { studentId: "123", studentName: "Dev Student" };
+  const { page, electron } = app;
   await pickEnvironment(app, "dev");
   expect((await app.state()).ashbal.name).toBe("");
   expect((await app.state()).fingerprintDir).toBe(devPrints);
-  await app.electron.evaluate(() => {
+  const launches = await electron.evaluate(() => {
     globalThis.ashbalExpectedIssuer = "http://127.0.0.1:5173/api/auth";
     globalThis.ashbalTestSubject = "local-account";
+    globalThis.ashbalTestHold = true;
+    return globalThis.ashbalTestLaunches;
   });
-  await app.page.locator("#settings").click();
-  await app.page.locator("#sign-in-ashbal").click();
-  await expect(app.page.locator("#ashbal-name")).toHaveText("Other Account");
-  await app.page.locator("#cancel").click();
+  await page.locator("#settings").click();
+  await page.locator("#sign-in-ashbal").click();
+  await expect.poll(() => electron.evaluate(() => globalThis.ashbalTestLaunches)).toBe(launches + 1);
+  expect(await electron.evaluate(() => globalThis.ashbalComplete({
+    iss: "https://albouti.up.railway.app/api/auth",
+  }))).toBe(400);
+  expect(await electron.evaluate(() => globalThis.ashbalComplete())).toBe(200);
+  await expect(page.locator("#ashbal-name")).toHaveText("Other Account");
+  await page.locator("#cancel").click();
 
   const devIndex = await loadIndex(devPrints);
   expect(devIndex.students).toEqual({});
@@ -36,19 +44,34 @@ test("Dev keeps a separate roster and attendance across switches and restarts", 
   await app.restart();
   expect((await app.state()).localEnvironment).toBe("dev");
 
-  const { page } = app;
-  await page.locator("#mark-manual").click();
-  await expect(page.locator("#manual-list button")).toHaveCount(1);
-  await page.locator("#manual-list").getByRole("button", { name: "Dev Student 123" }).click();
-  await page.locator("#confirm-ok").click();
-  await expect(page.locator("#today-list")).toContainText("Dev Student");
+  const { page: restartedPage } = app;
+  expect((await app.state()).ashbal.name).toBe("Other Account");
+  await app.electron.evaluate(() => {
+    globalThis.ashbalExpectedIssuer = "http://127.0.0.1:5173/api/auth";
+    globalThis.ashbalTestSubject = "local-account";
+  });
+  await restartedPage.locator("#mark-manual").click();
+  await expect(restartedPage.locator("#manual-list button")).toHaveCount(1);
+  await restartedPage.locator("#manual-list").getByRole("button", { name: "Dev Student 123" }).click();
+  await restartedPage.locator("#confirm-ok").click();
+  await expect(restartedPage.locator("#today-list")).toContainText("Dev Student");
   const marks = JSON.parse(await readFile(path.join(devRoot, "config", "local-attendance.json"), "utf8"));
   expect(marks).toEqual([expect.objectContaining({ studentId: devStudent.studentId, kind: "present" })]);
 
+  app.enqueue({ score: 0 });
+  await expect(restartedPage.locator("#pending")).toBeVisible();
+  await restartedPage.getByText("Add a student in Ashbal", { exact: true }).click();
+  await restartedPage.getByLabel("Student name").fill("Dev Enrollment");
+  await restartedPage.getByRole("button", { name: "Save student and fingerprint" }).click();
+  await expect(restartedPage.locator("#last-name")).toHaveText("Dev Enrollment");
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestStudentRequests)).toEqual([
+    expect.objectContaining({ name: "Dev Enrollment" }),
+  ]);
+
   await pickEnvironment(app, "prod");
   expect((await app.state()).ashbal.name).toBe("Ashbal Example");
-  await expect(page.locator("#today-count")).toHaveText("0");
+  await expect(restartedPage.locator("#today-count")).toHaveText("0");
   expect(await app.index()).toEqual(prodBefore);
   await pickEnvironment(app, "dev");
-  await expect(page.locator("#today-list")).toContainText("Dev Student");
+  await expect(restartedPage.locator("#today-list")).toContainText("Dev Student");
 });
