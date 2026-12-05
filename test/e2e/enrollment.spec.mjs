@@ -1,4 +1,5 @@
 import { test, expect } from "./fixtures/app.mjs";
+import { enrollmentTeacher } from "./fixtures/ashbal.mjs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -188,17 +189,35 @@ test.describe("configured Sheets backup", () => {
   });
 });
 
-test("an unknown print links to the Ashbal student after a confirmed create", async ({ app }) => {
+test("the full Ashbal student form saves before linking the fingerprint and keeps its ID on retry", async ({ app }) => {
   await app.ready();
   await captureUnknown(app);
   const name = "New Ashbal Student";
+  const profile = {
+    firstName: "New Ashbal", lastName: "Student", fatherName: "Example", birthYear: 2011,
+    whatsapp: "+999123456789", location: "Example District", teacherId: enrollmentTeacher.id, active: false,
+  };
   const openForm = async () => {
     await app.page.getByText("Add a student in Ashbal", { exact: true }).click();
-    await app.page.getByLabel("Student name").fill(name);
+    await app.page.getByLabel("First name").fill(profile.firstName);
+    await app.page.getByLabel("Last name").fill(profile.lastName);
+    await app.page.getByLabel("Father's name").fill(profile.fatherName);
+    await app.page.getByLabel("Birth year").fill("٢٠١١");
+    await app.page.getByLabel("WhatsApp number").fill(profile.whatsapp);
+    await app.page.getByLabel("Location").fill(profile.location);
+    await app.page.getByLabel("Active", { exact: true }).uncheck();
+    await app.page.getByRole("button", { name: "Load teachers" }).click();
+    await app.page.getByRole("combobox", { name: "Teacher" }).selectOption({ label: enrollmentTeacher.name });
   };
   const submit = () => app.page.getByRole("button", { name: "Save student and fingerprint" }).click();
   const requests = () => app.electron.evaluate(() => globalThis.ashbalTestStudentRequests);
   await openForm();
+  await app.page.getByLabel("Birth year").fill("1899");
+  await submit();
+  await expect(app.page.locator("#error")).toHaveText("Enter a birth year between 1900 and the current year.");
+  expect(await requests()).toEqual([]);
+  await app.page.getByLabel("Birth year").fill("٢٠١١");
+
   await app.electron.evaluate(() => { globalThis.ashbalTestSubject = "other-account"; });
   await submit();
   await expect(app.page.locator("#error")).toHaveText("Choose the same Ashbal account you use in this app.");
@@ -209,10 +228,12 @@ test("an unknown print links to the Ashbal student after a confirmed create", as
     globalThis.ashbalTestStudentError = 503;
   });
   await submit();
-  await expect(app.page.locator("#error")).toHaveText("Could not confirm student creation in Ashbal. Retry with the same name.");
+  await expect(app.page.locator("#error")).toHaveText("Could not confirm student creation in Ashbal. Retry with the same details.");
   const [student] = await requests();
-  expect(student).toEqual({ studentId: expect.stringMatching(/^[0-9a-f-]{36}$/), name });
-  expect((await app.index()).students[student.studentId]).toBeUndefined();
+  expect(student).toEqual({ studentId: expect.stringMatching(/^[0-9a-f-]{36}$/), ...profile });
+  const index = await app.index();
+  expect(index.students[student.studentId]).toBeUndefined();
+  expect(index.pending.ashbalStudent).toEqual({ owner: expect.any(String), id: student.studentId });
   expect(await app.files()).not.toContain(`s-${student.studentId}.txt`);
 
   await app.restart();

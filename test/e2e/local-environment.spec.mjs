@@ -61,11 +61,13 @@ test("Dev keeps a separate roster and attendance across switches and restarts", 
   app.enqueue({ score: 0 });
   await expect(restartedPage.locator("#pending")).toBeVisible();
   await restartedPage.getByText("Add a student in Ashbal", { exact: true }).click();
-  await restartedPage.getByLabel("Student name").fill("Dev Enrollment");
+  await restartedPage.getByLabel("First name").fill("Dev");
+  await restartedPage.getByLabel("Last name").fill("Enrollment");
+  await restartedPage.getByLabel("Location").fill("Example District");
   await restartedPage.getByRole("button", { name: "Save student and fingerprint" }).click();
   await expect(restartedPage.locator("#last-name")).toHaveText("Dev Enrollment");
   expect(await app.electron.evaluate(() => globalThis.ashbalTestStudentRequests)).toEqual([
-    expect.objectContaining({ name: "Dev Enrollment" }),
+    expect.objectContaining({ firstName: "Dev", lastName: "Enrollment", location: "Example District" }),
   ]);
 
   await pickEnvironment(app, "prod");

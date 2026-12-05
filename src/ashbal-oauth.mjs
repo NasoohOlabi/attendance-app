@@ -14,11 +14,16 @@ export function isAshbalIdentity(value, issuer = ASHBAL_ISSUER) {
 }
 
 export function readAshbalCourses(courses) {
-  if (!Array.isArray(courses)) throw new Error("Ashbal returned an invalid course list.");
+  return readNamedList(courses, "Ashbal returned an invalid course list.");
+}
+
+function readNamedList(records, error) {
+  if (!Array.isArray(records)) throw new Error(error);
   const ids = new Set();
-  return courses.map(({ id, name }) => {
+  return records.map((record) => {
+    const { id, name } = record ?? {};
     if (typeof id !== "string" || !id.trim() || ids.has(id) || typeof name !== "string" || !name.trim()) {
-      throw new Error("Ashbal returned an invalid course list.");
+      throw new Error(error);
     }
     ids.add(id);
     return { id, name };
@@ -140,24 +145,56 @@ export async function signInWithAshbal({ includeCourses = false, ...options }) {
   return identity;
 }
 
-export async function createStudentWithAshbal({ account, student, issuer = ASHBAL_ISSUER, ...options }) {
+async function requestAshbalStudents({ account, issuer = ASHBAL_ISSUER, body, ...options }) {
   const { identity, token } = await authorizeWithAshbal({ ...options, issuer, scope: "identity attendance:students" });
   if (identity.sub !== account.sub) throw new Error("Choose the same Ashbal account you use in this app.");
 
-  const failure = "Could not confirm student creation in Ashbal. Retry with the same name.";
   const response = await options.fetch(`${issuer}/oauth2/attendance-students`, {
-    method: "POST",
+    method: body ? "POST" : "GET",
     redirect: "error",
     credentials: "omit",
     signal: AbortSignal.any([options.signal, AbortSignal.timeout(20_000)]),
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ studentId: student.studentId, name: student.studentName }),
+    headers: { Authorization: `Bearer ${token}`, ...(body && { "Content-Type": "application/json" }) },
+    body: body && JSON.stringify(body),
   }).catch(() => null);
+  if (options.signal.aborted) throw new Error("Ashbal sign-in cancelled.");
   if (response?.status === 401 || response?.status === 403) {
     throw new Error("Ashbal administrator access is required to add students.");
   }
-  const saved = response?.ok ? await response.json().catch(() => null) : null;
-  if (saved?.studentId === student.studentId && saved.name === student.studentName) return student;
-  if (options.signal.aborted) throw new Error("Ashbal sign-in cancelled.");
-  throw new Error(failure);
+  return response;
+}
+
+export async function listAshbalEnrollmentTeachers(options) {
+  const response = await requestAshbalStudents(options);
+  try {
+    if (response?.ok) {
+      const { teachers } = await response.json();
+      return readNamedList(teachers, "Could not load teachers from Ashbal.");
+    }
+  } catch {
+    // Treat any malformed response as a failed lookup.
+  }
+  throw new Error("Could not load teachers from Ashbal.");
+}
+
+const studentNameErrors = new Map([
+  ["student_last_name_required", "Enter the student's last name."],
+  ["student_father_name_required", "A student with this name already exists. Enter the father's name."],
+  ["student_birth_year_required", "A student with these names already exists. Enter the birth year."],
+  ["student_name_duplicate", "A student with these names and birth year already exists."],
+]);
+
+export async function createStudentWithAshbal({ student, ...options }) {
+  const response = await requestAshbalStudents({ ...options, body: student });
+  const data = await response?.json().catch(() => null);
+  const name = `${student.firstName} ${student.lastName}`;
+  if (response?.ok && data?.studentId === student.studentId && data.name === name) {
+    return { studentId: student.studentId, studentName: name };
+  }
+  if (response?.status === 400 || response?.status === 409) {
+    const message = studentNameErrors.get(data?.error);
+    if (message) throw new Error(message);
+    if (response.status === 400) throw new Error("Ashbal rejected the student details. Check the form and try again.");
+  }
+  throw new Error("Could not confirm student creation in Ashbal. Retry with the same details.");
 }

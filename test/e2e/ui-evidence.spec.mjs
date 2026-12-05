@@ -86,8 +86,16 @@ test("screens use the selected language and direction", async ({ app }, testInfo
     await expect(page.locator("#pending")).toBeVisible();
     await capture("enrollment");
     await page.locator("#new-student summary").click();
-    await page.locator("#new-student-form button").scrollIntoViewIfNeeded();
+    const form = page.locator("#new-student-form");
+    await form.locator("button[type=submit]").scrollIntoViewIfNeeded();
     await capture("enrollment-ashbal-student");
+    await resize([900, 680]);
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(900);
+    await form.locator("button[type=submit]").scrollIntoViewIfNeeded();
+    await expect(form.locator("button[type=submit]")).toBeInViewport({ ratio: 1 });
+    expect(await form.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await capture("enrollment-ashbal-student-minimum-width");
+    await resize([1120, 800]);
     await page.locator("#discard-scans").click();
     await page.locator("#confirm-ok").click();
     await expect(page.locator("#ready")).toBeVisible();

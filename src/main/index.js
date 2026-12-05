@@ -5,7 +5,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, shell } from "electron";
 import electronUpdater from "electron-updater";
-import { ASHBAL_ISSUER, LOCAL_ASHBAL_ISSUER, createStudentWithAshbal, signInWithAshbal } from "../ashbal-oauth.mjs";
+import {
+  ASHBAL_ISSUER, LOCAL_ASHBAL_ISSUER, createStudentWithAshbal, listAshbalEnrollmentTeachers, signInWithAshbal,
+} from "../ashbal-oauth.mjs";
 import { syncAshbalCourses } from "../ashbal-courses.mjs";
 import { attendanceOwner, createAshbalAccountStore, createAttendanceStore, summarizeAttendance } from "../attendance-storage.mjs";
 import { createTestWorkspace, discardTestWorkspace } from "../test-mode.mjs";
@@ -1297,6 +1299,63 @@ async function changeTestMode(enabled) {
   }
 }
 
+function readNewStudent(input) {
+  const field = (value) => typeof value === "string" ? value.trim() : "";
+  const firstName = field(input?.firstName);
+  const lastName = field(input?.lastName);
+  if (!firstName || !lastName || `${firstName} ${lastName}`.length > 200) {
+    throw new Error("Enter a first and last name totaling at most 200 characters.");
+  }
+  const fatherName = field(input.fatherName);
+  const whatsapp = field(input.whatsapp);
+  const location = field(input.location);
+  const teacherId = canonicalAshbalStudentId(input.teacherId);
+  if (fatherName.length > 200 || whatsapp.length > 40 || location.length > 200 ||
+      typeof input.active !== "boolean" || (input.teacherId && !teacherId)) {
+    throw new Error("Check the student details and try again.");
+  }
+  const year = field(input.birthYear)
+    .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) & 15));
+  const birthYear = year ? Number(year) : null;
+  if (year && (!/^\d{4}$/.test(year) || birthYear < 1900 || birthYear > new Date().getFullYear())) {
+    throw new Error("Enter a birth year between 1900 and the current year.");
+  }
+  return {
+    firstName, lastName, fatherName: fatherName || null, birthYear, whatsapp: whatsapp || null,
+    location: location || null, teacherId: teacherId || null, active: input.active,
+  };
+}
+
+function withStudentApproval(message, action) {
+  if (testSession) return { ok: false, error: "Exit test mode to add a student in Ashbal." };
+  return exclusive(async () => {
+    if (state.phase !== "pending" || !pending || !currentConfig) return { ok: false, error: "No fingerprint is waiting." };
+    if (!ashbalAccount) return { ok: false, error: "Sign in with Ashbal to enroll fingerprints." };
+    const detail = state.detail;
+    const attempt = new AbortController();
+    studentCreationAttempt = attempt;
+    publish({ phase: "linking", creatingStudent: true, detail: message, error: "" });
+    try {
+      return await action({
+        account: ashbalAccount,
+        issuer: ashbalIssuer(),
+        openBrowser: (url) => shell.openExternal(url),
+        fetch: (url, options) => net.fetch(url, options),
+        signal: attempt.signal,
+      });
+    } catch (error) {
+      publish({ error: error.message });
+      return { ok: false, error: error.message };
+    } finally {
+      studentCreationAttempt = null;
+      publish({
+        creatingStudent: false,
+        ...(pending && state.phase === "linking" ? { phase: "pending", detail } : {}),
+      });
+    }
+  });
+}
+
 function registerIpc() {
   ipcMain.handle("setLocalEnvironment", (_event, environment) => {
     if (switchingMode || quitRequested) return { ok: false, error: "An environment change is already in progress." };
@@ -1421,50 +1480,28 @@ function registerIpc() {
       return { key, studentId: student.studentId, studentName: student.studentName, printCount };
     }) };
   });
-  handle("enrollNewStudent", async (_event, input) => {
-    if (testSession) return { ok: false, error: "Exit test mode to add a student in Ashbal." };
-    return exclusive(async () => {
-      const detail = state.detail;
-      try {
-        if (state.phase !== "pending" || !pending || !currentConfig) throw new Error("No fingerprint is waiting.");
-        if (!ashbalAccount) throw new Error("Sign in with Ashbal to enroll fingerprints.");
-        const name = typeof input?.studentName === "string" ? input.studentName.trim() : "";
-        if (!name || name.length > 120) throw new Error("Enter a student name.");
-        const draft = pending.ashbalStudent;
-        const retryId = draft?.owner === accountOwner && draft.name === name ? canonicalAshbalStudentId(draft.id) : "";
-        const studentId = retryId || randomUUID();
-        const attempt = new AbortController();
-        studentCreationAttempt = attempt;
-        try {
-          publish({ phase: "linking", creatingStudent: true, detail: "Approve student creation in your browser.", error: "" });
-          // Keep the same ID if Ashbal saved the student but its response was lost.
-          if (!pending.batch) {
-            const index = await loadIndex(currentConfig.fingerprintDir);
-            await access(pendingPath(currentConfig.fingerprintDir));
-            index.pending = { ...pending, ashbalStudent: { owner: accountOwner, id: studentId, name } };
-            await saveIndex(currentConfig.fingerprintDir, index);
-          }
-          pending.ashbalStudent = { owner: accountOwner, id: studentId, name };
-          const student = await createStudentWithAshbal({
-            account: ashbalAccount,
-            issuer: ashbalIssuer(),
-            student: { studentId, studentName: name },
-            openBrowser: (url) => shell.openExternal(url),
-            fetch: (url, options) => net.fetch(url, options),
-            signal: attempt.signal,
-          });
-          await assignStudent(student);
-        } finally {
-          studentCreationAttempt = null;
-          publish({ creatingStudent: false });
-        }
-        return { ok: true };
-      } catch (error) {
-        publish({ ...(pending && state.phase === "linking" ? { phase: "pending", detail } : {}), error: error.message });
-        return { ok: false, error: error.message };
-      }
-    });
-  });
+  handle("loadEnrollmentTeachers", () => withStudentApproval("Approve teacher lookup in your browser.", async (options) => ({
+    ok: true,
+    teachers: await listAshbalEnrollmentTeachers(options),
+  })));
+  handle("enrollNewStudent", (_event, input) => withStudentApproval("Approve student creation in your browser.", async (options) => {
+    const profile = readNewStudent(input);
+    const draft = pending.ashbalStudent;
+    const retryId = draft?.owner === accountOwner ? canonicalAshbalStudentId(draft.id) : "";
+    const studentId = retryId || randomUUID();
+    // Keep the same UUID after an ambiguous response, without persisting the student's profile.
+    const ashbalStudent = { owner: accountOwner, id: studentId };
+    if (!pending.batch) {
+      const index = await loadIndex(currentConfig.fingerprintDir);
+      await access(pendingPath(currentConfig.fingerprintDir));
+      index.pending = { ...pending, ashbalStudent };
+      await saveIndex(currentConfig.fingerprintDir, index);
+    }
+    pending.ashbalStudent = ashbalStudent;
+    const student = await createStudentWithAshbal({ ...options, student: { studentId, ...profile } });
+    await assignStudent(student);
+    return { ok: true };
+  }));
   handle("cancelStudentCreation", () => { studentCreationAttempt?.abort(); });
   handle("assign", async (_event, key) => {
     try {

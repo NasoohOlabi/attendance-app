@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
+export const enrollmentTeacher = { id: "12345678-9abc-4def-8123-456789abcdef", name: "Example Teacher" };
+
 export function mockAshbal(net, shell) {
   const prodIssuer = "https://albouti.up.railway.app/api/auth";
   const devIssuer = "http://127.0.0.1:5173/api/auth";
@@ -71,13 +73,15 @@ export function mockAshbal(net, shell) {
     }
     if (url === issuer + "/oauth2/attendance-students") {
       assert.equal(authorization.get("scope"), "identity attendance:students");
-      assert.equal(options.method, "POST");
       assert.equal(options.headers.Authorization, "Bearer synthetic-identity-token");
       assert.equal(options.credentials, "omit");
+      if (options.method === "GET") return Response.json({ teachers: [enrollmentTeacher] });
+      assert.equal(options.method, "POST");
       const student = JSON.parse(options.body);
       globalThis.ashbalTestStudentRequests.push(student);
       const status = globalThis.ashbalTestStudentError;
-      return status ? Response.json({}, { status }) : Response.json(student);
+      return status ? Response.json({ error: globalThis.ashbalTestStudentErrorCode }, { status })
+        : Response.json({ studentId: student.studentId, name: `${student.firstName} ${student.lastName}` });
     }
     return fetch(url, options);
   };
