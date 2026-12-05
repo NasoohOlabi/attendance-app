@@ -2,7 +2,7 @@
 
 Windows USB fingerprint scanner, ZKTeco ZK4500, `USB\VID_1B55&PID_0840`. 32-bit background worker with a CLI for bench tests. Read this before touching the scanner.
 
-Follow the [repository contribution workflow](../AGENTS.md#git). Use the [simulated scanner in Electron tests](../docs/development.md#parallel-worktrees) for parallel development. Use the physical reader for SDK, USB, and capture verification.
+Follow the [repository contribution workflow](../AGENTS.md#git). Use the [simulated scanner in Electron tests](../docs/development.md#parallel-worktrees) for parallel development. Use the latest installed build from `master` for live SDK, USB, and capture verification.
 
 ## Stack
 

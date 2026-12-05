@@ -34,7 +34,7 @@ export function mockAshbal(net, shell) {
     assert.equal(authorization.get("client_id"), "ashbal-attendance-app");
     assert.equal(authorization.get("response_type"), "code");
     assert.equal(authorization.get("code_challenge_method"), "S256");
-    assert.ok(["identity", "identity attendance:students"].includes(authorization.get("scope")));
+    assert.ok(["identity", "identity attendance:students", "identity attendance:courses"].includes(authorization.get("scope")));
     assert.equal(authorization.get("resource"), identityResource());
     globalThis.ashbalTestLaunches += 1;
     if (!globalThis.ashbalTestHold) {
@@ -61,7 +61,13 @@ export function mockAshbal(net, shell) {
     }
     if (url === identityResource()) {
       assert.equal(options.headers.Authorization, "Bearer synthetic-identity-token");
-      return Response.json({ sub: subject, name: subject === "test-account" ? "Ashbal Example" : "Other Account" });
+      return Response.json({
+        sub: subject,
+        name: subject === "test-account" ? "Ashbal Example" : "Other Account",
+        ...(authorization.get("scope") === "identity attendance:courses"
+          ? { courses: [{ id: "dawn", name: "Dawn" }, { id: "evening", name: "Evening" }] }
+          : {}),
+      });
     }
     if (url === issuer + "/oauth2/attendance-students") {
       assert.equal(authorization.get("scope"), "identity attendance:students");

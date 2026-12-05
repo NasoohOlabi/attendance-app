@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 
 export const ASHBAL_ISSUER = "https://albouti.up.railway.app/api/auth";
-const CLIENT_ID = "ashbal-attendance-app";
+export const ASHBAL_CLIENT_ID = "ashbal-attendance-app";
 const CALLBACK_PATH = "/oauth/ashbal/callback";
 export const LOCAL_ASHBAL_ISSUER = "http://127.0.0.1:5173/api/auth";
 
@@ -11,6 +11,18 @@ export function isAshbalIdentity(value, issuer = ASHBAL_ISSUER) {
   return value?.issuer === issuer &&
     typeof value.sub === "string" && Boolean(value.sub.trim()) &&
     typeof value.name === "string" && Boolean(value.name.trim());
+}
+
+export function readAshbalCourses(courses) {
+  if (!Array.isArray(courses)) throw new Error("Ashbal returned an invalid course list.");
+  const ids = new Set();
+  return courses.map(({ id, name }) => {
+    if (typeof id !== "string" || !id.trim() || ids.has(id) || typeof name !== "string" || !name.trim()) {
+      throw new Error("Ashbal returned an invalid course list.");
+    }
+    ids.add(id);
+    return { id, name };
+  });
 }
 
 function singleParam(params, key) {
@@ -70,7 +82,7 @@ async function authorizeWithAshbal({ openBrowser, fetch, signal, scope, issuer =
     const authorization = new URL(`${issuer}/oauth2/authorize`);
     authorization.search = new URLSearchParams({
       response_type: "code",
-      client_id: CLIENT_ID,
+      client_id: ASHBAL_CLIENT_ID,
       redirect_uri: redirect.href,
       scope,
       resource,
@@ -87,7 +99,7 @@ async function authorizeWithAshbal({ openBrowser, fetch, signal, scope, issuer =
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         grant_type: "authorization_code",
-        client_id: CLIENT_ID,
+        client_id: ASHBAL_CLIENT_ID,
         code: authorizationCode,
         redirect_uri: redirect.href,
         code_verifier: verifier,
@@ -95,13 +107,17 @@ async function authorizeWithAshbal({ openBrowser, fetch, signal, scope, issuer =
       }),
     });
     if (!exchange.ok) throw new Error();
-    const { access_token: token } = await exchange.json();
+    const { access_token: token, refresh_token: refreshToken } = await exchange.json();
     if (typeof token !== "string" || !token) throw new Error();
     const response = await fetch(resource, { ...request, headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) throw new Error();
-    const { sub, name } = await response.json();
+    const { sub, name, courses } = await response.json();
     const identity = { issuer, sub, name };
     if (!isAshbalIdentity(identity, issuer)) throw new Error();
+    if (scope === "identity attendance:courses") {
+      identity.courses = readAshbalCourses(courses);
+      if (typeof refreshToken === "string" && refreshToken) identity.courseRefreshToken = refreshToken;
+    }
     attempt.throwIfAborted();
     reply(callback, 200, "Ashbal approved sign-in. Return to Masjid Attendance.");
     return { identity, token };
@@ -118,8 +134,9 @@ async function authorizeWithAshbal({ openBrowser, fetch, signal, scope, issuer =
   }
 }
 
-export async function signInWithAshbal(options) {
-  const { identity } = await authorizeWithAshbal({ ...options, scope: "identity" });
+export async function signInWithAshbal({ includeCourses = false, ...options }) {
+  const scope = includeCourses ? "identity attendance:courses" : "identity";
+  const { identity } = await authorizeWithAshbal({ ...options, scope });
   return identity;
 }
 

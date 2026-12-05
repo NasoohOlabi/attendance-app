@@ -68,7 +68,7 @@ export function createAttendanceStore(file) {
       // The app serializes marks with its scanner and manual attendance lock.
       const date = outboxDay(record.at);
       const records = (await read()).filter((entry) =>
-        entry.owner !== record.owner || entry.studentId !== record.studentId || outboxDay(entry.at) !== date);
+        entry.owner !== record.owner || entry.courseId !== record.courseId || entry.studentId !== record.studentId || outboxDay(entry.at) !== date);
       await atomicWrite(file, JSON.stringify([...records, record]));
     },
   };

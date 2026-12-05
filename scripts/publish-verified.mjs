@@ -30,28 +30,16 @@ const headers = {
   "X-GitHub-Api-Version": "2022-11-28",
 };
 const tag = `v${packageJson.version}`;
-const prerelease = /-[0-9A-Za-z.-]+$/.test(packageJson.version);
-if (/-nightly\.\d+$/.test(packageJson.version)) {
-  // GitHub targets its default branch when electron-builder creates an untagged release.
-  const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" });
-  if (head.status !== 0) throw new Error("Could not determine the nightly build commit.");
-  const sha = head.stdout.trim();
-  let ref = await fetch(`${api}/git/ref/tags/${tag}`, { headers });
-  if (ref.status === 404) {
-    ref = await fetch(`${api}/git/refs`, {
-      method: "POST", headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ ref: `refs/tags/${tag}`, sha }),
-    });
-  }
-  if (!ref.ok || (await ref.json()).object?.sha !== sha) throw new Error(`Nightly tag ${tag} does not point to the build commit.`);
+if (!/^v\d+\.\d+\.\d+$/.test(tag)) throw new Error("The production installer requires a release version.");
+const revisions = spawnSync("git", ["rev-parse", "HEAD", `${tag}^{commit}`], { cwd: root, encoding: "utf8" });
+const [head, tagged] = revisions.stdout.trim().split(/\s+/);
+if (revisions.status !== 0 || !head || head !== tagged) {
+  throw new Error(`Release tag ${tag} must point to the installer build commit.`);
 }
 
-const publishEnv = { ...process.env };
-if (prerelease) publishEnv.EP_PRE_RELEASE = "true";
 const result = spawnSync(process.execPath, [builder, ...args], {
   cwd: root,
   stdio: "inherit",
-  env: publishEnv,
 });
 if (result.error) throw result.error;
 if ((result.status ?? 1) !== 0) process.exit(result.status ?? 1);
@@ -60,7 +48,7 @@ const response = await fetch(`${api}/releases/tags/${tag}`, { headers });
 if (!response.ok) throw new Error(`GitHub release verification failed with HTTP ${response.status}.`);
 const release = await response.json();
 try {
-  if (release.draft || release.prerelease !== prerelease) throw new Error(`Release type does not match ${tag}.`);
+  if (release.draft || release.prerelease) throw new Error(`Expected a production release for ${tag}.`);
   for (const file of files) {
     const name = path.basename(file);
     const size = (await stat(file)).size;

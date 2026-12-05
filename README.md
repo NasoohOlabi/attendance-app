@@ -34,7 +34,7 @@ Open **Settings → Sign in with Ashbal** and approve access in your default bro
 
 **Attendance → Search students** searches this device's roster. Select a student to mark them present, or scan a linked finger. On an unknown scan, choose a student from the list or use **Add a local student** with a name and numeric ID.
 
-Today and Dashboard reflect this device's attendance for the signed-in account. **Undo** removes the selected student from today's attendance. Ashbal's desktop grant provides account identity only. The local roster and marks stay on the device, and the old Bouty queue is left on disk for recovery.
+In Settings, select **Load Ashbal courses** to authorize course access. Attendance and Dashboard share a course picker. Each course has its own marks, and **Local attendance** retains marks made without a course. The fingerprint roster and marks stay on the device. **Undo** removes the selected student from today's attendance.
 
 Turn on **Test mode** in Settings to practice. Turning it off or closing the app discards practice marks and fingerprint changes.
 

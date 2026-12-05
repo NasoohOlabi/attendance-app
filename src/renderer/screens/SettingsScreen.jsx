@@ -62,6 +62,8 @@ export function SettingsScreen({ state, lang, font, switching, onTestMode }) {
             </Button>
             <Button id="sign-out-ashbal" hidden={!ashbal.name} disabled={testMode || busy === "account"}
               onClick={() => perform("account", () => window.attendance.signOutAshbal(), signInError)}><Text>Sign out</Text></Button>
+            <Button id="load-ashbal-courses" hidden={!ashbal.name || ashbal.signingIn} disabled={testMode || Boolean(busy)}
+              onClick={() => perform("account", () => window.attendance.loadAshbalCourses(), signInError)}><Text>Load Ashbal courses</Text></Button>
           </div>
         </Card>
         <fieldset id="persistent-settings" disabled={testMode} aria-label={t("Settings")}>

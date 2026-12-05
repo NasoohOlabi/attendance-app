@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, shell } from "electron";
 import electronUpdater from "electron-updater";
 import { ASHBAL_ISSUER, LOCAL_ASHBAL_ISSUER, createStudentWithAshbal, signInWithAshbal } from "../ashbal-oauth.mjs";
+import { syncAshbalCourses } from "../ashbal-courses.mjs";
 import { attendanceOwner, createAshbalAccountStore, createAttendanceStore, summarizeAttendance } from "../attendance-storage.mjs";
 import { createTestWorkspace, discardTestWorkspace } from "../test-mode.mjs";
 import { developmentConfigOptions, legacyUserDataPath, loadConfig, scannerExeInResources } from "../config.mjs";
@@ -90,6 +91,9 @@ function environmentStores(environment) {
   };
 }
 let ashbalAccount = null;
+let courseSync;
+let attendanceContext = 0;
+let batchOrigin;
 let accountOwner = null;
 let signInAttempt = null;
 let studentCreationAttempt = null;
@@ -102,13 +106,63 @@ function publishAccount(message = "") {
   publish({
     ashbal: {
       name: ashbalAccount?.name || "",
+      courses: ashbalAccount?.courses || [],
+      courseId: ashbalAccount?.courseId || "",
+      attendanceContext,
       signingIn: Boolean(signInAttempt),
       message,
     },
   });
 }
 
+function stopCourseSync() {
+  courseSync?.stop();
+  courseSync = undefined;
+}
+
+function startCourseSync() {
+  stopCourseSync();
+  if (!ashbalAccount?.courseRefreshToken) return;
+  courseSync = syncAshbalCourses({
+    issuer: ashbalIssuer(),
+    refreshToken: ashbalAccount.courseRefreshToken,
+    fetch: (url, options) => net.fetch(url, options),
+    saveRefreshToken: (courseRefreshToken, signal) => exclusive(async () => {
+      signal.throwIfAborted();
+      const account = { ...ashbalAccount, courseRefreshToken };
+      await accountStore.save(account, signal);
+      signal.throwIfAborted();
+      ashbalAccount = account;
+    }),
+    updateCourses: (courses, signal) => exclusive(async () => {
+      signal.throwIfAborted();
+      if (JSON.stringify(ashbalAccount.courses) === JSON.stringify(courses)) return;
+      const courseId = courses.some(({ id }) => id === ashbalAccount.courseId) ? ashbalAccount.courseId : undefined;
+      const account = { ...ashbalAccount, courses, courseId };
+      await accountStore.save(account, signal);
+      signal.throwIfAborted();
+      if (ashbalAccount.courseId === courseId) ashbalAccount = account;
+      else await setAccount(account);
+      publishAccount();
+    }),
+    endAccess: (signal) => exclusive(async () => {
+      signal.throwIfAborted();
+      const { name, sub, issuer } = ashbalAccount;
+      const account = { name, sub, issuer };
+      try { await accountStore.save(account, signal); }
+      finally {
+        if (!signal.aborted) {
+          courseSync = undefined;
+          await setAccount(account);
+          publishAccount("Load Ashbal courses again to restore access.");
+        }
+      }
+    }),
+  });
+}
+
 async function setAccount(identity) {
+  attendanceContext += 1;
   ashbalAccount = identity;
   accountOwner = identity ? attendanceOwner(identity) : null;
   cached = {};
@@ -329,16 +383,18 @@ function lastMatchOf(student, at) {
 async function publishAttendance() {
   const owner = accountOwner;
   const store = testSession?.attendance || attendanceStore;
+  const courseId = ashbalAccount?.courseId;
+  const context = attendanceContext;
   const records = owner ? await store.read() : [];
-  if (store !== (testSession?.attendance || attendanceStore) || owner !== accountOwner) return;
-  const summary = summarizeAttendance(records, owner);
+  if (store !== (testSession?.attendance || attendanceStore) || context !== attendanceContext) return;
+  const summary = summarizeAttendance(records.filter((entry) => entry.courseId === courseId), owner);
   present = summary.present;
   publish(summary);
 }
 
 async function recordAttendance(id, kind, at, name) {
   await (testSession?.attendance || attendanceStore).mark({
-    studentId: id, studentName: name, kind, at, owner: accountOwner,
+    studentId: id, studentName: name, kind, at, owner: accountOwner, courseId: ashbalAccount?.courseId,
   });
   await publishAttendance();
 }
@@ -355,6 +411,7 @@ async function acceptPresent(student, at = new Date().toISOString()) {
 
 async function acceptAbsent(input) {
   if (!accountOwner) return { ok: false, error: "Sign in with Ashbal to record attendance." };
+  if (input?.context !== undefined && input.context !== attendanceContext) return { ok: false, error: "The attendance context changed. Try again." };
   await publishAttendance();
   const person = personOnList(present, input);
   if (!person) return { ok: false, error: "That student is not on today's list." };
@@ -566,9 +623,9 @@ async function handleCapture(config, result, body, gen, scanImage) {
     return;
   }
   await writeFile(pendingPath(config.fingerprintDir), body);
-  index.pending = { capturedAt: new Date().toISOString() };
+  index.pending = { capturedAt: new Date().toISOString(), owner: accountOwner, courseId: ashbalAccount?.courseId };
   await saveIndex(config.fingerprintDir, index);
-  pending = { capturedAt: index.pending.capturedAt };
+  pending = index.pending;
   pause = false;
   console.log("new fingerprint, waiting for a student");
   publish(
@@ -580,6 +637,8 @@ async function handleCapture(config, result, body, gen, scanImage) {
 
 async function oneScan(config, gen) {
   const epoch = printsEpoch;
+  const owner = accountOwner;
+  const courseId = ashbalAccount?.courseId;
   const started = beginScanAttempt({ streak: scanFailStreak });
   scanFailStreak = started.streak;
   if (state.error === SCAN_OUTAGE_MESSAGE) publish({ error: "" }, gen);
@@ -637,6 +696,7 @@ async function oneScan(config, gen) {
   else if (!result.ok) pushTrace({ type: "exited", exitCode: result.exitCode, timedOut: Boolean(result.timedOut), elapsedSeconds }, gen);
   await exclusive(async () => {
     if (switchingMode || gen !== generation || epoch !== printsEpoch) return;
+    if ((owner && owner !== accountOwner) || courseId !== ashbalAccount?.courseId) return;
     if (pending && !collecting) return;
     await handleCapture(config, result, body, gen, scanImage);
   });
@@ -824,6 +884,7 @@ async function addMoreScans() {
     if (!body.length) throw new Error("The saved print is empty.");
     // ponytail: batch stays in memory for this session; a restart drops unassigned scans
     batch = [body];
+    batchOrigin = pending;
     collecting = true;
     clearBatchImages();
     if (allowedImage) {
@@ -943,6 +1004,7 @@ async function assignStudent(student) {
     savedBodies = [uploadBody];
   }
   const savedCount = savedBodies.length;
+  const capture = batchSave ? batchOrigin : pending;
 
   publish({
     phase: "linking",
@@ -970,8 +1032,9 @@ async function assignStudent(student) {
     headline: "Place a finger",
     lastMatch: lastMatchOf(draft, draft.capturedAt),
   };
-  const plan = await acceptPresent(draft).catch((error) => ({ error: error.message }));
-  const extra = markDetail(plan) || "Saved on this computer.";
+  const sameAttendance = (!capture?.owner || capture.owner === accountOwner) && capture?.courseId === ashbalAccount?.courseId;
+  const plan = sameAttendance ? await acceptPresent(draft).catch((error) => ({ error: error.message })) : null;
+  const extra = (plan && markDetail(plan)) || "Saved on this computer.";
   const who = draft.studentId;
   const detail = batchSave
     ? `Saved ${savedCount} scan${savedCount === 1 ? "" : "s"}. ${extra}`
@@ -1156,6 +1219,7 @@ async function changeLocalEnvironment(environment) {
 
     const gen = advanceScannerGeneration();
     await loopDone;
+    stopCourseSync();
     localEnvironment = environment;
     ({ accountStore, attendanceStore } = stores);
     currentConfig = config;
@@ -1164,6 +1228,7 @@ async function changeLocalEnvironment(environment) {
     clearBatchImages();
     scanFailStreak = 0;
     await setAccount(identity);
+    startCourseSync();
     publishAccount();
     pause = false;
     await resumeScanner(config, gen, { localEnvironment, restorePendingScan: true, trace: [], scanImage: "" });
@@ -1244,7 +1309,7 @@ function registerIpc() {
     return modeRequest;
   });
   ipcMain.handle("getState", () => state);
-  const liveSettings = new Set(["saveConfig", "signInAshbal", "signOutAshbal", "updateAction"]);
+  const liveSettings = new Set(["saveConfig", "signInAshbal", "loadAshbalCourses", "signOutAshbal", "updateAction"]);
   function handle(channel, handler) {
     ipcMain.handle(channel, (...args) => {
       if (switchingMode || quitRequested) return { ok: false, error: modeBusy };
@@ -1254,8 +1319,12 @@ function registerIpc() {
       return request.finally(() => activeRequests.delete(request));
     });
   }
-  handle("signInAshbal", async () => {
-    if (signInAttempt || ashbalAccount || state.phase !== "config") return;
+  async function authorizeAshbal(includeCourses) {
+    if (signInAttempt || includeCourses !== Boolean(ashbalAccount) || state.phase !== "config") return;
+    if (includeCourses && courseSync) {
+      courseSync.refresh();
+      return;
+    }
     const attempt = new AbortController();
     signInAttempt = attempt;
     publishAccount();
@@ -1263,15 +1332,21 @@ function registerIpc() {
     try {
       const identity = await signInWithAshbal({
         issuer: ashbalIssuer(),
+        includeCourses,
         openBrowser: (url) => shell.openExternal(url),
         fetch: (url, options) => net.fetch(url, options),
         signal: attempt.signal,
       });
       await exclusive(async () => {
         attempt.signal.throwIfAborted();
-        try { await accountStore.save(identity, attempt.signal); }
+        if (includeCourses && identity.sub !== ashbalAccount.sub) {
+          throw new Error("Choose the same Ashbal account you use in this app.");
+        }
+        const account = includeCourses && identity.courses.length ? { ...identity, courseId: identity.courses[0].id } : identity;
+        try { await accountStore.save(account, attempt.signal); }
         catch { throw new Error("Could not save the Ashbal account on this device."); }
-        await setAccount(identity);
+        await setAccount(account);
+        startCourseSync();
       });
     } catch (error) {
       if (!attempt.signal.aborted) message = error.message;
@@ -1279,12 +1354,35 @@ function registerIpc() {
       signInAttempt = null;
       publishAccount(message);
     }
+  }
+  handle("signInAshbal", () => authorizeAshbal(false));
+  handle("loadAshbalCourses", () => authorizeAshbal(true));
+  handle("selectAshbalCourse", async (_event, courseId) => {
+    if (typeof courseId !== "string") return { ok: false, error: "Choose an Ashbal course." };
+    try {
+      return await exclusive(async () => {
+        if (!ashbalAccount || state.phase !== "ready" || pending || collecting) {
+          return { ok: false, error: "Finish the current scan before changing courses." };
+        }
+        if (courseId && !ashbalAccount.courses?.some(({ id }) => id === courseId)) {
+          return { ok: false, error: "Choose an Ashbal course." };
+        }
+        const account = { ...ashbalAccount, courseId: courseId || undefined };
+        await accountStore.save(account);
+        await setAccount(account);
+        publishAccount();
+        return { ok: true };
+      });
+    } catch {
+      return { ok: false, error: "Could not save the selected course." };
+    }
   });
   handle("cancelAshbalSignIn", () => signInAttempt?.abort());
   handle("signOutAshbal", () => exclusive(async () => {
     if (signInAttempt || state.phase !== "config") return;
     try {
       await accountStore.clear();
+      stopCourseSync();
       await setAccount(null);
       publishAccount();
     } catch {
@@ -1524,9 +1622,10 @@ function registerIpc() {
       return { ok: false, error: err.message };
     }
   });
-  handle("markPresent", async (_event, id) => {
+  handle("markPresent", async (_event, id, context) => {
     try {
       return await exclusive(async () => {
+        if (context !== undefined && context !== attendanceContext) throw new Error("The attendance context changed. Try again.");
         if (!currentConfig) throw new Error("The app is still starting.");
         const student = (await localStudents(currentConfig)).find((entry) => entry.studentId === id);
         if (!student) throw new Error("Choose a student from the list.");
@@ -1607,6 +1706,7 @@ if (!app.requestSingleInstanceLock()) {
         ({ accountStore, attendanceStore } = environmentStores(localEnvironment));
         state.localEnvironment = localEnvironment;
         await setAccount(await accountStore.read());
+        startCourseSync();
         publishAccount();
       } catch {
         publishAccount("The saved Ashbal account could not be opened.");
@@ -1617,6 +1717,7 @@ if (!app.requestSingleInstanceLock()) {
         await startLoop();
       } finally {
         if (appRunning) await createWindow();
+        win?.on("focus", () => courseSync?.refresh());
       }
       if (app.isPackaged) {
         const checkInBackground = () => void checkForUpdates({ background: true });
@@ -1648,6 +1749,7 @@ if (!app.requestSingleInstanceLock()) {
   advanceScannerGeneration();
     signInAttempt?.abort();
     studentCreationAttempt?.abort();
+    stopCourseSync();
     Promise.allSettled([identifyPromise, loopDone, lock, ...activeRequests, modeRequest]).then(async () => {
       await stopScannerWorker();
       if (testSession) await discardTestWorkspace(app.getPath("userData"));

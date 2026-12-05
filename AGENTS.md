@@ -57,7 +57,7 @@ The place cue is an inline SVG of a finger and the sensor (`#place`):
 
 ## Sign-in and attendance
 
-Use the default browser and Ashbal's registered desktop client. Keep the loopback listener, code verifier and identity token in the main process. The selected data environment controls the Ashbal issuer and local storage. Production is the default. Discard the token after identity lookup. Windows safeStorage protects the saved Ashbal identity in the Masjid config directory. Local attendance is keyed by issuer and subject. Sign-out clears the local identity.
+Use the default browser and Ashbal's registered desktop client. Keep the loopback listener, verifier and OAuth tokens in the main process. The selected data environment controls the Ashbal issuer and local storage. Production is the default. Windows safeStorage protects the saved identity and optional rotating course grant. Local attendance is scoped to the account and selected course. Sign-out clears the local identity and grant.
 
 Use the fingerprint index as the local roster. Preserve existing student IDs and primary template names, including legacy Bouty links. Match numbered copies and keep earlier samples when enrolling. The configured Google Sheets fingerprint tab is an append-only backup of linked samples. Keep Google credentials in the main process.
 

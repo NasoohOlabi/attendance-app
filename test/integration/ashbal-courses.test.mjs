@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { EventEmitter, once } from "node:events";
+import { test } from "node:test";
+import { syncAshbalCourses } from "../../src/ashbal-courses.mjs";
+
+const first = [{ id: "course-a", name: "First course" }];
+const second = [{ id: "course-b", name: "Second course" }];
+
+class CourseSocket extends EventEmitter {
+  active = false;
+  connect() {
+    this.active = true;
+    this.emit("connect");
+  }
+  disconnect() {
+    this.active = false;
+  }
+}
+
+test("Ashbal refresh persists the rotated grant and coalesces live course changes", { timeout: 3000 }, async (t) => {
+  const socket = new CourseSocket();
+  const events = new EventEmitter();
+  const reads = [];
+  let grant;
+  let hold;
+  let courses = first;
+  const sync = syncAshbalCourses({
+    refreshToken: "synthetic-refresh-start",
+    fetch: async (url, request) => {
+      if (url.endsWith("/token")) {
+        assert.equal(request.body.get("grant_type"), "refresh_token");
+        assert.equal(request.body.get("refresh_token"), "synthetic-refresh-start");
+        return Response.json({ access_token: "synthetic-bearer", refresh_token: "synthetic-refresh-next", expires_in: 300 });
+      }
+      assert.ok(url.endsWith("/attendance-courses"));
+      assert.equal(grant, "synthetic-refresh-next");
+      assert.equal(request.headers.Authorization, "Bearer synthetic-bearer");
+      const snapshot = courses;
+      reads.push(snapshot);
+      events.emit("read", reads.length);
+      if (hold) await hold;
+      return Response.json({ courses: snapshot });
+    },
+    saveRefreshToken: (value) => { grant = value; },
+    updateCourses: (value) => events.emit("update", value),
+    endAccess: () => assert.fail("Access should still be valid"),
+    connect: (url, options) => {
+      assert.equal(new URL(url).pathname, "/");
+      assert.deepEqual(options.auth, { token: "synthetic-bearer" });
+      assert.equal(options.extraHeaders.Authorization, "Bearer synthetic-bearer");
+      return socket;
+    },
+  });
+  t.after(() => sync.stop());
+  // Keep the test process alive while the application's unref'ed timer runs.
+  const keepAlive = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(keepAlive));
+  assert.deepEqual(await once(events, "update"), [first]);
+  assert.deepEqual(await once(events, "update"), [first]); // Reconcile on socket connect.
+
+  const paused = Promise.withResolvers();
+  hold = paused.promise;
+  const read = once(events, "read");
+  socket.emit("workspace:changed");
+  socket.emit("workspace:changed");
+  assert.deepEqual(await read, [3]);
+  courses = second;
+  socket.emit("workspace:changed");
+  socket.emit("workspace:changed");
+  hold = undefined;
+  paused.resolve();
+  assert.deepEqual(await once(events, "update"), [first]);
+  assert.deepEqual(await once(events, "update"), [second]);
+  assert.deepEqual(reads, [first, first, first, second]);
+  sync.stop();
+  assert.equal(socket.active, false);
+  assert.equal(socket.listenerCount("workspace:changed"), 0);
+});
+
+test("a revoked Ashbal grant ends access without starting a socket", { timeout: 1500 }, async (t) => {
+  const keepAlive = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(keepAlive));
+  const ended = Promise.withResolvers();
+  const sync = syncAshbalCourses({
+    refreshToken: "synthetic-revoked-refresh",
+    fetch: async () => Response.json({ error: "invalid_grant" }, { status: 400 }),
+    saveRefreshToken: () => assert.fail("A denied token should not be saved"),
+    updateCourses: () => assert.fail("A denied request should not update courses"),
+    endAccess: ended.resolve,
+    connect: () => assert.fail("A denied token should not start a socket"),
+  });
+  t.after(() => sync.stop());
+  await ended.promise;
+});
