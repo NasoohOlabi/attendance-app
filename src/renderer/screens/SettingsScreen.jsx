@@ -37,7 +37,7 @@ export function SettingsScreen({ state, lang, font, switching, onTestMode }) {
       </PageHeading>
       <div className="settings-page">
         {localEnvironment && <Card className="setting-card">
-          <h2 id="local-environment-label"><Text>Local environment</Text></h2>
+          <h2 id="local-environment-label"><Text>Ashbal environment</Text></h2>
           <div className="choices" role="group" aria-labelledby="local-environment-label">
             {Object.entries({ prod: "Prod", dev: "Dev" }).map(([id, label]) => (
               <Button key={id} id={`local-${id}`} aria-pressed={localEnvironment === id}
@@ -47,7 +47,7 @@ export function SettingsScreen({ state, lang, font, switching, onTestMode }) {
               </Button>
             ))}
           </div>
-          <p className="detail"><Text>Dev keeps its own sign-in, student list, fingerprints and attendance.</Text></p>
+          <p className="detail"><Text>Dev signs in to local Ashbal and keeps app data separate.</Text></p>
         </Card>}
         <Card id="ashbal-fields" className="setting-card">
           <h2><Text>Ashbal account</Text></h2>

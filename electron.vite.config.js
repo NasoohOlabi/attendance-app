@@ -22,7 +22,7 @@ export default defineConfig({
     build: { minify: "esbuild" },
     server: {
       host: "127.0.0.1",
-      port: 5173,
+      port: 5174,
       strictPort: true,
       cors: { origin: /^(file:\/\/|null)$/ },
       fs: { allow: [fileURLToPath(new URL("./src/renderer", import.meta.url))] },

@@ -33,7 +33,7 @@ The original working history contains vendor DLLs. Publish from a new filtered c
 
 ## Stack
 
-Node ESM, Bun, electron-vite (Vite 6), Electron 44, React and Radix. `bun dev` serves the renderer at `http://127.0.0.1:5173/` and opens the window. Run `bun run test` for unit and integration tests and `bun run test:e2e` for Electron tests.
+Node ESM, Bun, electron-vite (Vite 6), Electron 44, React and Radix. `bun dev` serves the renderer at `http://127.0.0.1:5174/` and opens the window. Run `bun run test` for unit and integration tests and `bun run test:e2e` for Electron tests.
 
 - Main process: `src/main/index.js`
 - Preload: `src/preload/`

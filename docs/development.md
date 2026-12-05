@@ -1,6 +1,6 @@
 # Development
 
-Start with the Windows setup in the [README](../README.md#set-up-development). `bun dev` shares the installed profile and scanner. Choose **Dev** in **Settings → Local environment** for a persistent separate sign-in, roster, fingerprint store and attendance history. Use Test mode for practice with your connected reader. The Electron tests use an isolated profile, a simulated scanner and mock Ashbal OAuth and Sheets services.
+Start with the Windows setup in the [README](../README.md#set-up-development). `bun dev` shares the installed profile and scanner. Choose **Dev** in **Settings → Ashbal environment** to sign in to local Ashbal and use separate data. Use Test mode for practice with your connected reader. The Electron tests use an isolated profile, a simulated scanner and mock Ashbal OAuth and Sheets services.
 
 ## Parallel worktrees
 
@@ -16,7 +16,7 @@ Each run builds its own worktree and starts Electron with a temporary profile, s
 
 For bilingual screenshots, run `bun run test:e2e ui-evidence.spec.mjs`. Playwright captures the rendered page directly, so another window can cover Electron without appearing in the PNG. By default, screenshots go to `test-results` in the current worktree. If exporting via `ATTENDANCE_UI_EVIDENCE`, assign a different directory to each run because screenshot filenames repeat.
 
-Use one live `bun dev` session at a time. It binds port `5173`, shares the installed app's profile, and can access the physical scanner. Wait for the active capture to finish before switching worktrees or running scanner diagnostics.
+Use one live `bun dev` session at a time. It binds port `5174`, shares the installed app's profile, and can access the physical scanner. Local Ashbal uses port `5173`. Wait for the active capture to finish before switching worktrees or running scanner diagnostics.
 
 ## Where to make a change
 

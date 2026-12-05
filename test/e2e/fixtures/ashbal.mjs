@@ -2,15 +2,16 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
 export function mockAshbal(net, shell) {
-  const issuer = "https://albouti.up.railway.app/api/auth";
-  const resource = issuer + "/oauth2/userinfo";
+  const issuers = ["https://albouti.up.railway.app/api/auth", "http://127.0.0.1:5173/api/auth"];
   const fetch = net.fetch.bind(net);
+  let issuer, resource;
   let authorization;
   let subject;
   globalThis.ashbalTestLaunches = 0;
   globalThis.ashbalTestExchanges = 0;
   globalThis.ashbalTestSubject = "test-account";
   globalThis.ashbalTestStudentRequests = [];
+  globalThis.ashbalTestStudentIssuer = null;
   globalThis.ashbalComplete = async (overrides = {}) => {
     const callback = new URL(authorization.get("redirect_uri"));
     callback.search = new URLSearchParams({ code: "synthetic-code", state: authorization.get("state"), iss: issuer, ...overrides });
@@ -22,7 +23,9 @@ export function mockAshbal(net, shell) {
   shell.openExternal = async (href) => {
     if (process.env.ATTENDANCE_E2E_ASHBAL_OFFLINE) throw new Error("Ashbal is offline in this fixture.");
     const url = new URL(href);
-    assert.equal(url.origin + url.pathname, issuer + "/oauth2/authorize");
+    issuer = issuers.find((candidate) => url.origin + url.pathname === candidate + "/oauth2/authorize");
+    assert.ok(issuer, "Expected an Ashbal authorization endpoint");
+    resource = issuer + "/oauth2/userinfo";
     authorization = url.searchParams;
     const callback = new URL(authorization.get("redirect_uri"));
     assert.equal(callback.hostname, "127.0.0.1");
@@ -57,7 +60,9 @@ export function mockAshbal(net, shell) {
     }
     if (url === resource) {
       assert.equal(options.headers.Authorization, "Bearer synthetic-identity-token");
-      return Response.json({ sub: subject, name: subject === "test-account" ? "Ashbal Example" : "Other Account" });
+      const name = issuer === issuers[1] ? "Ashbal Dev Example" :
+        subject === "test-account" ? "Ashbal Example" : "Other Account";
+      return Response.json({ sub: subject, name });
     }
     if (url === issuer + "/oauth2/attendance-students") {
       assert.equal(authorization.get("scope"), "identity attendance:students");
@@ -66,6 +71,7 @@ export function mockAshbal(net, shell) {
       assert.equal(options.credentials, "omit");
       const student = JSON.parse(options.body);
       globalThis.ashbalTestStudentRequests.push(student);
+      globalThis.ashbalTestStudentIssuer = issuer;
       const status = globalThis.ashbalTestStudentError;
       return status ? Response.json({}, { status }) : Response.json(student);
     }

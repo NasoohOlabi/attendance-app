@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, shell } from "electron";
 import electronUpdater from "electron-updater";
-import { createStudentWithAshbal, signInWithAshbal } from "../ashbal-oauth.mjs";
+import { ASHBAL_DEV_ISSUER, ASHBAL_ISSUER, createStudentWithAshbal, signInWithAshbal } from "../ashbal-oauth.mjs";
 import { attendanceOwner, createAshbalAccountStore, createAttendanceStore, summarizeAttendance } from "../attendance-storage.mjs";
 import { createTestWorkspace, discardTestWorkspace } from "../test-mode.mjs";
 import { developmentConfigOptions, legacyUserDataPath, loadConfig, scannerExeInResources, updateChannelPreferencePath } from "../config.mjs";
@@ -78,10 +78,14 @@ const updateState = {
 const masjidDir = path.join(homedir(), "Masjid");
 let { accountStore, attendanceStore } = environmentStores(localEnvironment);
 
+function ashbalIssuer(environment = localEnvironment) {
+  return environment === "dev" ? ASHBAL_DEV_ISSUER : ASHBAL_ISSUER;
+}
+
 function environmentStores(environment) {
   const dir = path.join(masjidDir, environment === "dev" ? "dev" : "v1", "config");
   return {
-    accountStore: createAshbalAccountStore(path.join(dir, "ashbal-account.enc"), safeStorage),
+    accountStore: createAshbalAccountStore(path.join(dir, "ashbal-account.enc"), safeStorage, ashbalIssuer(environment)),
     attendanceStore: createAttendanceStore(path.join(dir, "local-attendance.json")),
   };
 }
@@ -1283,6 +1287,7 @@ function registerIpc() {
     let message = "";
     try {
       const identity = await signInWithAshbal({
+        issuer: ashbalIssuer(),
         openBrowser: (url) => shell.openExternal(url),
         fetch: (url, options) => net.fetch(url, options),
         signal: attempt.signal,
@@ -1368,6 +1373,7 @@ function registerIpc() {
           }
           pending.ashbalStudent = { owner: accountOwner, id: studentId, name };
           const student = await createStudentWithAshbal({
+            issuer: ashbalIssuer(),
             account: ashbalAccount,
             student: { studentId, studentName: name },
             openBrowser: (url) => shell.openExternal(url),
