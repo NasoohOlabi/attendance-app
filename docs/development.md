@@ -1,6 +1,6 @@
 # Development
 
-Start with the Windows setup in the [README](../README.md#set-up-development). `bun dev` uses your installed profile, credentials, scanner and queue. Use Test mode for practice with your connected reader. The Electron tests use an isolated profile, a simulated scanner and mock Ashbal OAuth and Sheets services.
+Start with the Windows setup in the [README](../README.md#set-up-development). `bun dev` shares the installed profile and scanner. Choose **Dev** in **Settings → Local environment** for a persistent separate sign-in, roster, fingerprint store and attendance history. Use Test mode for practice with your connected reader. The Electron tests use an isolated profile, a simulated scanner and mock Ashbal OAuth and Sheets services.
 
 ## Parallel worktrees
 

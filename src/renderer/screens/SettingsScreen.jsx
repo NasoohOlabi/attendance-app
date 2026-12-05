@@ -12,7 +12,7 @@ export function SettingsScreen({ state, lang, font, switching, onTestMode }) {
   const [path, setPath] = useState(state.config?.zk4500Cli || "");
   const [channel, setChannel] = useState(state.config?.updateChannel || "stable");
   const [busy, setBusy] = useState("");
-  const { config, ashbal = {}, testMode } = state;
+  const { config, ashbal = {}, testMode, localEnvironment } = state;
 
   async function perform(name, action, fallback) {
     setBusy(name);
@@ -36,6 +36,19 @@ export function SettingsScreen({ state, lang, font, switching, onTestMode }) {
         <p className="app-version"><Text>Version</Text> <strong id="app-version" dir="ltr">{state.appVersion || state.update?.version || "—"}</strong></p>
       </PageHeading>
       <div className="settings-page">
+        {localEnvironment && <Card className="setting-card">
+          <h2 id="local-environment-label"><Text>Local environment</Text></h2>
+          <div className="choices" role="group" aria-labelledby="local-environment-label">
+            {Object.entries({ prod: "Prod", dev: "Dev" }).map(([id, label]) => (
+              <Button key={id} id={`local-${id}`} aria-pressed={localEnvironment === id}
+                disabled={Boolean(busy || testMode || switching || ashbal.signingIn)}
+                onClick={() => perform("environment", () => window.attendance.setLocalEnvironment(id), "Could not change the local environment.")}>
+                <Text>{label}</Text>
+              </Button>
+            ))}
+          </div>
+          <p className="detail"><Text>Dev keeps its own sign-in, student list, fingerprints and attendance.</Text></p>
+        </Card>}
         <Card id="ashbal-fields" className="setting-card">
           <h2><Text>Ashbal account</Text></h2>
           <p id="ashbal-status" className="detail" role="status">{t(ashbal.message ||

@@ -26,10 +26,11 @@ import {
 const mainDir = path.dirname(fileURLToPath(import.meta.url));
 const { autoUpdater } = electronUpdater;
 let testSession = null;
+let localEnvironment = "prod";
 let switchingMode = false;
 let modeRequest = null;
 const activeRequests = new Set();
-startAppLog(undefined, () => !testSession);
+startAppLog(undefined, () => !testSession && localEnvironment === "prod");
 
 const UPDATE_CHECK_ERROR = "Update check failed.";
 const UPDATE_DOWNLOAD_ERROR = "Update download failed.";
@@ -74,9 +75,16 @@ const updateState = {
   progress: 0,
   error: "",
 };
-const dataDir = path.join(homedir(), "Masjid", "v1", "config");
-const accountStore = createAshbalAccountStore(path.join(dataDir, "ashbal-account.enc"), safeStorage);
-const attendanceStore = createAttendanceStore(path.join(dataDir, "local-attendance.json"));
+const masjidDir = path.join(homedir(), "Masjid");
+let { accountStore, attendanceStore } = environmentStores(localEnvironment);
+
+function environmentStores(environment) {
+  const dir = path.join(masjidDir, environment === "dev" ? "dev" : "v1", "config");
+  return {
+    accountStore: createAshbalAccountStore(path.join(dir, "ashbal-account.enc"), safeStorage),
+    attendanceStore: createAttendanceStore(path.join(dir, "local-attendance.json")),
+  };
+}
 let ashbalAccount = null;
 let accountOwner = null;
 let signInAttempt = null;
@@ -112,6 +120,7 @@ async function localStudents(config) {
 let state = {
   appVersion: app.getVersion(),
   testMode: false,
+  localEnvironment: app.isPackaged ? null : localEnvironment,
   phase: "ready",
   headline: "Place a finger",
   detail: "Listening",
@@ -294,6 +303,11 @@ function publicConfig(config) {
   return { zk4500Cli: config.zk4500Cli, fingerprintDir: config.fingerprintDir, updateChannel: config.updateChannel };
 }
 
+function environmentConfig(config, environment = localEnvironment) {
+  if (environment === "prod") return config;
+  return { ...config, fingerprintDir: path.join(masjidDir, "dev", "fingerprints"), fingerprintSheetGid: null };
+}
+
 async function writeConfigFile(config, patch) {
   let file = {};
   try {
@@ -418,6 +432,11 @@ function clearBatchImages() {
   batchTokens = [];
 }
 
+function scanImageDirectory() {
+  return testSession?.root || (localEnvironment === "dev"
+    ? path.join(masjidDir, "dev", "scans") : app.getPath("userData"));
+}
+
 /** Serves a stored scan only. The URL picks a slot; it never names a filesystem path. */
 function printFile(raw) {
   let name = "";
@@ -437,7 +456,7 @@ async function keepScanImage(source) {
     allowedImage = "";
     return "";
   }
-  const dest = path.join(testSession?.root || app.getPath("userData"), "last-scan.jpg");
+  const dest = path.join(scanImageDirectory(), "last-scan.jpg");
   await mkdir(path.dirname(dest), { recursive: true });
   await copyFile(source, dest);
   allowedImage = dest;
@@ -446,7 +465,7 @@ async function keepScanImage(source) {
 
 async function rememberBatchImage(source) {
   if (!source) return;
-  const dir = path.join(testSession?.root || app.getPath("userData"), "batch-scans");
+  const dir = path.join(scanImageDirectory(), "batch-scans");
   await mkdir(dir, { recursive: true });
   const dest = path.join(dir, `${batchImages.length}.jpg`);
   await copyFile(source, dest);
@@ -666,7 +685,7 @@ async function runLoop(config, gen) {
 }
 
 function requestPrintBackup() {
-  if (testSession) return;
+  if (testSession || localEnvironment === "dev") return;
   printBackupPending = true;
   void syncPrintBackup();
 }
@@ -713,7 +732,7 @@ async function startLoop() {
 
   let config;
   try {
-    config = await applyUpdateChannelPreference(loadConfig(configOptions()));
+    config = await applyUpdateChannelPreference(environmentConfig(loadConfig(configOptions())));
   } catch (err) {
     publish({
       phase: "ready",
@@ -1133,6 +1152,51 @@ function rememberScreen() {
 
 const modeBusy = "Changing test mode. Wait for the scanner to finish.";
 
+async function changeLocalEnvironment(environment) {
+  if (app.isPackaged || (environment !== "prod" && environment !== "dev")) {
+    return { ok: false, error: "Choose Prod or Dev in the development app." };
+  }
+  if (testSession || state.phase !== "config" || !currentConfig) {
+    return { ok: false, error: "Open Settings and exit test mode to change environments." };
+  }
+  if (signInAttempt) return { ok: false, error: "Finish Ashbal sign-in first." };
+  if (environment === localEnvironment) return { ok: true };
+
+  switchingMode = true;
+  try {
+    await Promise.allSettled([...activeRequests, identifyPromise]);
+    await lock;
+    if (pending || collecting) return { ok: false, error: "Finish or discard the current enrollment before changing environments." };
+
+    const config = await applyUpdateChannelPreference(environmentConfig(loadConfig(configOptions()), environment));
+    const stores = environmentStores(environment);
+    const identity = await stores.accountStore.read();
+    await writeLog(config.fingerprintDir, await loadIndex(config.fingerprintDir));
+    if (quitRequested) return { ok: false };
+    await writeConfigFile(config, { localEnvironment: environment });
+
+    const gen = advanceScannerGeneration();
+    await loopDone;
+    localEnvironment = environment;
+    ({ accountStore, attendanceStore } = stores);
+    currentConfig = config;
+    savedScreen = null;
+    allowedImage = "";
+    clearBatchImages();
+    scanFailStreak = 0;
+    await setAccount(identity);
+    publishAccount();
+    pause = false;
+    await resumeScanner(config, gen, { localEnvironment, restorePendingScan: true, trace: [], scanImage: "" });
+    requestPrintBackup();
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  } finally {
+    switchingMode = false;
+  }
+}
+
 async function changeTestMode(enabled) {
   if (typeof enabled !== "boolean" || switchingMode) return { ok: false, error: modeBusy };
   if (signInAttempt) return { ok: false, error: "Finish Ashbal sign-in first." };
@@ -1190,6 +1254,11 @@ async function changeTestMode(enabled) {
 }
 
 function registerIpc() {
+  ipcMain.handle("setLocalEnvironment", (_event, environment) => {
+    if (switchingMode || quitRequested) return { ok: false, error: "An environment change is already in progress." };
+    modeRequest = changeLocalEnvironment(environment);
+    return modeRequest;
+  });
   ipcMain.handle("setTestMode", (_event, enabled) => {
     if (switchingMode || quitRequested) return { ok: false, error: modeBusy };
     modeRequest = changeTestMode(enabled);
@@ -1558,6 +1627,11 @@ if (!app.requestSingleInstanceLock()) {
       state.appVersion = app.getVersion();
       setupAutoUpdater();
       try {
+        if (!app.isPackaged) {
+          localEnvironment = loadConfig(configOptions()).localEnvironment;
+          ({ accountStore, attendanceStore } = environmentStores(localEnvironment));
+          state.localEnvironment = localEnvironment;
+        }
         await setAccount(await accountStore.read());
         publishAccount();
       } catch {

@@ -12,6 +12,7 @@
     "cancel confirmation drops pending scans and keeps prints already enrolled",
     "declined and cancelled Ashbal sign-ins leave the app signed out",
     "deleting one student's fingerprints preserves the other student's local files",
+    "Dev keeps a separate roster and attendance across switches and restarts",
     "Done saves three kept scans as separate files locally",
     "each Arabic font is selectable and the latest choice survives restart",
     "enrollment and inventory agree on counts for legacy primaries with nested names",

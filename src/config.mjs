@@ -126,6 +126,7 @@ export function loadConfig(options = {}) {
     logSheetGid: pickGid(env.LOG_SHEET_GID, file.logSheetGid, DEFAULTS.logSheetGid),
     fingerprintSheetGid: pickGid(env.FINGERPRINT_SHEET_GID, file.fingerprintSheetGid, DEFAULTS.fingerprintSheetGid),
     fingerprintDir,
+    localEnvironment: file.localEnvironment === "dev" ? "dev" : "prod",
     zk4500Cli,
     scannerLauncher,
     scanTimeoutSeconds: positiveNumber(
