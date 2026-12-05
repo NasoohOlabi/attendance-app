@@ -1,8 +1,11 @@
-import { access, readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "./fixtures/app.mjs";
 
 test.use({ fixtureOptions: { signedIn: false } });
+
+const legacyIssuer = "https://ashbal.up.railway.app/api/auth";
 
 test("Ashbal sign-in shows restart guidance when the main process lacks the handler", async ({ app }) => {
   await app.electron.evaluate(({ ipcMain }) => ipcMain.removeHandler("signInAshbal"));
@@ -23,6 +26,7 @@ test("Ashbal browser sign-in validates the callback and persists only local iden
   await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalTestLaunches)).toBe(1);
   expect(await app.electron.evaluate(() => globalThis.ashbalComplete({ state: "wrong-state" }))).toBe(400);
   expect(await app.electron.evaluate(() => globalThis.ashbalComplete({ iss: "https://invalid.example/api/auth" }))).toBe(400);
+  expect(await app.electron.evaluate((iss) => globalThis.ashbalComplete({ iss }), legacyIssuer)).toBe(400);
   expect(await app.electron.evaluate(() => globalThis.ashbalTestExchanges)).toBe(0);
   expect(await app.electron.evaluate(() => globalThis.ashbalComplete())).toBe(200);
   await expect(page.locator("#ashbal-name")).toHaveText("Ashbal Example");
@@ -33,8 +37,12 @@ test("Ashbal browser sign-in validates the callback and persists only local iden
   expect(encrypted.includes("test-account")).toBe(false);
   expect(await app.electron.evaluate(async ({ safeStorage }, bytes) => {
     const decrypted = await safeStorage.decryptStringAsync(Buffer.from(bytes));
-    return Object.keys(JSON.parse(decrypted.result)).sort();
-  }, [...encrypted])).toEqual(["issuer", "name", "sub"]);
+    return JSON.parse(decrypted.result);
+  }, [...encrypted])).toEqual({
+    issuer: "https://albouti.up.railway.app/api/auth",
+    name: "Ashbal Example",
+    sub: "test-account",
+  });
 
   await app.restart();
   await app.page.locator("#settings").click();
@@ -66,7 +74,7 @@ test("declined and cancelled Ashbal sign-ins leave the app signed out", async ({
 });
 
 test("local attendance stays with the Ashbal account that recorded it", async ({ app }) => {
-  const { page } = app;
+  let { page } = app;
   const openSettings = () => page.locator("#settings").click();
   const signIn = async (name) => {
     await page.locator("#sign-in-ashbal").click();
@@ -85,6 +93,23 @@ test("local attendance stays with the Ashbal account that recorded it", async ({
   await page.locator("#manual-list").getByRole("button", { name: /Website Student/ }).click();
   await page.locator("#confirm-ok").click();
   await expect(page.locator("#today-count")).toHaveText("1");
+
+  const configDir = path.join(app.home, "Masjid/v1/config");
+  const legacyOwner = createHash("sha256").update(JSON.stringify([legacyIssuer, "test-account"])).digest("hex");
+  const records = JSON.parse(await readFile(path.join(configDir, "local-attendance.json"), "utf8"));
+  expect(records).toEqual([expect.objectContaining({ owner: legacyOwner })]);
+  const legacyAccount = { issuer: legacyIssuer, sub: "test-account", name: "Old Ashbal Profile" };
+  const encrypted = await app.electron.evaluate(
+    async ({ safeStorage }, account) => [...await safeStorage.encryptStringAsync(JSON.stringify(account))],
+    legacyAccount,
+  );
+  await writeFile(path.join(configDir, "ashbal-account.enc"), Buffer.from(encrypted));
+  await app.restart();
+  page = app.page;
+  await expect(page.locator("#today-list")).toContainText("Website Student");
+  expect((await app.state()).ashbal.name).toBe("Old Ashbal Profile");
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestLaunches)).toBe(0);
+
   await signOut();
   await app.electron.evaluate(() => { globalThis.ashbalTestSubject = "other-account"; });
   await signIn("Other Account");

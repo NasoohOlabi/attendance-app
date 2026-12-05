@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, shell } from "electron";
 import electronUpdater from "electron-updater";
 import { createStudentWithAshbal, signInWithAshbal } from "../ashbal-oauth.mjs";
-import { createAshbalAccountStore, createAttendanceStore, summarizeAttendance } from "../attendance-storage.mjs";
+import { attendanceOwner, createAshbalAccountStore, createAttendanceStore, summarizeAttendance } from "../attendance-storage.mjs";
 import { createTestWorkspace, discardTestWorkspace } from "../test-mode.mjs";
 import { developmentConfigOptions, legacyUserDataPath, loadConfig, scannerExeInResources, updateChannelPreferencePath } from "../config.mjs";
 import { createCredentialStore, credentialFile } from "../credentials.mjs";
@@ -15,7 +15,7 @@ import { appLogFile, startAppLog } from "../log.mjs";
 import { backupPrints, readPrintBackup } from "../print-backup.mjs";
 import { updaterChannel, updaterErrorDetails, updaterInfoDetails, updaterShouldOffer } from "../update.mjs";
 import { appendScanTrace, beginScanAttempt, mergeCapturedFiles, planScanRetry, runIdentify, stopScannerWorker, SCAN_OUTAGE_MESSAGE, SCAN_RETRY_PAUSE_MS } from "../scan.mjs";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   canonicalAshbalStudentId, canonicalPrintStudentId, captureScreen, clearFingerprints,
   dropPrintEnrollment, fuzzyStudents, loadIndex, pendingPath, personOnList,
@@ -98,7 +98,7 @@ function publishAccount(message = "") {
 
 async function setAccount(identity) {
   ashbalAccount = identity;
-  accountOwner = identity ? createHash("sha256").update(JSON.stringify([identity.issuer, identity.sub])).digest("hex") : null;
+  accountOwner = identity ? attendanceOwner(identity) : null;
   cached = {};
   publish({ lastMatch: null, present: [], dashboard: [] });
   await publishAttendance().catch(() => publish({ error: "Could not read local attendance." }));
