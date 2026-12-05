@@ -4,9 +4,9 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { developmentConfigOptions, legacyUserDataPath, LEGACY_USER_DATA_DIR, loadConfig, requireGoogleConfig, updateChannelPreferencePath } from "../src/config.mjs";
+import { developmentConfigOptions, legacyUserDataPath, LEGACY_USER_DATA_DIR, loadConfig, requireGoogleConfig } from "../src/config.mjs";
 import { appendAppLog, appLogFile, appLogLine } from "../src/log.mjs";
-import { updaterChannel, updaterErrorDetails, updaterInfoDetails, updaterShouldOffer } from "../src/update.mjs";
+import { updaterErrorDetails, updaterInfoDetails, updaterShouldOffer } from "../src/update.mjs";
 import { attendanceTrend } from "../src/trend.mjs";
 import { attendanceCellUpdate, createGoogle, describeApiFailure, explainApiFailure, isOfflineError, sheetOfflineNote } from "../src/google.mjs";
 import { translate } from "../src/renderer/i18n.js";
@@ -77,17 +77,11 @@ import {
   templatePath,
 } from "../src/store.mjs";
 
-test("updater channel follows nightly config or version", () => {
-  assert.equal(updaterChannel({ configuredChannel: "nightly", currentVersion: "0.1.13" }), "nightly");
-  assert.equal(updaterChannel({ configuredChannel: "stable", currentVersion: "0.1.13-nightly.7" }), "nightly");
-  assert.equal(updaterChannel({ configuredChannel: "stable", currentVersion: "0.1.13" }), "stable");
-});
-
-test("stable updates ignore an older nightly feed", () => {
-  assert.equal(updaterShouldOffer({ currentVersion: "0.1.21", nextVersion: "0.1.12-nightly.24", channel: "stable" }), false);
-  assert.equal(updaterShouldOffer({ currentVersion: "0.1.21", nextVersion: "0.1.21", channel: "stable" }), false);
-  assert.equal(updaterShouldOffer({ currentVersion: "0.1.21", nextVersion: "0.1.22", channel: "stable" }), true);
-  assert.equal(updaterShouldOffer({ currentVersion: "0.1.12-nightly.24", nextVersion: "0.1.21", channel: "nightly" }), true);
+test("the production update feed offers only newer releases", () => {
+  assert.equal(updaterShouldOffer({ currentVersion: "0.1.21", nextVersion: "0.1.22-nightly.24" }), false);
+  assert.equal(updaterShouldOffer({ currentVersion: "0.1.21", nextVersion: "0.1.21" }), false);
+  assert.equal(updaterShouldOffer({ currentVersion: "0.1.21", nextVersion: "0.1.22" }), true);
+  assert.equal(updaterShouldOffer({ currentVersion: "0.1.12-nightly.24", nextVersion: "0.1.21" }), true);
 });
 
 test("updater diagnostics redact error details to safe bounded fields", () => {
@@ -1424,7 +1418,6 @@ test("the installed profile stays in the captured directory", () => {
   const appData = path.join("C:\\Users\\someone\\AppData", "Roaming");
   assert.equal(LEGACY_USER_DATA_DIR, "attendance-service");
   assert.equal(legacyUserDataPath(appData), path.join(appData, "attendance-service"));
-  assert.equal(updateChannelPreferencePath(appData), path.join(appData, "Masjid Attendance", "update-channel.json"));
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(pkg.name, "attendance-app");
   assert.equal(pkg.build.appId, "com.masjid.attendance");

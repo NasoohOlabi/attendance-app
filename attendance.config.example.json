@@ -1,7 +1,7 @@
 {
-  "_note": "Optional scanner and update settings. Open Settings to sign in with Ashbal.",
+  "_note": "Optional scanner settings. Open Settings to choose the data environment and sign in with Ashbal.",
   "zk4500Cli": "",
   "scanTimeoutSeconds": 20,
   "syncIntervalSeconds": 60,
-  "updateChannel": "stable"
+  "localEnvironment": "prod"
 }

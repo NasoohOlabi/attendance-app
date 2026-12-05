@@ -4,9 +4,7 @@ Start with the [Windows setup](README.md#set-up-development). Use separate workt
 
 ## Branches and review
 
-The app is under development. Promote every change merged into `nightly` to the default branch, `master`, by pull request. Get the user's explicit approval before merging the promotion. See the [development branch policy](AGENTS.md) for when this changes.
-
-Create a dedicated branch from the latest `origin/nightly` for each feature or fix and open one GitHub pull request into `nightly`. Merge after required checks and reviews pass unless the requester asks you to hold it. See [agent instructions](AGENTS.md#git) for held merges, local installs, and nightly releases.
+Create a dedicated branch from the latest `origin/master` and open a GitHub pull request into `master`. Merge after required checks and reviews pass unless the requester asks you to hold it. Use the latest installed build from `master` for live testing. See the [agent workflow](AGENTS.md#git).
 
 Explain what changed and record the commands and scenarios you verified in the pull request. For visible changes, include English and Arabic screenshots using synthetic records. For scanner changes, say whether you tested with the simulated scanner or the physical reader.
 

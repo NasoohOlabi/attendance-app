@@ -16,16 +16,16 @@ test("settings cancel discards edits", async ({ app }) => {
   expect(await readFile(app.configPath, "utf8")).toBe(before);
 });
 
-test("settings save persists the update track without requiring Sheets", async ({ app }) => {
+test("settings save keeps Production selected without requiring Sheets", async ({ app }) => {
   await openSettings(app.page);
-  await app.page.locator("#track-nightly").click();
+  await expect(app.page.locator("#local-prod")).toHaveAttribute("aria-pressed", "true");
+  await expect(app.page.locator("#update-track-label")).toHaveCount(0);
   app.enqueue({ exitCode: 2, error: "timeout", events: [] });
   await app.page.locator("#save").click();
   await expect(app.page.locator("#ready")).toBeVisible();
-  expect(JSON.parse(await readFile(app.configPath, "utf8")).updateChannel).toBe("nightly");
   await app.restart();
   await openSettings(app.page);
-  await expect(app.page.locator("#track-nightly")).toHaveAttribute("aria-pressed", "true");
+  await expect(app.page.locator("#local-prod")).toHaveAttribute("aria-pressed", "true");
   await expect(app.page.locator("#cfg-sheet")).toHaveCount(0);
 });
 

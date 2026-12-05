@@ -5,10 +5,6 @@ import path from "node:path";
 /** Profile directory the installed app already uses. Not the display name or the npm package name. */
 export const LEGACY_USER_DATA_DIR = "attendance-service";
 
-export function updateChannelPreferencePath(appData) {
-  return path.join(appData, "Masjid Attendance", "update-channel.json");
-}
-
 export function legacyUserDataPath(appData) {
   return path.join(appData, LEGACY_USER_DATA_DIR);
 }
@@ -24,7 +20,6 @@ const DEFAULTS = {
   zk4500Cli: "",
   scanTimeoutSeconds: 20,
   syncIntervalSeconds: 60,
-  updateChannel: "stable",
 };
 
 function filled(value) {
@@ -126,6 +121,7 @@ export function loadConfig(options = {}) {
     logSheetGid: pickGid(env.LOG_SHEET_GID, file.logSheetGid, DEFAULTS.logSheetGid),
     fingerprintSheetGid: pickGid(env.FINGERPRINT_SHEET_GID, file.fingerprintSheetGid, DEFAULTS.fingerprintSheetGid),
     fingerprintDir,
+    localEnvironment: file.localEnvironment === "dev" ? "dev" : "prod",
     zk4500Cli,
     scannerLauncher,
     scanTimeoutSeconds: positiveNumber(
@@ -136,7 +132,6 @@ export function loadConfig(options = {}) {
       env.SYNC_INTERVAL_SECONDS ?? file.syncIntervalSeconds,
       DEFAULTS.syncIntervalSeconds,
     ),
-    updateChannel: String(file.updateChannel || DEFAULTS.updateChannel).toLowerCase() === "nightly" ? "nightly" : "stable",
     configPath,
   };
 }

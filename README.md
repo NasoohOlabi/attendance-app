@@ -16,17 +16,19 @@ bun run setup:hooks
 bun dev
 ```
 
-Use `bun dev` (or `bun start`) for subsequent launches. It closes the installed window normally and waits for it to exit. Opening the installed shortcut switches back. Closing either window ends its practice session. Renderer edits reload live. For main or preload edits, close the dev window and run `bun dev` again.
+Use the latest installed Masjid Attendance build from `master` for live work. Use `bun dev` for source debugging. It closes the installed app and waits for the scanner to finish. Close the dev window when done and reopen Masjid Attendance from Start.
 
 Install dependencies in each checkout and use [isolated Electron tests](docs/development.md#parallel-worktrees) when working in parallel. Use one live dev session for hardware testing.
 
-Both apps use the same Windows profile, including language and font preferences, and read and save `%APPDATA%\attendance-service\attendance.config.json`. They share the Ashbal sign-in, local roster, attendance, and fingerprints under `~/Masjid/v1/`. Dev scans and attendance changes are live. Use **Settings → Test mode** for practice.
+Both apps use the same Windows profile, including language and font preferences, and read and save `%APPDATA%\attendance-service\attendance.config.json`. In the dev app, **Settings → Local environment** selects **Prod** or **Dev**. Prod uses the installed app's existing data under `~/Masjid/v1/`. Dev uses its own sign-in, student list, fingerprints, and attendance under `~/Masjid/dev/`, with Google Sheets fingerprint backup disabled. The choice persists across restarts. Both environments connect to Ashbal. Use **Settings → Test mode** for practice that ends when the app closes.
 
 The bundled scanner runs as a background worker and receives requests over a private pipe. The app creates no scanner UI. Development runs it through the same private-desktop launcher as the installed app. Keep the launcher, engine and runtime together when copying a scanner build. Otherwise it looks in `staging/scanner/` and then in the installed app's resources. To develop without an installed scanner or to test scanner source edits, install the .NET 9 SDK, the compatible ZK4500 driver and the registered x86 Biokey ActiveX SDK. Supply the authorized `Interop.ZKFPEngXControl.dll` in `scanner/`, then run `node scripts/scanner-release.mjs` with both apps closed. To select that build for a dev session, set `$env:ZK4500_CLI = (Resolve-Path staging/scanner/zk4500.exe).Path` before running `bun dev`.
 
 Never commit credentials, real roster data, fingerprint templates, or local configuration.
 
 ## Use the app
+
+Under **Settings → Data environment**, choose **Production** to connect to Railway or **Local dev** to connect to the Ashbal Compose stack at `http://127.0.0.1:5173`. Production is the default. Local dev has its own sign-in, roster, fingerprints, and attendance.
 
 Open **Settings → Sign in with Ashbal** and approve access in your default browser. The app saves your verified account ID and display name with Windows encryption. **Sign out** clears the local sign-in. See the [Ashbal desktop OAuth guide](https://github.com/NasoohOlabi/Ashbal/blob/main/docs/attendance-app-oauth.md).
 
@@ -58,15 +60,11 @@ Keep installer artifacts private until you have verified redistribution rights f
 
 ## Publish releases and update the installed app
 
-Merging a pull request into `nightly` triggers the [nightly installer workflow](.github/workflows/nightly.yml). It publishes a GitHub prerelease with the installer, update metadata, and blockmap. See the [agent workflow](AGENTS.md#git) for local installation and release verification.
-
-While the app is under development, promote every change from `nightly` to `master` by pull request with the user's explicit approval. See the [branch policy](AGENTS.md#git).
-
-Promote changes from `nightly` to `stable` by pull request. On `stable`, `bun run release` creates the version commit and an annotated `v<version>` tag and builds from that commit. Pushing that explicit tag from the filtered publication clone starts the [stable installer workflow](.github/workflows/release.yml).
+Merge changes and the release version into `master` by pull request. Create an annotated `v<version>` tag on that merged commit, then push the explicit tag from the filtered publication clone. The [installer workflow](.github/workflows/release.yml) builds and verifies the installer, update metadata, and blockmap for the single update feed.
 
 Protect `v*` tags and require reviewer approval for a `release` environment. That environment needs `ZK4500_INTEROP_BUNDLE_B64`, `WINDOWS_CODE_SIGNING_CERTIFICATE`, and `WINDOWS_CODE_SIGNING_PASSWORD` secrets. The first is a base64 ZIP with the licensed scanner automation assembly (`Interop.ZKFPEngXControl.dll`); the certificate secret is the Authenticode certificate accepted by electron-builder. Keep those vendor files and signing material out of Git. The workflow uses the built-in `GITHUB_TOKEN` to publish the release.
 
-Installed builds use the update track selected in Settings. Select **Check for updates** in the navigation, then **Download update** and **Restart to update** when an update is available. Restarting keeps the existing app identity, `%APPDATA%\attendance-service` profile, and fingerprint folder. Development builds hide the update control.
+Select **Check for updates** in the installed app's navigation, then **Download update** and **Restart to update** when an update is available. Both data environments use the same installer and update feed.
 
 Only one app and one scanner process may own the device. Close capture normally before scanner diagnostics or prerequisite changes. Force-killing `zk4500.exe` can lock the USB driver. See [AGENTS.md](AGENTS.md) and [scanner/AGENTS.md](scanner/AGENTS.md) for the capture contract.
 

@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 export const ASHBAL_ISSUER = "https://albouti.up.railway.app/api/auth";
 const CLIENT_ID = "ashbal-attendance-app";
 const CALLBACK_PATH = "/oauth/ashbal/callback";
-const RESOURCE = `${ASHBAL_ISSUER}/oauth2/userinfo`;
+export const LOCAL_ASHBAL_ISSUER = "http://127.0.0.1:5173/api/auth";
 
 export function isAshbalIdentity(value, issuer = ASHBAL_ISSUER) {
   return value?.issuer === issuer &&
@@ -18,7 +18,8 @@ function singleParam(params, key) {
   return values.length === 1 ? values[0] : null;
 }
 
-async function authorizeWithAshbal({ openBrowser, fetch, signal, scope }) {
+async function authorizeWithAshbal({ openBrowser, fetch, signal, scope, issuer = ASHBAL_ISSUER }) {
+  const resource = `${issuer}/oauth2/userinfo`;
   const deadline = AbortSignal.timeout(5 * 60_000);
   const attempt = AbortSignal.any([deadline, signal]);
   const state = randomBytes(32).toString("base64url");
@@ -52,7 +53,7 @@ async function authorizeWithAshbal({ openBrowser, fetch, signal, scope }) {
           return reply(response, 404, "Not found.");
         }
         const params = url.searchParams;
-        if (callback || singleParam(params, "state") !== state || singleParam(params, "iss") !== ASHBAL_ISSUER) {
+        if (callback || singleParam(params, "state") !== state || singleParam(params, "iss") !== issuer) {
           return reply(response, 400, "Invalid Ashbal sign-in response.");
         }
         const value = singleParam(params, "code");
@@ -66,13 +67,13 @@ async function authorizeWithAshbal({ openBrowser, fetch, signal, scope }) {
       });
     });
 
-    const authorization = new URL(`${ASHBAL_ISSUER}/oauth2/authorize`);
+    const authorization = new URL(`${issuer}/oauth2/authorize`);
     authorization.search = new URLSearchParams({
       response_type: "code",
       client_id: CLIENT_ID,
       redirect_uri: redirect.href,
       scope,
-      resource: RESOURCE,
+      resource,
       state,
       code_challenge: challenge,
       code_challenge_method: "S256",
@@ -80,7 +81,7 @@ async function authorizeWithAshbal({ openBrowser, fetch, signal, scope }) {
     // Start both before awaiting so an immediate or cancelled callback is handled.
     const [authorizationCode] = await Promise.all([code, Promise.resolve().then(() => openBrowser(authorization.href))]);
     const request = { redirect: "error", signal: AbortSignal.any([attempt, AbortSignal.timeout(20_000)]), credentials: "omit" };
-    const exchange = await fetch(`${ASHBAL_ISSUER}/oauth2/token`, {
+    const exchange = await fetch(`${issuer}/oauth2/token`, {
       ...request,
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -90,17 +91,17 @@ async function authorizeWithAshbal({ openBrowser, fetch, signal, scope }) {
         code: authorizationCode,
         redirect_uri: redirect.href,
         code_verifier: verifier,
-        resource: RESOURCE,
+        resource,
       }),
     });
     if (!exchange.ok) throw new Error();
     const { access_token: token } = await exchange.json();
     if (typeof token !== "string" || !token) throw new Error();
-    const response = await fetch(RESOURCE, { ...request, headers: { Authorization: `Bearer ${token}` } });
+    const response = await fetch(resource, { ...request, headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) throw new Error();
     const { sub, name } = await response.json();
-    const identity = { issuer: ASHBAL_ISSUER, sub, name };
-    if (!isAshbalIdentity(identity)) throw new Error();
+    const identity = { issuer, sub, name };
+    if (!isAshbalIdentity(identity, issuer)) throw new Error();
     attempt.throwIfAborted();
     reply(callback, 200, "Ashbal approved sign-in. Return to Masjid Attendance.");
     return { identity, token };
@@ -122,12 +123,12 @@ export async function signInWithAshbal(options) {
   return identity;
 }
 
-export async function createStudentWithAshbal({ account, student, ...options }) {
-  const { identity, token } = await authorizeWithAshbal({ ...options, scope: "identity attendance:students" });
+export async function createStudentWithAshbal({ account, student, issuer = ASHBAL_ISSUER, ...options }) {
+  const { identity, token } = await authorizeWithAshbal({ ...options, issuer, scope: "identity attendance:students" });
   if (identity.sub !== account.sub) throw new Error("Choose the same Ashbal account you use in this app.");
 
   const failure = "Could not confirm student creation in Ashbal. Retry with the same name.";
-  const response = await options.fetch(`${ASHBAL_ISSUER}/oauth2/attendance-students`, {
+  const response = await options.fetch(`${issuer}/oauth2/attendance-students`, {
     method: "POST",
     redirect: "error",
     credentials: "omit",
