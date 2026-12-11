@@ -22,11 +22,18 @@ test("screens use the selected language and direction", async ({ app }, testInfo
     }
 
     await page.locator("#settings").click();
-    await page.locator("#lang-" + lang).click();
+    await page.locator("#settings-language").selectOption(lang);
     await expect(page.locator("html")).toHaveAttribute("lang", lang);
     await expect(page.locator("html")).toHaveAttribute("dir", direction);
     await expect(page.locator("#config")).toBeVisible();
     await capture("settings");
+    await resize([900, 680]);
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(900);
+    await expect(page.locator("#settings-language")).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("#settings-font")).toBeInViewport({ ratio: 1 });
+    await capture("settings-minimum-width");
+    await resize([1120, 800]);
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1120);
     const scannerPath = page.locator("#cfg-exe");
     await scannerPath.scrollIntoViewIfNeeded();
     await scannerPath.focus();
@@ -45,7 +52,9 @@ test("screens use the selected language and direction", async ({ app }, testInfo
     });
     expect(bounds).toEqual({ width: expect.any(Number), sameRow: true, insidePanel: true, direction: "ltr" });
     expect(bounds.width).toBeGreaterThan(240);
-    await expect(page.locator("#save")).toBeInViewport({ ratio: 1 });
+    const save = page.locator("#save");
+    await save.scrollIntoViewIfNeeded();
+    await expect(save).toBeInViewport({ ratio: 1 });
     await capture("settings-scanner-path");
     await page.locator("#clear-prints").scrollIntoViewIfNeeded();
     await capture("settings-scanner");
@@ -141,7 +150,7 @@ test.describe("keyboard navigation", () => {
     await expect(page.locator("#config")).toBeVisible();
     await page.locator("#sign-in-ashbal").focus();
     await page.keyboard.press("Tab");
-    await expect(page.locator("#lang-en")).toBeFocused();
+    await expect(page.locator("#settings-language")).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(page.locator("#sign-in-ashbal")).toBeFocused();
     const folder = process.env.ATTENDANCE_UI_EVIDENCE || testInfo.outputPath("screenshots");

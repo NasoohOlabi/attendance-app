@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
 export const enrollmentTeacher = { id: "12345678-9abc-4def-8123-456789abcdef", name: "Example Teacher" };
+export const outsideCourseStudent = { id: "d85a9af2-b6d8-4500-951c-82986591da07", name: "Ashbal Student", nameQualifier: "Parent name" };
+export const deviceAshbalStudent = { id: "259bf2c9-250f-4f2c-9e45-c7799af56bc8", name: "Ashbal Student Example" };
 
 export function mockAshbal(net, shell) {
   const prodIssuer = "https://albouti.up.railway.app/api/auth";
@@ -45,6 +47,10 @@ export function mockAshbal(net, shell) {
     }
   };
   net.fetch = async (url, options) => {
+    if (url === new URL("/health", devIssuer).href) {
+      if (globalThis.ashbalTestLocalOffline) throw new Error("Local Ashbal is offline in this fixture.");
+      return Response.json({ ok: true });
+    }
     if (process.env.ATTENDANCE_E2E_ASHBAL_OFFLINE && String(url).startsWith(issuer + "/")) {
       throw new Error("Ashbal is offline in this fixture.");
     }
@@ -70,6 +76,15 @@ export function mockAshbal(net, shell) {
           ? { courses: [{ id: "dawn", name: "Dawn" }, { id: "evening", name: "Evening" }] }
           : {}),
       });
+    }
+    if (String(url).startsWith(issuer + "/oauth2/attendance-students/search?")) {
+      assert.equal(authorization.get("scope"), "identity attendance:students");
+      assert.equal(options.headers.Authorization, "Bearer synthetic-identity-token");
+      assert.equal(options.method, "GET");
+      assert.equal(options.credentials, "omit");
+      const query = new URL(url).searchParams.get("query");
+      const students = [outsideCourseStudent, deviceAshbalStudent].filter(({ name }) => name.includes(query));
+      return Response.json({ students });
     }
     if (url === issuer + "/oauth2/attendance-students") {
       assert.equal(authorization.get("scope"), "identity attendance:students");

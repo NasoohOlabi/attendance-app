@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures/app.mjs";
-import { enrollmentTeacher } from "./fixtures/ashbal.mjs";
+import { deviceAshbalStudent, enrollmentTeacher, outsideCourseStudent } from "./fixtures/ashbal.mjs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -31,6 +31,7 @@ test("enrollment and inventory agree on counts for legacy primaries with nested 
   await app.seedPrint("bouty:9", "Website Student", "s-legacy.txt");
   await app.seedPrint("bouty:10", "Another Student", "s-legacy--team.txt");
   await writeFile(path.join(app.prints, "templates/s-legacy--team--2.txt"), "synthetic-sample");
+  await writeFile(path.join(app.prints, "templates/s-00-00-000-009.txt"), "synthetic-sample");
   await app.restart();
   await app.ready();
 
@@ -38,6 +39,10 @@ test("enrollment and inventory agree on counts for legacy primaries with nested 
   const inventory = app.page.locator("#prints-list li");
   await expect(inventory.filter({ hasText: "Website Student" })).toContainText("3 prints");
   await expect(inventory.filter({ hasText: "Another Student" })).toContainText("2 prints");
+  await expect(app.page.locator("#prints-list")).not.toContainText(/bouty:|s-00-00-000-009/);
+  await inventory.filter({ hasText: "Unlinked fingerprint" }).getByRole("button").click();
+  await expect(app.page.locator("#confirm-name")).toHaveText("Unlinked fingerprint");
+  await app.page.locator("#confirm-cancel").click();
   await app.page.locator("#attendance").click();
 
   await captureUnknown(app);
@@ -58,6 +63,39 @@ test("assigning an unknown print links the local student and matches it later", 
   app.enqueue({ template: "recognized-second-capture", matchSid: "s-bouty-9", score: 18 });
   await expect(app.page.locator("#last-name")).toHaveText("Website Student");
   await expect(app.page.locator("#today-count")).toHaveText("1");
+});
+
+test("enrollment ranks additional Ashbal matches last and marks the selected course", async ({ app }) => {
+  const { page } = app;
+  await app.ready();
+  await app.seedPrint(deviceAshbalStudent.id, deviceAshbalStudent.name);
+  await page.locator("#settings").click();
+  await page.locator("#load-ashbal-courses").click();
+  await expect(page.locator("#ashbal-status")).toHaveText("Signed in to Ashbal");
+  await page.locator("#cancel").click();
+  await expect(page.getByRole("combobox", { name: "Course" })).toHaveValue("dawn");
+
+  // The scan already waiting when the course changed still belongs to the old selection.
+  app.enqueue({ exitCode: 2, events: [] });
+  await captureUnknown(app, "ashbal-walk-in-fingerprint");
+  await expect(page.getByRole("checkbox", { name: "Save fingerprint only" })).toHaveCount(0);
+  await page.locator("#search").fill(outsideCourseStudent.name);
+  const choices = page.locator("#list").getByRole("button");
+  await expect(choices).toHaveText([/Ashbal Student Example/]);
+  await page.getByRole("button", { name: "Search Ashbal" }).click();
+  await expect(choices).toHaveText([/Ashbal Student Example/, /Ashbal Student.*Parent name/]);
+  const student = page.locator("#list").getByRole("button", { name: /Ashbal Student.*Parent name/ });
+  await expect(student).toBeVisible();
+  await expect(student).not.toContainText(outsideCourseStudent.id);
+  await student.click();
+  await expect(page.locator("#today-list")).toContainText(outsideCourseStudent.name);
+  await expect(page.locator("#today-count")).toHaveText("1");
+  await expect(page.getByRole("combobox", { name: "Course" })).toHaveValue("dawn");
+  const record = (await app.index()).students[outsideCourseStudent.id];
+  expect(record).toMatchObject({ studentId: outsideCourseStudent.id, studentName: outsideCourseStudent.name });
+  expect(await readFile(path.join(app.prints, "templates", record.templateFile), "utf8")).toBe("ashbal-walk-in-fingerprint");
+  const attendance = JSON.parse(await readFile(path.join(app.home, "Masjid/v1/config/local-attendance.json"), "utf8"));
+  expect(attendance).toEqual([expect.objectContaining({ studentId: outsideCourseStudent.id, courseId: "dawn", kind: "present" })]);
 });
 
 test("a second assignment adds a print and keeps the first", async ({ app }) => {

@@ -10,8 +10,9 @@ async function openSettings(page) {
 test("settings cancel discards edits", async ({ app }) => {
   const before = await readFile(app.configPath, "utf8");
   await openSettings(app.page);
-  await app.page.locator("#cfg-exe").fill("unsaved-scanner");
-  await app.page.locator("#cancel").click();
+  const scanner = app.page.getByRole("region", { name: "Scanner" });
+  await scanner.getByRole("textbox", { name: "Scanner program" }).fill("unsaved-scanner");
+  await scanner.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(app.page.locator("#ready")).toBeVisible();
   expect(await readFile(app.configPath, "utf8")).toBe(before);
 });
@@ -21,7 +22,7 @@ test("settings save keeps Production selected without requiring Sheets", async (
   await expect(app.page.locator("#local-prod")).toHaveAttribute("aria-pressed", "true");
   await expect(app.page.locator("#update-track-label")).toHaveCount(0);
   app.enqueue({ exitCode: 2, error: "timeout", events: [] });
-  await app.page.locator("#save").click();
+  await app.page.getByRole("region", { name: "Scanner" }).getByRole("button", { name: "Save", exact: true }).click();
   await expect(app.page.locator("#ready")).toBeVisible();
   await app.restart();
   await openSettings(app.page);
@@ -41,14 +42,14 @@ test("Browse places the chosen executable path in the scanner field", async ({ a
 
 test("language direction and choice survive switching and restart", async ({ app }) => {
   await openSettings(app.page);
-  await app.page.locator("#lang-ar").click();
+  await app.page.getByRole("combobox", { name: "Language" }).selectOption("ar");
   await expect(app.page.locator("html")).toHaveAttribute("dir", "rtl");
   await app.restart();
   await expect(app.page.locator("html")).toHaveAttribute("lang", "ar");
   await expect(app.page.locator("html")).toHaveAttribute("dir", "rtl");
 
   await openSettings(app.page);
-  await app.page.locator("#lang-en").click();
+  await app.page.getByRole("combobox", { name: "اللغة" }).selectOption("en");
   await expect(app.page.locator("html")).toHaveAttribute("dir", "ltr");
   await app.restart();
   await expect(app.page.locator("html")).toHaveAttribute("lang", "en");
@@ -57,15 +58,16 @@ test("language direction and choice survive switching and restart", async ({ app
 
 test("each Arabic font is selectable and the latest choice survives restart", async ({ app }) => {
   await openSettings(app.page);
+  const selector = app.page.getByRole("combobox", { name: "Arabic font" });
   for (const font of ["cairo", "tajawal", "plex", "naskh"]) {
-    await app.page.locator(`button[data-font="${font}"]`).click();
+    await selector.selectOption(font);
     await expect(app.page.locator("html")).toHaveAttribute("data-font", font);
-    await expect(app.page.locator(`button[data-font="${font}"]`)).toHaveAttribute("aria-pressed", "true");
+    await expect(selector).toHaveValue(font);
   }
   await app.restart();
   await expect(app.page.locator("html")).toHaveAttribute("data-font", "naskh");
   await openSettings(app.page);
-  await expect(app.page.locator('button[data-font="naskh"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(app.page.getByRole("combobox", { name: "Arabic font" })).toHaveValue("naskh");
 });
 
 test("fingerprint deletion confirmation can be canceled three ways", async ({ app }) => {

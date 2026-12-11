@@ -20,7 +20,7 @@ Use the latest installed Masjid Attendance build from `master` for live work. Us
 
 Install dependencies in each checkout and use [isolated Electron tests](docs/development.md#parallel-worktrees) when working in parallel. Use one live dev session for hardware testing.
 
-Both apps use the same Windows profile, including language and font preferences, and read and save `%APPDATA%\attendance-service\attendance.config.json`. In the dev app, **Settings → Local environment** selects **Prod** or **Dev**. Prod uses the installed app's existing data under `~/Masjid/v1/`. Dev uses its own sign-in, student list, fingerprints, and attendance under `~/Masjid/dev/`, with Google Sheets fingerprint backup disabled. The choice persists across restarts. Both environments connect to Ashbal. Use **Settings → Test mode** for practice that ends when the app closes.
+The installed app and source-run app share the Windows profile, including language and font preferences and `%APPDATA%\attendance-service\attendance.config.json`. Under **Settings → Data environment**, choose **Local dev** to test with a separate Ashbal sign-in, roster, fingerprints, and attendance under `~/Masjid/dev/`. Local dev skips Google Sheets fingerprint backup. The selected environment persists across restarts.
 
 The bundled scanner runs as a background worker and receives requests over a private pipe. The app creates no scanner UI. Development runs it through the same private-desktop launcher as the installed app. Keep the launcher, engine and runtime together when copying a scanner build. Otherwise it looks in `staging/scanner/` and then in the installed app's resources. To develop without an installed scanner or to test scanner source edits, install the .NET 9 SDK, the compatible ZK4500 driver and the registered x86 Biokey ActiveX SDK. Supply the authorized `Interop.ZKFPEngXControl.dll` in `scanner/`, then run `node scripts/scanner-release.mjs` with both apps closed. To select that build for a dev session, set `$env:ZK4500_CLI = (Resolve-Path staging/scanner/zk4500.exe).Path` before running `bun dev`.
 
@@ -32,11 +32,9 @@ Under **Settings → Data environment**, choose **Production** to connect to Rai
 
 Open **Settings → Sign in with Ashbal** and approve access in your default browser. The app saves your verified account ID and display name with Windows encryption. **Sign out** clears the local sign-in. See the [Ashbal desktop OAuth guide](https://github.com/NasoohOlabi/Ashbal/blob/main/docs/attendance-app-oauth.md).
 
-**Attendance → Search students** searches this device's roster. Select a student to mark them present, or scan a linked finger. On an unknown scan, choose a student from the list or use **Add a local student** with a name and numeric ID.
+**Attendance → Search students** searches this device's roster. Select a student to mark them present, or scan a linked finger. On an unknown scan, select the student to link the fingerprint and mark attendance on this device. Administrators can enter a name and select **Search Ashbal** to see additional roster matches after the device matches.
 
 In Settings, select **Load Ashbal courses** to authorize course access. Attendance and Dashboard share a course picker. Each course has its own marks, and **Local attendance** retains marks made without a course. The fingerprint roster and marks stay on the device. **Undo** removes the selected student from today's attendance.
-
-Turn on **Test mode** in Settings to practice. Turning it off or closing the app discards practice marks and fingerprint changes.
 
 Templates live in the Masjid fingerprint folder. **Fingerprints** deletes a student's local templates, and **Settings** can delete all local templates while keeping the roster. Existing Sheets backup rows are retained.
 

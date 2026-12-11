@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ChevronRight, Plus, RotateCw } from "lucide-react";
+import { ChevronRight, Plus, RotateCw, Search } from "lucide-react";
 import { Button, Card, Input, PageHeading, SearchInput, StudentLabel, Text } from "../ui.jsx";
 import { runAction, useTranslation } from "../state.js";
 import { discardScans, useStudentSearch } from "../controller.js";
@@ -55,9 +55,14 @@ export function EnrollmentScreen({ state }) {
   const [delay, setDelay] = useState(0);
   const [working, setWorking] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [ashbalResults, setAshbalResults] = useState(null);
   const search = useRef(null);
   const result = useStudentSearch(searchStudents, query, 1, delay, state.detail + revision);
-  const students = Array.isArray(result) ? result : result?.students || [];
+  const deviceStudents = Array.isArray(result) ? result : result?.students ?? [];
+  const deviceIds = new Set(deviceStudents.map((student) => student.studentId));
+  const students = result && ashbalResults
+    ? [...deviceStudents, ...ashbalResults.filter((student) => !deviceIds.has(student.studentId))]
+    : deviceStudents;
   const images = scanImages(state);
   const locked = working || state.phase === "linking";
   const loading = !result || String(state.detail || "").startsWith("Loading");
@@ -73,6 +78,18 @@ export function EnrollmentScreen({ state }) {
     } finally {
       setWorking(false);
     }
+  }
+
+  function choose(student) {
+    void enroll(() => window.attendance.assign(student.key));
+  }
+
+  function searchAshbal() {
+    void enroll(async () => {
+      const response = await window.attendance.searchAshbalStudents(query);
+      if (response.ok) setAshbalResults(response.students);
+      return response;
+    });
   }
 
   return (
@@ -96,30 +113,37 @@ export function EnrollmentScreen({ state }) {
             </Button>
           </div>
         </Card>}
-        <label className="field" htmlFor="search">
-          <Text>Search students</Text>
-          <SearchInput id="search" ref={search} value={query} onChange={(event) => {
-            setDelay(350);
-            setQuery(event.target.value);
-          }} onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.nativeEvent.isComposing && students[0]) {
-              void enroll(() => window.attendance.assign(students[0].key));
-            }
-          }} />
-        </label>
-        {state.ashbal?.name && !state.testMode && <NewStudentForm locked={locked} enroll={enroll} />}
+        <div className="field">
+          <label htmlFor="search"><Text>Search students</Text></label>
+          <div className="file-row">
+            <SearchInput id="search" ref={search} value={query} disabled={locked} maxLength={120} onChange={(event) => {
+              setAshbalResults(null);
+              setDelay(350);
+              setQuery(event.target.value);
+            }} onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing && students[0]) choose(students[0]);
+            }} />
+            {state.ashbal?.name && <Button disabled={locked || query.trim().length < 2} onClick={searchAshbal}>
+              <Search aria-hidden="true" /><Text>Search Ashbal</Text>
+            </Button>}
+          </div>
+        </div>
+        {state.ashbal?.name && <NewStudentForm locked={locked} enroll={enroll} />}
       </div>
       <Card className="results-card">
         {students.length > 0 ? <ul id="list" className="student-list">
           {students.map((student) => <li key={student.key}>
             <Button variant="ghost" className="student-row" disabled={locked}
-              onClick={() => enroll(() => window.attendance.assign(student.key))}>
-              <StudentLabel student={student} count={Number(student.printCount) || 0} showId={false} />
+              onClick={() => choose(student)}>
+              <span className="enrollment-student">
+                <StudentLabel student={student} count={Number(student.printCount) || 0} showId={false} />
+                {student.nameQualifier && <span className="sub" dir="auto">{student.nameQualifier}</span>}
+              </span>
               <ChevronRight className="directional" aria-hidden="true" />
             </Button>
           </li>)}
         </ul> : <p id="empty" className="empty" role="status">
-          {t(loading ? "Searching students…" : result?.error || "No matching students")}
+          {t(loading ? "Searching students…" : ashbalResults ? "No matching students in Ashbal" : result?.error || "No matching students")}
         </p>}
       </Card>
     </section>

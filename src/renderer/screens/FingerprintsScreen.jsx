@@ -13,18 +13,18 @@ export function FingerprintsScreen({ detail }) {
   const [revision, setRevision] = useState(0);
   const result = useStudentSearch(searchPrints, query, 1, 0, revision);
   const students = Array.isArray(result) ? result : [];
-  async function remove(student) {
+  async function remove(key, name) {
     if (deleting) return;
     const accepted = await askConfirm({
       title: "Delete this student's fingerprints?",
-      name: student.studentName || student.studentId,
+      name,
       detail: "Remove this student's saved fingerprints from this computer.",
       confirmLabel: "Delete fingerprints",
     });
     if (!accepted) return;
     setDeleting(true);
     try {
-      await runAction(() => window.attendance.deleteStudentPrints(student.key),
+      await runAction(() => window.attendance.deleteStudentPrints(key),
         "Close the app and open it again, then delete the fingerprints.");
       setRevision((value) => value + 1);
     } finally {
@@ -40,10 +40,16 @@ export function FingerprintsScreen({ detail }) {
       </label>
       <Card className="results-card">
         {students.length > 0 ? <ul id="prints-list" className="student-list">
-          {students.map((student) => <li key={student.key} className="student-row">
-            <StudentLabel student={student} count={Number(student.count) || 0} />
-            <Button variant="danger" disabled={deleting} onClick={() => remove(student)}><Text>Delete</Text></Button>
-          </li>)}
+          {students.map((student) => {
+            const studentName = student.studentName === student.studentId ? "" : student.studentName;
+            const name = student.key.startsWith("file:")
+              ? t("Unlinked fingerprint")
+              : studentName || t("Student");
+            return <li key={student.key} className="student-row">
+              <StudentLabel student={{ studentName: name }} count={Number(student.count) || 0} showId={false} />
+              <Button variant="danger" disabled={deleting} onClick={() => remove(student.key, name)}><Text>Delete</Text></Button>
+            </li>;
+          })}
         </ul> : <div className="empty-state" role="status">
           <Fingerprint aria-hidden="true" />
           <p id="prints-empty">{t(!result ? "Searching students…" : result.error ||

@@ -1,6 +1,6 @@
 [
     "a hung fake capture respects both timeout windows before the host stops it",
-    "a local mark survives a practice undo",
+    "an unfinished enrollment prevents switching to Local dev",
     "a saved pending print is offered for assignment after restart",
     "a second assignment adds a print and keeps the first",
     "a timed-out capture neither marks attendance nor opens enrollment, and the next capture works",
@@ -17,6 +17,7 @@
     "Done saves three kept scans as separate files locally",
     "each Arabic font is selectable and the latest choice survives restart",
     "enrollment and inventory agree on counts for legacy primaries with nested names",
+    "enrollment ranks additional Ashbal matches last and marks the selected course",
     "fingerprint deletion confirmation can be canceled three ways",
     "fingerprint rows scroll at the minimum desktop width",
     "fingerprints back up after a Sheets outage without duplicating on restart",
@@ -34,9 +35,6 @@
     "settings save keeps Production selected without requiring Sheets",
     "smoke keeps settings reachable when the scanner path is missing",
     "smoke uses the real preload and isolated built Electron app",
-    "starting test mode preserves an unfinished live enrollment",
-    "startup discards a test enrollment left by an abrupt exit",
-    "test scans and manual attendance are discarded before live attendance resumes",
     "the print protocol serves the current capture and rejects an unknown slot",
     "unassigned scans collected after More are dropped when the app restarts"
 ]
