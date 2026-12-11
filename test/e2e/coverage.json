@@ -9,6 +9,7 @@
     "a second assignment adds a print and keeps the first",
     "a timed-out capture neither marks attendance nor opens enrollment, and the next capture works",
     "the full Ashbal student form saves before linking the fingerprint and keeps its ID on retry",
+    "the blank title bar is a Windows drag target in both languages",
     "Ashbal browser sign-in validates the callback and persists only local identity",
     "Ashbal courses keep attendance and selections separate",
     "Ashbal sign-in shows restart guidance when the main process lacks the handler",
