@@ -148,7 +148,9 @@ function App() {
             </Button>}
           </div>}
         {screen === "ready" && <AttendanceScreen state={state} />}
-        {screen === "dashboard" && <DashboardScreen days={state.dashboard} onClose={() => setDashboard(false)} />}
+        {screen === "dashboard" && <DashboardScreen key={state.ashbal?.attendanceContext}
+          localDays={state.dashboard} courseId={state.ashbal?.courseId} context={state.ashbal?.attendanceContext}
+          onClose={() => setDashboard(false)} />}
         {screen === "pending" && <EnrollmentScreen state={state} />}
         {screen === "prints" && <FingerprintsScreen detail={state.detail} canLink={Boolean(state.ashbal?.name)} />}
         {screen === "config" && <SettingsScreen state={state} lang={lang} font={font} />}

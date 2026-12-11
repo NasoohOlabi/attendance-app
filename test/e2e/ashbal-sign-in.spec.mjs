@@ -8,6 +8,62 @@ test.use({ fixtureOptions: { signedIn: false } });
 
 const legacyIssuer = "https://ashbal.up.railway.app/api/auth";
 
+test("course dashboards show Ashbal totals and open the selected course reports", async ({ app }, testInfo) => {
+  const { page } = app;
+  const dawn = "acedf504-8b5a-4546-b683-9e2955a4decd";
+  const evening = "0c266293-4760-40b2-ab80-95679eb54c92";
+  await app.electron.evaluate((_electron, { dawn, evening }) => {
+    globalThis.ashbalTestCourses = [{ id: dawn, name: "Dawn" }, { id: evening, name: "Evening" }];
+    globalThis.ashbalTestDashboardDays = {
+      [dawn]: [{ date: "2026-10-10", count: 8 }, { date: "2026-10-12", count: 17 }],
+      [evening]: [{ date: "2026-10-11", count: 4 }],
+    };
+  }, { dawn, evening });
+  await page.locator("#settings").click();
+  await page.locator("#sign-in-ashbal").click();
+  await expect(page.locator("#ashbal-name")).toHaveText("Ashbal Example");
+  await page.locator("#load-ashbal-courses").click();
+  await expect.poll(async () => (await app.state()).ashbal.courseId).toBe(dawn);
+  await page.locator("#cancel").click();
+
+  await page.locator("#mark-manual").click();
+  await page.locator("#manual-list").getByRole("button", { name: "Website Student", exact: true }).click();
+  await page.locator("#confirm-ok").click();
+  await expect(page.locator("#today-count")).toHaveText("1");
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestDashboardRequests)).toEqual([]);
+  await page.locator("#dashboard").click();
+  const values = page.locator("#trend .trend-value strong");
+  await expect(values).toHaveText(["8", "17"]);
+  await expect(page.locator("#dashboard-view .page-heading")).toContainText("Attendance from Ashbal");
+  await page.screenshot({ path: testInfo.outputPath("ashbal-dashboard-en.png") });
+  await page.locator("#open-ashbal-reports").click();
+  await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalTestBrowserLinks)).toEqual([
+    `https://albouti.up.railway.app/?page=app&tab=summary&course=${dawn}`,
+  ]);
+  await app.electron.evaluate((_electron, id) => { globalThis.ashbalTestUnavailableCourse = id; }, dawn);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("Showing the last Ashbal totals.")).toBeVisible();
+  await expect(values).toHaveText(["8", "17"]);
+  await app.electron.evaluate((_electron, id) => { globalThis.ashbalTestUnavailableCourse = id; }, evening);
+  await page.locator("#ashbal-course").selectOption(evening);
+  await expect(page.locator("#trend-empty")).toHaveText("Could not load attendance from Ashbal.");
+  await expect(values).toHaveCount(0);
+  await app.electron.evaluate(() => { globalThis.ashbalTestUnavailableCourse = undefined; });
+  await page.locator("#reload-ashbal-dashboard").click();
+  await expect(values).toHaveText(["4"]);
+
+  await page.locator("#settings").click();
+  await page.locator("#settings-language").selectOption("ar");
+  await page.locator("#dashboard").click();
+  await expect(page.locator("#dashboard-view .page-heading")).toContainText("الحضور من أشبال");
+  await expect(values).toHaveText(["4"]);
+  await page.screenshot({ path: testInfo.outputPath("ashbal-dashboard-ar.png") });
+  await page.locator("#ashbal-course").selectOption("");
+  await expect(page.locator("#dashboard-view .page-heading")).toContainText("مسجّل على هذا الجهاز");
+  await expect(page.locator("#open-ashbal-reports")).toHaveCount(0);
+  await expect(values).toHaveCount(0);
+});
+
 test("the matched student card shows the authorized WhatsApp number and roster details", async ({ app }, testInfo) => {
   const { id, name } = deviceAshbalStudent;
   const courseId = "acedf504-8b5a-4546-b683-9e2955a4decd";

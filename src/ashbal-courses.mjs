@@ -130,12 +130,12 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
     if (status === "synced" || status === "unchanged") return status;
   }
 
-  async function loadStudentProfile(studentId, signal) {
+  async function readCourseResource(resource, key, value, signal) {
     if (signal.aborted || stopped.signal.aborted) return;
     const token = await getAccessToken();
     if (!token || stopped.signal.aborted || signal.aborted) return;
-    const url = new URL(`${issuer}/oauth2/attendance-profile`);
-    url.searchParams.set("studentId", studentId);
+    const url = new URL(`${issuer}/oauth2/${resource}`);
+    url.searchParams.set(key, value);
     const response = await fetch(url.href, {
       ...requestOptions(signal),
       cache: "no-store",
@@ -145,8 +145,13 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
       if (!stopped.signal.aborted && token === accessToken) await denyAccess();
       return;
     }
-    if (!response.ok) return;
-    const { whatsapp, fatherName, birthYear, group, teacherName } = await response.json();
+    if (response.ok) return response.json();
+  }
+
+  async function loadStudentProfile(studentId, signal) {
+    const profile = await readCourseResource("attendance-profile", "studentId", studentId, signal);
+    if (!profile) return;
+    const { whatsapp, fatherName, birthYear, group, teacherName } = profile;
     const field = (value) => typeof value === "string" ? value.trim() : "";
     return {
       phone: field(whatsapp),
@@ -155,6 +160,18 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
       group: field(group),
       teacherName: field(teacherName),
     };
+  }
+
+  async function loadCourseDashboard(courseId) {
+    const report = await readCourseResource("attendance-dashboard", "courseId", courseId, AbortSignal.timeout(10_000));
+    if (!Array.isArray(report?.days) || report.days.length > 14) return;
+    let previous = "";
+    return report.days.map(({ date, count }) => {
+      if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date <= previous ||
+          !Number.isSafeInteger(count) || count < 0) throw new Error("Ashbal returned invalid attendance totals.");
+      previous = date;
+      return { label: date.split("-").reverse().join("/"), count };
+    });
   }
 
   function refresh() {
@@ -184,5 +201,5 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
 
   const repair = setInterval(refresh, REPAIR_MS).unref();
   refresh();
-  return { refresh, stop, loadStudentProfile };
+  return { refresh, stop, loadStudentProfile, loadCourseDashboard };
 }
