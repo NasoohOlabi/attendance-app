@@ -120,6 +120,7 @@ function App() {
   const message = error || state.error;
   const courses = state.ashbal?.courses || [];
   return (<>
+    <div className="window-caption" aria-hidden="true" />
     <div className="app">
       <Navigation screen={screen} linking={state.phase === "linking"} onNavigate={navigate}
         dashboardDisabled={mode === "pending" || (mode === "config" && !state.canCloseSettings)}
