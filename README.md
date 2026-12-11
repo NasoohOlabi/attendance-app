@@ -42,7 +42,7 @@ Select the matched student's name to open their Ashbal information in your defau
 
 The Dashboard reads attendance totals from Ashbal for the selected course. **Reports in Ashbal** opens that course's Summary with the website's exports. Select **Local attendance** to review records saved on this device.
 
-Templates live in the Masjid fingerprint folder. **Fingerprints** deletes a student's local templates, and **Settings** can delete all local templates while keeping the roster. Existing Sheets backup rows are retained.
+**Fingerprints** shows scanner photos from new enrollments. Click a thumbnail to view the saved photos. Earlier templates without a photo show an illustrated tile. Photos stay in the local fingerprint folder. Deleting a student's fingerprints or clearing all fingerprints removes the corresponding photos. Existing Sheets backup rows are retained.
 
 ### Fingerprint backup
 

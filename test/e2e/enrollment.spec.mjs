@@ -1,6 +1,6 @@
 import { test, expect } from "./fixtures/app.mjs";
 import { deviceAshbalStudent, enrollmentTeacher, outsideCourseStudent } from "./fixtures/ashbal.mjs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const id1 = "00 00 000 005";
@@ -129,6 +129,61 @@ test("Done saves three kept scans as separate files locally", async ({ app }) =>
   expect(await readFile(path.join(app.prints, "templates", "s-bouty-9.txt"), "utf8")).toBe("primary");
   expect(await readFile(path.join(app.prints, "templates", "s-bouty-9--2.txt"), "utf8")).toBe("extra-one");
   expect(await readFile(path.join(app.prints, "templates", "s-bouty-9--3.txt"), "utf8")).toBe("extra-two");
+});
+
+test("fingerprint photos survive restart, align with kept captures, and delete with the student", async ({ app }, testInfo) => {
+  await app.seedPrint("bouty:10", "Another Student", "s-legacy.txt");
+  await app.restart();
+  await app.ready();
+
+  await captureUnknown(app, "primary-with-photo");
+  await app.page.locator("#more-scans").click();
+  app.enqueue({ template: "sample-without-photo", noImage: true });
+  app.enqueue({ template: "sample-with-photo" });
+  await expect(app.page.locator("#enroll-done")).toHaveText("Done · 3 scans");
+  await app.page.locator("#enroll-done").click();
+  await chooseStudent(app);
+
+  const directory = path.join(app.prints, "photos");
+  expect((await readdir(directory)).sort()).toEqual(["s-bouty-9--3.txt.jpg", "s-bouty-9.txt.jpg"]);
+  await app.restart();
+
+  const { page } = app;
+  await expect(page.locator("#ready")).toBeVisible();
+  let photo;
+  for (const language of ["en", "ar"]) {
+    await page.locator("#settings").click();
+    await page.locator("#settings-language").selectOption(language);
+    await page.locator("#cancel").click();
+    await page.locator("#prints-nav").click();
+    const inventory = page.locator("#prints-list");
+    const thumb = inventory.locator("button.print-preview");
+    await expect(thumb).toHaveCount(1);
+    await expect.poll(() => thumb.locator("img").evaluate((image) => image.naturalWidth)).toBe(1);
+    await expect(inventory.getByText("Another Student")).toBeVisible();
+    await expect(inventory.locator("span.print-preview")).toHaveCount(1);
+    await expect(inventory).not.toContainText(/bouty:|s-legacy/);
+    photo = await thumb.locator("img").getAttribute("src");
+    expect(photo).toMatch(/^print:\/\/gallery\/[a-f0-9]{64}\.jpg$/);
+    await page.screenshot({ path: testInfo.outputPath(`fingerprints-${language}.png`) });
+
+    await thumb.click();
+    const dialog = page.getByRole("dialog", { name: "Website Student" });
+    await expect(dialog.locator("img")).toHaveCount(2);
+    await expect.poll(() => dialog.locator("img").evaluateAll((images) => images.map((image) => image.naturalWidth))).toEqual([1, 1]);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(thumb).toBeFocused();
+    if (language === "en") await page.locator("#attendance").click();
+  }
+
+  const row = page.locator("#prints-list li").filter({ hasText: "Website Student" });
+  await row.locator("button.danger").click();
+  await page.locator("#confirm-ok").click();
+  await expect(row).toHaveCount(0);
+  expect(await readdir(directory)).toEqual([]);
+  expect(await app.electron.evaluate(async ({ net }, url) => (await net.fetch(url)).status, photo)).toBe(404);
+  await expect(page.locator("#prints-list")).toContainText("Another Student");
 });
 
 test("Rescan replaces only the latest kept capture", async ({ app }) => {
