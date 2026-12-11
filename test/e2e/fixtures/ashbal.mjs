@@ -7,7 +7,7 @@ export const deviceAshbalStudent = { id: "259bf2c9-250f-4f2c-9e45-c7799af56bc8",
 const checkInScope = "identity attendance:courses attendance:checkins";
 const profileScope = "identity attendance:courses attendance:profiles";
 const combinedScope = `${checkInScope} attendance:profiles`;
-const renewableScopes = [checkInScope, profileScope, combinedScope];
+const renewableScopes = ["identity attendance:courses", checkInScope, profileScope, combinedScope];
 const refreshPrefix = "synthetic-course-grant:";
 export const syntheticStudentPhone = "+1 202 555 0146";
 
@@ -26,6 +26,7 @@ export function mockAshbal(net, shell) {
   globalThis.ashbalTestCheckIns = [];
   globalThis.ashbalTestProfileRequests = [];
   globalThis.ashbalTestBrowserLinks = [];
+  globalThis.ashbalTestDashboardRequests = [];
   globalThis.ashbalComplete = async (overrides = {}) => {
     const callback = new URL(authorization.get("redirect_uri"));
     callback.search = new URLSearchParams({ code: "synthetic-code", state: authorization.get("state"), iss: issuer, ...overrides });
@@ -120,6 +121,15 @@ export function mockAshbal(net, shell) {
         whatsapp: id === deviceAshbalStudent.id ? syntheticStudentPhone : null,
         fatherName: "Example Parent", group: "Morning", teacherName: enrollmentTeacher.name, birthYear: 2011,
       });
+    }
+    if (String(url).startsWith(issuer + "/oauth2/attendance-dashboard?")) {
+      assert.equal(options.headers.Authorization, "Bearer synthetic-checkin-token");
+      assert.equal(options.credentials, "omit");
+      assert.equal(options.cache, "no-store");
+      const courseId = new URL(url).searchParams.get("courseId");
+      globalThis.ashbalTestDashboardRequests.push(courseId);
+      if (globalThis.ashbalTestUnavailableCourse === courseId) return new Response(null, { status: 503 });
+      return Response.json({ days: globalThis.ashbalTestDashboardDays?.[courseId] || [] });
     }
     if (String(url).startsWith(issuer + "/oauth2/attendance-students/search?")) {
       assert.equal(authorization.get("scope"), "identity attendance:students");

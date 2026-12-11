@@ -440,7 +440,7 @@ async function openAshbalPage(view, id, context) {
   const url = new URL("/", ashbalIssuer());
   url.search = new URLSearchParams({
     page: "app",
-    tab: "attendance",
+    tab: view === "reports" ? "summary" : "attendance",
     ...(view === "student" && { view: "student", student: targetId }),
     ...(courseId && { course: courseId }),
   });
@@ -450,6 +450,15 @@ async function openAshbalPage(view, id, context) {
   } catch {
     return { ok: false, error: "Could not open Ashbal in your browser." };
   }
+}
+
+async function loadAshbalDashboard(id, context) {
+  const courseId = canonicalAshbalStudentId(id);
+  const sync = courseSync;
+  if (!sync || !courseId || context !== attendanceContext ||
+      courseId !== canonicalAshbalStudentId(ashbalAccount?.courseId)) return { ok: false };
+  const days = await sync.loadCourseDashboard(courseId).catch(() => undefined);
+  return days && sync === courseSync && context === attendanceContext ? { ok: true, days } : { ok: false };
 }
 
 async function publishAttendance(now) {
@@ -1513,6 +1522,8 @@ function registerIpc() {
   handle("enableAshbalStudentProfiles", () => authorizeAshbal(true, "studentProfiles"));
   handle("openAshbalStudent", (_event, id, context) => openAshbalPage("student", id, context));
   handle("openAshbalCourse", (_event, id, context) => openAshbalPage("attendance", id, context));
+  handle("openAshbalReports", (_event, id, context) => openAshbalPage("reports", id, context));
+  handle("loadAshbalDashboard", (_event, id, context) => loadAshbalDashboard(id, context));
   handle("selectAshbalCourse", async (_event, courseId) => {
     if (typeof courseId !== "string") return { ok: false, error: "Choose an Ashbal course." };
     try {

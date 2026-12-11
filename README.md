@@ -40,6 +40,8 @@ Approve **Enable student details** in Settings to show the matched student's Wha
 
 Select the matched student's name to open their Ashbal information in your default browser. The button next to the course selector opens that course's attendance.
 
+The Dashboard reads attendance totals from Ashbal for the selected course. **Reports in Ashbal** opens that course's Summary with the website's exports. Select **Local attendance** to review records saved on this device.
+
 Templates live in the Masjid fingerprint folder. **Fingerprints** deletes a student's local templates, and **Settings** can delete all local templates while keeping the roster. Existing Sheets backup rows are retained.
 
 ### Fingerprint backup

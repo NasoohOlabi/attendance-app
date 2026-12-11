@@ -1,11 +1,60 @@
+import { useEffect, useState } from "react";
+import { ExternalLink } from "lucide-react";
 import { Button, Card, PageHeading, Text } from "../ui.jsx";
+import { runAction } from "../state.js";
 
-export function DashboardScreen({ days = [], onClose }) {
+export function DashboardScreen({ localDays = [], courseId, context, onClose }) {
+  const [site, setSite] = useState({ status: "loading", days: [] });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!courseId) return;
+    let active = true;
+    let reading = false;
+    async function refresh() {
+      if (reading) return;
+      reading = true;
+      try {
+        const result = await window.attendance.loadAshbalDashboard(courseId, context).catch(() => null);
+        if (active) setSite((current) => result?.ok
+          ? { status: "ready", days: result.days }
+          : { status: "unavailable", days: current.days });
+      } finally {
+        reading = false;
+      }
+    }
+    void refresh();
+    const timer = setInterval(refresh, 30_000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [courseId, context, attempt]);
+
+  const days = courseId ? site.days : localDays;
+  const unavailable = courseId && site.status === "unavailable";
+  const emptyLabel = courseId && site.status === "loading" ? "Loading attendance from Ashbal…"
+    : unavailable ? "Could not load attendance from Ashbal." : "No attendance history yet.";
   const maximum = Math.max(1, ...days.map((day) => Number(day.count) || 0));
   return (
     <section id="dashboard-view" className="screen">
-      <PageHeading title="Attendance trends" detail="Recorded on this device"
-        action={<Button id="dashboard-close" onClick={onClose}><Text>Back</Text></Button>} />
+      <PageHeading title="Attendance trends" detail={courseId ? "Attendance from Ashbal" : "Recorded on this device"}
+        action={<div className="actions">
+          {courseId && <Button id="open-ashbal-reports"
+            onClick={() => runAction(() => window.attendance.openAshbalReports(courseId, context))}>
+            <ExternalLink aria-hidden="true" /><Text>Reports in Ashbal</Text>
+          </Button>}
+          <Button id="dashboard-close" onClick={onClose}><Text>Back</Text></Button>
+        </div>} />
+      {unavailable && <div className="actions">
+        {days.length > 0 && <p className="detail" role="status"><Text>Showing the last Ashbal totals.</Text></p>}
+        <Button id="reload-ashbal-dashboard" onClick={() => {
+          setSite((current) => ({ ...current, status: "loading" }));
+          setAttempt((current) => current + 1);
+        }}><Text>Try again</Text></Button>
+      </div>}
       <Card className="trend-frame">
         {days.length > 0 ? <div id="trend" className={days.length === 1 ? "trend trend-single" : "trend"}>
           {days.map((day, index) => <div className="trend-day" key={index}>
@@ -16,7 +65,7 @@ export function DashboardScreen({ days = [], onClose }) {
             {days.length === 1 && <span><Text>Students present</Text></span>}
             <span className="trend-label" dir="auto">{day.label}</span>
           </div>)}
-        </div> : <p id="trend-empty" className="empty"><Text>No attendance history yet.</Text></p>}
+        </div> : <p id="trend-empty" className="empty" role="status"><Text>{emptyLabel}</Text></p>}
       </Card>
     </section>
   );
