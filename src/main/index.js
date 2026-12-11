@@ -22,7 +22,7 @@ import {
   canonicalAshbalStudentId, canonicalPrintStudentId, captureScreen, clearFingerprints, outboxDay,
   dropPrintEnrollment, fuzzyStudents, loadIndex, pendingPath, personOnList,
   planBatchFiles, planStudentPrintDelete, putStudent, saveIndex, studentsWithPrints,
-  enrollmentTemplateFile, indexStudentTemplates, studentKey, templatePath, writeLog,
+  enrollmentTemplateFile, indexStudentTemplates, studentDisplayName, studentKey, templatePath, writeLog,
 } from "../store.mjs";
 
 const mainDir = path.dirname(fileURLToPath(import.meta.url));
@@ -394,7 +394,7 @@ async function writeConfigFile(config, patch) {
 }
 
 function lastMatchOf(student, at) {
-  return { studentName: student.studentName || "", studentId: student.studentId, at };
+  return { studentName: studentDisplayName(student), at };
 }
 
 async function publishAttendance(now) {
@@ -610,12 +610,12 @@ async function handleCapture(config, result, body, gen, scanImage) {
   }
   const index = await loadIndex(config.fingerprintDir);
   const decision = captureScreen(index.students, result);
-  const who = decision.student?.studentId || "";
+  const name = studentDisplayName(decision.student);
   pushTrace(
     {
       type: "result",
       matched: Boolean(decision.attendance),
-      name: who,
+      name,
       score: decision.score ?? result.matchScore ?? 0,
       threshold: decision.threshold ?? result.matchThreshold ?? "",
     },
@@ -626,11 +626,9 @@ async function handleCapture(config, result, body, gen, scanImage) {
   );
   if (decision.attendance) {
     const student = decision.student;
-    const who = student.studentId;
-    console.log(`matched ${who || student.templateFile}`);
     const plan = await acceptPresent(student).catch((error) => ({ error: error.message }));
     const extra = markDetail(plan);
-    const detail = [`Matched ${who}`, extra].filter(Boolean).join(" ");
+    const detail = name ? [`Matched ${name}`, extra].filter(Boolean).join(" ") : extra;
     const matchedAt = new Date().toISOString();
     const match = lastMatchOf(student, matchedAt);
     publish(
@@ -1065,10 +1063,10 @@ async function assignStudent(student) {
   const sameAttendance = (!capture?.owner || capture.owner === accountOwner) && capture?.courseId === ashbalAccount?.courseId;
   const plan = sameAttendance ? await acceptPresent(draft).catch((error) => ({ error: error.message })) : null;
   const extra = (plan && markDetail(plan)) || "Saved on this computer.";
-  const who = draft.studentId;
-  const detail = batchSave
+  const name = studentDisplayName(draft);
+  const detail = batchSave || !name
     ? `Saved ${savedCount} scan${savedCount === 1 ? "" : "s"}. ${extra}`
-    : `Linked ${who}. ${extra}`;
+    : `Linked ${name}. ${extra}`;
   const hadGallery = batchImages.length > 1;
   clearBatchImages();
   publish({
@@ -1080,7 +1078,7 @@ async function assignStudent(student) {
     present,
     ...(hadGallery ? { scanImage: scanImageUrl() } : {}),
   });
-  console.log(`linked ${who} file=${draft.templateFile} scans=${savedCount}`);
+  console.log(`linked fingerprint scans=${savedCount}`);
 }
 
 function watchWindow(win) {
@@ -1175,13 +1173,16 @@ async function findPrintLink(key, rawQuery) {
       return { ok: false, error: "Choose an older fingerprint link." };
     }
     attempt.signal.throwIfAborted();
-    const students = await searchAshbalStudents({
+    const matches = await searchAshbalStudents({
       query, account: ashbalAccount, issuer: ashbalIssuer(),
       openBrowser: (url) => shell.openExternal(url),
       fetch: (url, options) => net.fetch(url, options),
       signal: attempt.signal,
     });
     if (attempt.signal.aborted || state.phase !== "prints" || owner !== accountOwner || config !== currentConfig) return { ok: false };
+    const students = matches.map(({ id, name, nameQualifier }) => ({
+      id, name: studentDisplayName({ studentId: id, studentName: name }), nameQualifier,
+    })).filter(({ name }) => name);
     printLinkChoices = { key, owner, config, students };
     return { ok: true, students };
   } catch (error) {
@@ -1498,7 +1499,9 @@ function registerIpc() {
     if (owner !== accountOwner || config !== currentConfig) return { students: [] };
     const number = Number.isSafeInteger(page) && page > 0 ? page : 1;
     return {
-      students: students.slice((number - 1) * 15, number * 15).map(({ studentId, studentName }) => ({ studentId, studentName })),
+      students: students.slice((number - 1) * 15, number * 15).map((student) => ({
+        studentId: student.studentId, studentName: studentDisplayName(student),
+      })),
       hasNext: students.length > number * 15,
     };
   });
@@ -1516,7 +1519,7 @@ function registerIpc() {
       const key = studentKey(student);
       cached[key] = student;
       const printCount = templates.filesFor(student).length;
-      return { key, studentId: student.studentId, studentName: student.studentName, printCount };
+      return { key, studentId: student.studentId, studentName: studentDisplayName(student), printCount };
     }) };
   });
   handle("loadEnrollmentTeachers", () => withStudentApproval("Approve teacher lookup in your browser.", async (options) => ({
@@ -1537,7 +1540,7 @@ function registerIpc() {
         const key = `ashbal:${studentId}`;
         const student = { ...index.students[studentId], studentId, studentName: name };
         cached[key] = student;
-        return { key, studentId, studentName: name, nameQualifier, printCount: templates.filesFor(student).length };
+        return { key, studentId, studentName: studentDisplayName(student), nameQualifier, printCount: templates.filesFor(student).length };
       }) };
     });
   });
@@ -1686,7 +1689,7 @@ function registerIpc() {
       return fuzzyStudents(roster.students, query).map((student) => ({
         key: student.key,
         studentId: student.studentId,
-        studentName: student.studentName,
+        studentName: studentDisplayName(student),
         count: student.count,
         canLink: !!student.studentId && !canonicalAshbalStudentId(student.studentId),
         linked: Boolean(student.ashbalStudentId),

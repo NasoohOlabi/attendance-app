@@ -18,7 +18,6 @@ export function ConfirmationDialog({ request }) {
         }}>
         <AlertDialog.Title id="confirm-title">{t(request.title)}</AlertDialog.Title>
         {request.name && <p id="confirm-who"><span id="confirm-name" dir="auto">{request.name}</span></p>}
-        {request.id && <p id="confirm-id" dir="ltr">{request.id}</p>}
         <AlertDialog.Description id="confirm-detail" className="detail">
           {t(request.detail || request.title)}
         </AlertDialog.Description>

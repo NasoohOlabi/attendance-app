@@ -29,7 +29,7 @@ Use one live `bun dev` session at a time. It binds port `5174`, shares the insta
 
 - Reuse the neutral surfaces, green action and focus colors, and danger color in [style.css](../src/renderer/style.css). Keep the caption and page backgrounds aligned. Group related settings and give each action a clear label.
 - The window starts at 1120×800 with a minimum width of 900. Keep scrolling inside the panel that owns the content. The Today list, enrollment list, and Settings scroll independently. Put Save and Cancel in the Settings card with the editable text field.
-- Keep the finger cue, scan log, and today's marks together on Attendance. Show the student name, ID, and time when a scan matches. The log stacks under the cue at narrow widths. Center the enrollment, Fingerprints, and Settings columns at up to 760px, with Browse next to its path field.
+- Keep the finger cue, scan activity, and today's marks together on Attendance. Show the student's name and time when a scan matches. Use a generic student label when a name is missing. Keep student identifiers internal across screens and dialogs. The log stacks under the cue at narrow widths. Center the enrollment, Fingerprints, and Settings columns at up to 760px, with Browse next to its path field.
 - Keep the current navigation item selected. Selecting Attendance returns to the finger screen. Preserve visible keyboard focus and check English and Arabic layouts at the default and minimum window widths. Verify the target control is in view before taking a screenshot.
 
 ## Verify

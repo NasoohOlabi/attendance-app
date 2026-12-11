@@ -31,7 +31,7 @@ export function Today({ names, context, undoIssue }) {
   const t = useTranslation();
   const people = (Array.isArray(names) ? names : [])
     .map((item) => typeof item === "string" ? { name: item, studentId: "" } : item)
-    .filter((item) => item?.name);
+    .filter((item) => item?.name || item?.studentId);
 
   return (
     <Card as="aside" id="today" className="today" aria-label={t("Here today")}>
@@ -45,7 +45,7 @@ export function Today({ names, context, undoIssue }) {
       </p> : <ol id="today-list" className="today-list">
         {people.map((person, index) => (
           <li key={person.studentId || person.rowNumber || index}>
-            <span className="today-name" dir="auto">{person.name}</span>
+            <span className="today-name" dir="auto">{person.name || t("Student")}</span>
             <span className="today-time" dir="ltr">{person.time}</span>
             {syncLabels[person.ashbalSync] &&
               <span className="today-sync detail">{t(syncLabels[person.ashbalSync])}</span>}

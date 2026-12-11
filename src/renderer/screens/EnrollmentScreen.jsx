@@ -136,7 +136,7 @@ export function EnrollmentScreen({ state }) {
             <Button variant="ghost" className="student-row" disabled={locked}
               onClick={() => choose(student)}>
               <span className="enrollment-student">
-                <StudentLabel student={student} count={Number(student.printCount) || 0} showId={false} />
+                <StudentLabel student={student} count={Number(student.printCount) || 0} />
                 {student.nameQualifier && <span className="sub" dir="auto">{student.nameQualifier}</span>}
               </span>
               <ChevronRight className="directional" aria-hidden="true" />

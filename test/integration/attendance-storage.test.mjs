@@ -14,14 +14,14 @@ test("attendance history counts corrections separately from today's clock times"
     { owner: "current", studentId: "one", at: beforeMidnight, kind: "present" },
     { owner: "current", studentId: "one", at: afterMidnight, kind: "present" },
     { owner: "current", studentId: "two", at: afterMidnight, studentName: "Second", kind: "present" },
-    { owner: "current", studentId: "three", at: afterMidnight, kind: "present" },
+    { owner: "current", studentId: "bouty:3", studentName: "BOUTY:3", at: afterMidnight, kind: "present" },
     { owner: "other", studentId: "four", at: afterMidnight, kind: "present" },
   ];
 
   assert.deepEqual(summarizeAttendance(records, "current", new Date(corrected)), {
     present: [
       { studentId: "two", name: "Second", time: "00:03" },
-      { studentId: "three", name: "three", time: "00:03" },
+      { studentId: "bouty:3", name: "", time: "00:03" },
     ],
     dashboard: [{ label: "12/10/2026", count: 1 }, { label: "13/10/2026", count: 2 }],
   });

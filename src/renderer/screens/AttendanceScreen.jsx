@@ -60,8 +60,7 @@ export function AttendanceScreen({ state }) {
   async function confirmManual(student) {
     if (await askConfirm({
       title: "Student details",
-      name: student.studentName,
-      id: student.studentId,
+      name: student.studentName || t("Student"),
       canConfirm: Boolean(student.studentId),
       confirmLabel: "Mark present",
       tone: "primary",
@@ -132,12 +131,8 @@ export function AttendanceScreen({ state }) {
         <div className="result">
           {match && <Card as="article" id="last">
             <h2><Text>Student details</Text></h2>
-            <strong id="last-name" dir="auto">{match.studentName || match.studentId || t("Student")}</strong>
-            <p id="last-meta" className="detail">
-              {match.studentId && <bdi dir="ltr">{match.studentId}</bdi>}
-              {match.studentId && when && " · "}
-              {when && <bdi dir="ltr">{when}</bdi>}
-            </p>
+            <strong id="last-name" dir="auto">{match.studentName || t("Student")}</strong>
+            {when && <p id="last-meta" className="detail"><bdi dir="ltr">{when}</bdi></p>}
           </Card>}
           <ScanTrace trace={state.trace} />
         </div>
