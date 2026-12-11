@@ -34,7 +34,9 @@ Open **Settings → Sign in with Ashbal** and approve access in your default bro
 
 **Attendance → Search students** searches this device's roster. Select a student to mark them present, or scan a linked finger. On an unknown scan, select the student to link the fingerprint and mark attendance on this device. Administrators can enter a name and select **Search Ashbal** to see additional roster matches after the device matches.
 
-In Settings, select **Load Ashbal courses** to authorize course access. To send new check-ins for a selected course to Ashbal, choose **Enable attendance sync** and approve it in the browser. The app saves each check-in first and retries when connectivity returns. In **Fingerprints**, an administrator can use **Link to Ashbal** for older fingerprints, then check in again. **Undo** removes the local mark and reverses the app's corresponding Ashbal check-in when it is still active. The **Local attendance** option keeps marks on this device.
+In Settings, select **Load Ashbal courses** to authorize course access. To send new check-ins for a selected course to Ashbal, choose **Enable attendance sync** and approve it in the browser. The app saves each check-in first and retries when connectivity returns. **Undo** removes the local mark and reverses the app's corresponding Ashbal check-in when it is still active. The **Local attendance** option keeps marks on this device.
+
+Approve **Enable student details** in Settings to show the matched student's WhatsApp number and available roster details from Ashbal. In **Fingerprints**, an administrator can use **Link to Ashbal** for older fingerprints, then check in again to display the profile.
 
 Templates live in the Masjid fingerprint folder. **Fingerprints** deletes a student's local templates, and **Settings** can delete all local templates while keeping the roster. Existing Sheets backup rows are retained.
 

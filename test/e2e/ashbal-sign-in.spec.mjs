@@ -2,11 +2,56 @@ import { createHash } from "node:crypto";
 import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "./fixtures/app.mjs";
-import { deviceAshbalStudent } from "./fixtures/ashbal.mjs";
+import { deviceAshbalStudent, outsideCourseStudent, syntheticStudentPhone } from "./fixtures/ashbal.mjs";
 
 test.use({ fixtureOptions: { signedIn: false } });
 
 const legacyIssuer = "https://ashbal.up.railway.app/api/auth";
+
+test("the matched student card shows the authorized WhatsApp number and roster details", async ({ app }, testInfo) => {
+  const { id, name } = deviceAshbalStudent;
+  await app.seedPrint(id, name);
+  await app.seedPrint(outsideCourseStudent.id, "Example Without Phone");
+  let { page } = app;
+  await page.locator("#settings").click();
+  await page.locator("#sign-in-ashbal").click();
+  await expect(page.locator("#ashbal-name")).toHaveText("Ashbal Example");
+  await page.locator("#enable-ashbal-student-profiles").click();
+  await expect(page.locator("#ashbal-profiles-enabled")).toBeVisible();
+  await page.locator("#enable-ashbal-attendance-sync").click();
+  await expect(page.locator("#ashbal-sync-enabled")).toBeVisible();
+  await expect(page.locator("#ashbal-profiles-enabled")).toBeVisible();
+  await app.restart();
+  page = app.page;
+
+  app.enqueue({ matchSid: `s-${id}` });
+  await expect(page.locator("#last-name")).toHaveText(name);
+  await expect(page.locator("#matched-student-phone")).toHaveText(syntheticStudentPhone);
+  await expect(page.locator("#matched-student-profile")).toContainText("Morning");
+  await expect(page.locator("#matched-student-profile")).toContainText("Example Teacher");
+  await expect(page.locator(".today-sync")).toHaveText("Synced to Ashbal");
+  await expect(page.locator("#ready")).not.toContainText(id);
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestProfileRequests)).toEqual([id]);
+  await page.screenshot({ path: testInfo.outputPath("student-details-en.png") });
+
+  await page.locator("#settings").click();
+  await page.locator("#settings-language").selectOption("ar");
+  await page.locator("#attendance").click();
+  await expect(page.locator("#matched-student-profile")).toContainText("رقم واتساب");
+  await expect(page.locator("#matched-student-phone bdi")).toHaveAttribute("dir", "ltr");
+  await page.screenshot({ path: testInfo.outputPath("student-details-ar.png") });
+
+  await page.locator("#mark-manual").click();
+  await page.locator("#manual-list").getByRole("button", { name: "Example Without Phone", exact: true }).click();
+  await page.locator("#confirm-ok").click();
+  await expect(page.locator("#matched-student-phone")).toHaveText("لا يوجد رقم هاتف في أشبال");
+  await expect(page.locator("#last")).not.toContainText(syntheticStudentPhone);
+  await page.locator("#settings").click();
+  await page.locator("#sign-out-ashbal").click();
+  await expect(page.locator("#ashbal-name")).toBeHidden();
+  await page.locator("#attendance").click();
+  await expect(page.locator("#matched-student-profile")).toHaveCount(0);
+});
 
 test("a new fingerprint check-in syncs to Ashbal after restart and undo targets the same mark", async ({ app }, testInfo) => {
   await app.seedPrint("bouty:9");

@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld("attendance", {
   getLocalAshbalStatus: () => ipcRenderer.invoke("getLocalAshbalStatus"),
   loadAshbalCourses: () => ipcRenderer.invoke("loadAshbalCourses"),
   enableAshbalAttendanceSync: () => ipcRenderer.invoke("enableAshbalAttendanceSync"),
+  enableAshbalStudentProfiles: () => ipcRenderer.invoke("enableAshbalStudentProfiles"),
   selectAshbalCourse: (id) => ipcRenderer.invoke("selectAshbalCourse", id),
   signInAshbal: () => ipcRenderer.invoke("signInAshbal"),
   cancelAshbalSignIn: () => ipcRenderer.invoke("cancelAshbalSignIn"),

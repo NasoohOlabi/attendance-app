@@ -92,3 +92,43 @@ test("a revoked Ashbal grant ends access without starting a socket", { timeout: 
   t.after(() => sync.stop());
   await ended.promise;
 });
+
+test("parallel profile requests share a refresh and wait for its saved grant", async (t) => {
+  const saved = Promise.withResolvers();
+  const saving = Promise.withResolvers();
+  let exchanges = 0;
+  const profiles = [];
+  const sync = syncAshbalCourses({
+    refreshToken: "synthetic-refresh-start",
+    fetch: async (url, request) => {
+      if (url.endsWith("/token")) {
+        exchanges += 1;
+        return Response.json({ access_token: "synthetic-bearer", refresh_token: "synthetic-refresh-next", expires_in: 300 });
+      }
+      if (url.endsWith("/attendance-courses")) return new Response(null, { status: 503 });
+      assert.equal(new URL(url).pathname, "/api/auth/oauth2/attendance-profile");
+      assert.equal(request.headers.Authorization, "Bearer synthetic-bearer");
+      assert.equal(request.cache, "no-store");
+      profiles.push(new URL(url).searchParams.get("studentId"));
+      return Response.json({ whatsapp: "+1 202 555 0146", fatherName: null, birthYear: null, group: null, teacherName: null });
+    },
+    saveRefreshToken: (token) => {
+      assert.equal(token, "synthetic-refresh-next");
+      saving.resolve();
+      return saved.promise;
+    },
+    updateCourses: () => assert.fail("The course request should fail"),
+    endAccess: () => assert.fail("The grant should still be valid"),
+  });
+  t.after(() => sync.stop());
+  const first = sync.loadStudentProfile("student-a", new AbortController().signal);
+  const second = sync.loadStudentProfile("student-b", new AbortController().signal);
+  await saving.promise;
+  assert.equal(exchanges, 1);
+  assert.deepEqual(profiles, []);
+  saved.resolve();
+  const [a, b] = await Promise.all([first, second]);
+  assert.deepEqual(profiles, ["student-a", "student-b"]);
+  assert.equal(a.phone, "+1 202 555 0146");
+  assert.deepEqual(b, a);
+});

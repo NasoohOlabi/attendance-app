@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { Fragment, useCallback, useRef, useState } from "react";
 import { ScanTrace, Today } from "./AttendancePanels.jsx";
 import { Button, Card, SearchInput, StudentLabel, Text } from "../ui.jsx";
 import { askConfirm, runAction, useTranslation } from "../state.js";
@@ -7,10 +7,33 @@ import { fingerCue, matchTime } from "../view.js";
 
 const placeLabels = { now: "Place your finger", hold: "Hold still", wait: "One moment" };
 const roster = (query, page) => window.attendance.studentRoster({ query, page });
+const studentProfileNotices = {
+  loading: "Loading student details…",
+  unlinked: "Link this fingerprint in Fingerprints",
+  unavailable: "Student details are unavailable.",
+};
+const studentProfileFields = [
+  ["fatherName", "Father's name"], ["group", "Group"], ["teacherName", "Teacher"], ["birthYear", "Birth year"],
+];
 
 export function scanImages(state) {
   const images = Array.isArray(state.scanImages) ? state.scanImages.filter(Boolean) : [];
   return images.length ? images : state.scanImage ? [state.scanImage] : [];
+}
+
+function MatchedStudentProfile({ profile, status }) {
+  if (!profile) {
+    const notice = studentProfileNotices[status];
+    return notice && <p className="detail" role="status"><Text>{notice}</Text></p>;
+  }
+  return <dl className="profile-fields" id="matched-student-profile">
+    <dt><Text>WhatsApp number</Text></dt>
+    <dd id="matched-student-phone">{profile.phone ? <bdi dir="ltr">{profile.phone}</bdi> : <Text>No phone number in Ashbal</Text>}</dd>
+    {studentProfileFields.filter(([key]) => profile[key]).map(([key, label]) => <Fragment key={key}>
+      <dt><Text>{label}</Text></dt>
+      <dd dir="auto">{profile[key]}</dd>
+    </Fragment>)}
+  </dl>;
 }
 
 function FingerCue({ cue }) {
@@ -133,6 +156,7 @@ export function AttendanceScreen({ state }) {
             <h2><Text>Student details</Text></h2>
             <strong id="last-name" dir="auto">{match.studentName || t("Student")}</strong>
             {when && <p id="last-meta" className="detail"><bdi dir="ltr">{when}</bdi></p>}
+            <MatchedStudentProfile profile={match.profile} status={match.profileStatus} />
           </Card>}
           <ScanTrace trace={state.trace} />
         </div>
