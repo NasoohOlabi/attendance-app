@@ -18,7 +18,11 @@ test("Dev keeps a separate roster and attendance across switches and restarts", 
   const devPrints = path.join(devRoot, "fingerprints");
   const devStudent = { studentId: "123", studentName: "Dev Student" };
   const { page, electron } = app;
+  await electron.evaluate(() => { globalThis.ashbalTestLocalOffline = true; });
   await pickEnvironment(app, "dev");
+  const connection = page.getByRole("status").filter({ hasText: "Local Ashbal" });
+  await expect(connection).toContainText("Local Ashbal is offline");
+  await expect(connection).toContainText("127.0.0.1:5173");
   expect((await app.state()).ashbal.name).toBe("");
   expect((await app.state()).fingerprintDir).toBe(devPrints);
   const launches = await electron.evaluate(() => {
@@ -28,6 +32,11 @@ test("Dev keeps a separate roster and attendance across switches and restarts", 
     return globalThis.ashbalTestLaunches;
   });
   await page.locator("#settings").click();
+  await expect(connection).toContainText("Local Ashbal is offline");
+  await electron.evaluate(() => { globalThis.ashbalTestLocalOffline = false; });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(connection).toContainText("Local Ashbal is online");
+  await expect(connection).toContainText("Sign in to Ashbal in Settings to load courses.");
   await page.locator("#sign-in-ashbal").click();
   await expect.poll(() => electron.evaluate(() => globalThis.ashbalTestLaunches)).toBe(launches + 1);
   expect(await electron.evaluate(() => globalThis.ashbalComplete({
@@ -35,6 +44,7 @@ test("Dev keeps a separate roster and attendance across switches and restarts", 
   }))).toBe(400);
   expect(await electron.evaluate(() => globalThis.ashbalComplete())).toBe(200);
   await expect(page.locator("#ashbal-name")).toHaveText("Other Account");
+  await expect(connection).toContainText("Select Load Ashbal courses in Settings to show the course picker.");
   await page.locator("#cancel").click();
 
   const devIndex = await loadIndex(devPrints);
@@ -76,4 +86,26 @@ test("Dev keeps a separate roster and attendance across switches and restarts", 
   expect(await app.index()).toEqual(prodBefore);
   await pickEnvironment(app, "dev");
   await expect(restartedPage.locator("#today-list")).toContainText("Dev Student");
+  await restartedPage.locator("#settings").click();
+  await restartedPage.locator("#load-ashbal-courses").click();
+  await expect(restartedPage.locator("#ashbal-status")).toHaveText("Signed in to Ashbal");
+  await restartedPage.locator("#cancel").click();
+  await expect(restartedPage.getByRole("combobox", { name: "Course" })).toHaveValue("dawn");
+});
+
+test("an unfinished enrollment prevents switching to Local dev", async ({ app }) => {
+  await app.ready();
+  app.enqueue({ template: "production-pending" });
+  const { page } = app;
+  await expect(page.locator("#pending")).toBeVisible();
+  const originalIndex = await app.index();
+
+  await page.locator("#settings").click();
+  await page.locator("#local-dev").click();
+  await expect(page.locator("#error")).toHaveText("Finish or discard the current enrollment before changing environments.");
+  await expect(page.locator("#local-prod")).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#cancel").click();
+  await expect(page.locator("#pending")).toBeVisible();
+  expect(await app.index()).toEqual(originalIndex);
+  expect(await readFile(path.join(app.prints, "pending.txt"), "utf8")).toBe("production-pending");
 });

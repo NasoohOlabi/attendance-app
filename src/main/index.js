@@ -6,11 +6,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, shell } from "electron";
 import electronUpdater from "electron-updater";
 import {
-  ASHBAL_ISSUER, LOCAL_ASHBAL_ISSUER, createStudentWithAshbal, listAshbalEnrollmentTeachers, signInWithAshbal,
+  ASHBAL_ISSUER, LOCAL_ASHBAL_ISSUER, createStudentWithAshbal, listAshbalEnrollmentTeachers, searchAshbalStudents, signInWithAshbal,
 } from "../ashbal-oauth.mjs";
 import { syncAshbalCourses } from "../ashbal-courses.mjs";
 import { attendanceOwner, createAshbalAccountStore, createAttendanceStore, summarizeAttendance } from "../attendance-storage.mjs";
-import { createTestWorkspace, discardTestWorkspace } from "../test-mode.mjs";
 import { developmentConfigOptions, legacyUserDataPath, loadConfig, scannerExeInResources } from "../config.mjs";
 import { createCredentialStore, credentialFile } from "../credentials.mjs";
 import { createGoogle } from "../google.mjs";
@@ -28,12 +27,11 @@ import {
 
 const mainDir = path.dirname(fileURLToPath(import.meta.url));
 const { autoUpdater } = electronUpdater;
-let testSession = null;
 let localEnvironment = "prod";
-let switchingMode = false;
-let modeRequest = null;
+let switchingEnvironment = false;
+let environmentRequest = null;
 const activeRequests = new Set();
-startAppLog(undefined, () => !testSession && localEnvironment === "prod");
+startAppLog(undefined, () => localEnvironment === "prod");
 
 const UPDATE_CHECK_ERROR = "Update check failed.";
 const UPDATE_DOWNLOAD_ERROR = "Update download failed.";
@@ -109,6 +107,7 @@ function publishAccount(message = "") {
     ashbal: {
       name: ashbalAccount?.name || "",
       courses: ashbalAccount?.courses || [],
+      hasCourseAccess: Array.isArray(ashbalAccount?.courses),
       courseId: ashbalAccount?.courseId || "",
       attendanceContext,
       signingIn: Boolean(signInAttempt),
@@ -179,7 +178,6 @@ async function localStudents(config) {
 
 let state = {
   appVersion: app.getVersion(),
-  testMode: false,
   localEnvironment,
   phase: "ready",
   headline: "Place a finger",
@@ -256,7 +254,7 @@ function setupAutoUpdater() {
 async function checkForUpdates({ background = false } = {}) {
   if (!app.isPackaged) return { ok: false, error: "Updates are available in installed builds." };
   const { status, error: previousError } = updateState;
-  if (quitRequested || testSession || switchingMode || ["checking", "downloading", "downloaded"].includes(status)) {
+  if (quitRequested || switchingEnvironment || ["checking", "downloading", "downloaded"].includes(status)) {
     return { ok: true };
   }
   try {
@@ -384,18 +382,18 @@ function lastMatchOf(student, at) {
 
 async function publishAttendance() {
   const owner = accountOwner;
-  const store = testSession?.attendance || attendanceStore;
+  const store = attendanceStore;
   const courseId = ashbalAccount?.courseId;
   const context = attendanceContext;
   const records = owner ? await store.read() : [];
-  if (store !== (testSession?.attendance || attendanceStore) || context !== attendanceContext) return;
+  if (store !== attendanceStore || context !== attendanceContext) return;
   const summary = summarizeAttendance(records.filter((entry) => entry.courseId === courseId), owner);
   present = summary.present;
   publish(summary);
 }
 
 async function recordAttendance(id, kind, at, name) {
-  await (testSession?.attendance || attendanceStore).mark({
+  await attendanceStore.mark({
     studentId: id, studentName: name, kind, at, owner: accountOwner, courseId: ashbalAccount?.courseId,
   });
   await publishAttendance();
@@ -422,7 +420,7 @@ async function acceptAbsent(input) {
 }
 
 function markDetail(plan) {
-  if (plan.op === "update") return testSession ? "Attendance recorded in test mode." : "Attendance saved on this device.";
+  if (plan.op === "update") return "Attendance saved on this device.";
   if (plan.op === "already-present") return "Already here today.";
   if (plan.op === "missing-id") return "This student has no ID.";
   return plan.error || "";
@@ -471,8 +469,7 @@ function clearBatchImages() {
 }
 
 function scanImageDirectory() {
-  return testSession?.root || (localEnvironment === "dev"
-    ? path.join(masjidDir, "dev", "scans") : app.getPath("userData"));
+  return localEnvironment === "dev" ? path.join(masjidDir, "dev", "scans") : app.getPath("userData");
 }
 
 /** Serves a stored scan only. The URL picks a slot; it never names a filesystem path. */
@@ -644,7 +641,7 @@ async function oneScan(config, gen) {
   const started = beginScanAttempt({ streak: scanFailStreak });
   scanFailStreak = started.streak;
   if (state.error === SCAN_OUTAGE_MESSAGE) publish({ error: "" }, gen);
-  const outDir = await mkdtemp(path.join(testSession?.root || tmpdir(), "attendance-scan-"));
+  const outDir = await mkdtemp(path.join(tmpdir(), "attendance-scan-"));
   const startedAt = Date.now();
   let result = { ok: false, error: "Scanner did not run.", timedOut: false };
   let body = null;
@@ -678,7 +675,7 @@ async function oneScan(config, gen) {
     }
     result = mergeCapturedFiles(result, names.map((name) => path.join(outDir, name)));
     if (result.ok && result.templatePath) body = await readFile(result.templatePath);
-    if (!switchingMode && gen === generation && result.ok && result.imagePath) {
+    if (!switchingEnvironment && gen === generation && result.ok && result.imagePath) {
       try {
         scanImage = await keepScanImage(result.imagePath);
       } catch (err) {
@@ -697,7 +694,7 @@ async function oneScan(config, gen) {
   if (result.killed) pushTrace({ type: "killed", elapsedSeconds }, gen);
   else if (!result.ok) pushTrace({ type: "exited", exitCode: result.exitCode, timedOut: Boolean(result.timedOut), elapsedSeconds }, gen);
   await exclusive(async () => {
-    if (switchingMode || gen !== generation || epoch !== printsEpoch) return;
+    if (switchingEnvironment || gen !== generation || epoch !== printsEpoch) return;
     if ((owner && owner !== accountOwner) || courseId !== ashbalAccount?.courseId) return;
     if (pending && !collecting) return;
     await handleCapture(config, result, body, gen, scanImage);
@@ -710,7 +707,7 @@ async function runLoop(config, gen) {
   const { signal } = scannerDelay;
   while (appRunning && gen === generation) {
     try {
-      if (switchingMode || pause || pending || !scannerReady) {
+      if (switchingEnvironment || pause || pending || !scannerReady) {
         await waitForScanner(300, signal);
         continue;
       }
@@ -726,14 +723,14 @@ async function runLoop(config, gen) {
 }
 
 function requestPrintBackup() {
-  if (testSession || localEnvironment === "dev") return;
+  if (localEnvironment === "dev") return;
   printBackupPending = true;
   void syncPrintBackup();
 }
 
 async function syncPrintBackup() {
   const config = currentConfig;
-  if (testSession || switchingMode || !printBackupPending || printBackupRunning || !net.isOnline() ||
+  if (switchingEnvironment || !printBackupPending || printBackupRunning || !net.isOnline() ||
       !config?.logSpreadsheetId || config.fingerprintSheetGid == null) return;
   printBackupRunning = true;
   printBackupPending = false;
@@ -796,7 +793,6 @@ async function startLoop() {
 async function resumeScanner(config, gen, { restorePendingScan = false, ...view } = {}) {
   publish({
     ...view,
-    testMode: Boolean(testSession),
     phase: "ready",
     headline: "Place a finger",
     detail: "Listening",
@@ -1194,19 +1190,19 @@ function rememberScreen() {
   savedScreen = { phase: state.phase, headline: state.headline, detail: state.detail };
 }
 
-const modeBusy = "Changing test mode. Wait for the scanner to finish.";
+const environmentBusy = "An environment change is already in progress.";
 
 async function changeLocalEnvironment(environment) {
   if (environment !== "prod" && environment !== "dev") {
     return { ok: false, error: "Choose Production or Local dev." };
   }
-  if (testSession || state.phase !== "config" || !currentConfig) {
-    return { ok: false, error: "Open Settings and exit test mode to change environments." };
+  if (state.phase !== "config" || !currentConfig) {
+    return { ok: false, error: "Open Settings to change environments." };
   }
   if (signInAttempt) return { ok: false, error: "Finish Ashbal sign-in first." };
   if (environment === localEnvironment) return { ok: true };
 
-  switchingMode = true;
+  switchingEnvironment = true;
   try {
     await Promise.allSettled([...activeRequests, identifyPromise]);
     await lock;
@@ -1238,64 +1234,8 @@ async function changeLocalEnvironment(environment) {
   } catch (error) {
     return { ok: false, error: error.message };
   } finally {
-    switchingMode = false;
+    switchingEnvironment = false;
     requestPrintBackup();
-  }
-}
-
-async function changeTestMode(enabled) {
-  if (typeof enabled !== "boolean" || switchingMode) return { ok: false, error: modeBusy };
-  if (signInAttempt) return { ok: false, error: "Finish Ashbal sign-in first." };
-  if (enabled === Boolean(testSession)) return { ok: true };
-  if (!currentConfig || state.phase !== "config") return { ok: false, error: "Open Settings to change test mode." };
-  switchingMode = true;
-  try {
-    await Promise.allSettled([...activeRequests]);
-    if (enabled && !accountOwner) return { ok: false, error: "Sign in with Ashbal before starting test mode." };
-    if (state.phase !== "config") return { ok: false, error: "Open Settings to change test mode." };
-    advanceScannerGeneration();
-    await loopDone;
-    await lock;
-    if (enabled && (pending || collecting)) throw new Error("Finish or discard the current enrollment before starting test mode.");
-    const userDataDir = app.getPath("userData");
-    const live = testSession?.live;
-    if (enabled) {
-      await discardTestWorkspace(userDataDir);
-      const attendance = (await attendanceStore.read()).filter((record) => record.owner === accountOwner);
-      const workspace = await createTestWorkspace({ userDataDir, fingerprintDir: currentConfig.fingerprintDir, attendance });
-      testSession = {
-        root: workspace.root,
-        attendance: createAttendanceStore(workspace.attendanceFile),
-        live: { config: currentConfig, match: state.lastMatch, image: allowedImage, trace: state.trace },
-      };
-      currentConfig = { ...currentConfig, fingerprintDir: workspace.fingerprintDir, fingerprintSheetGid: null };
-    } else {
-      await discardTestWorkspace(userDataDir);
-      currentConfig = live.config;
-      testSession = null;
-    }
-    savedScreen = null;
-    cached = {};
-    pending = null;
-    batch = [];
-    collecting = false;
-    clearBatchImages();
-    allowedImage = live?.image || "";
-    scanFailStreak = 0;
-    pause = false;
-    await resumeScanner(currentConfig, generation, { lastMatch: live?.match || null, trace: live?.trace || [], scanImage: scanImageUrl() });
-    await exclusive(publishAttendance).catch((error) => publish({ error: error.message }));
-    return { ok: true };
-  } catch (error) {
-    // Keep the current workspace active and paused in Settings so the user can retry.
-    pause = true;
-    if (appRunning) loopDone = runLoop(currentConfig, advanceScannerGeneration()).catch((err) => publish({ error: err.message }));
-    return { ok: false, error: error.message };
-  } finally {
-    switchingMode = false;
-    if (!enabled && !testSession && !quitRequested) {
-      void syncPrintBackup();
-    }
   }
 }
 
@@ -1327,7 +1267,6 @@ function readNewStudent(input) {
 }
 
 function withStudentApproval(message, action) {
-  if (testSession) return { ok: false, error: "Exit test mode to add a student in Ashbal." };
   return exclusive(async () => {
     if (state.phase !== "pending" || !pending || !currentConfig) return { ok: false, error: "No fingerprint is waiting." };
     if (!ashbalAccount) return { ok: false, error: "Sign in with Ashbal to enroll fingerprints." };
@@ -1358,21 +1297,28 @@ function withStudentApproval(message, action) {
 
 function registerIpc() {
   ipcMain.handle("setLocalEnvironment", (_event, environment) => {
-    if (switchingMode || quitRequested) return { ok: false, error: "An environment change is already in progress." };
-    modeRequest = changeLocalEnvironment(environment);
-    return modeRequest;
-  });
-  ipcMain.handle("setTestMode", (_event, enabled) => {
-    if (switchingMode || quitRequested) return { ok: false, error: modeBusy };
-    modeRequest = changeTestMode(enabled);
-    return modeRequest;
+    if (switchingEnvironment || quitRequested) return { ok: false, error: environmentBusy };
+    environmentRequest = changeLocalEnvironment(environment);
+    return environmentRequest;
   });
   ipcMain.handle("getState", () => state);
-  const liveSettings = new Set(["saveConfig", "signInAshbal", "loadAshbalCourses", "signOutAshbal", "updateAction"]);
+  ipcMain.handle("getLocalAshbalStatus", async () => {
+    if (localEnvironment !== "dev") return null;
+    const url = new URL("/health", LOCAL_ASHBAL_ISSUER);
+    let online = false;
+    try {
+      const response = await net.fetch(url.href, {
+        cache: "no-store", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(2500),
+      });
+      online = response.ok && (await response.json()).ok === true;
+    } catch {
+      // Local attendance is still available when Ashbal is offline.
+    }
+    return { online, address: url.host };
+  });
   function handle(channel, handler) {
     ipcMain.handle(channel, (...args) => {
-      if (switchingMode || quitRequested) return { ok: false, error: modeBusy };
-      if (testSession && liveSettings.has(channel)) return { ok: false, error: "Exit test mode to change these settings." };
+      if (switchingEnvironment || quitRequested) return { ok: false, error: environmentBusy };
       const request = Promise.resolve().then(() => handler(...args));
       activeRequests.add(request);
       return request.finally(() => activeRequests.delete(request));
@@ -1484,6 +1430,24 @@ function registerIpc() {
     ok: true,
     teachers: await listAshbalEnrollmentTeachers(options),
   })));
+  handle("searchAshbalStudents", (_event, input) => {
+    const query = typeof input === "string" ? input.trim() : "";
+    if (query.length < 2 || query.length > 120) return { ok: false, error: "Enter 2 to 120 characters to search Ashbal." };
+    return withStudentApproval("Approve roster search in your browser.", async (options) => {
+      const matches = await searchAshbalStudents({ ...options, query });
+      if (matches.some(({ id }) => !canonicalAshbalStudentId(id))) throw new Error("Could not search Ashbal students.");
+      const config = currentConfig;
+      const index = await loadIndex(config.fingerprintDir);
+      const templates = indexStudentTemplates(await listTemplateNames(config));
+      return { ok: true, students: matches.map(({ id, name, nameQualifier }) => {
+        const studentId = canonicalAshbalStudentId(id);
+        const key = `ashbal:${studentId}`;
+        const student = { ...index.students[studentId], studentId, studentName: name };
+        cached[key] = student;
+        return { key, studentId, studentName: name, nameQualifier, printCount: templates.filesFor(student).length };
+      }) };
+    });
+  });
   handle("enrollNewStudent", (_event, input) => withStudentApproval("Approve student creation in your browser.", async (options) => {
     const profile = readNewStudent(input);
     const draft = pending.ashbalStudent;
@@ -1505,6 +1469,7 @@ function registerIpc() {
   handle("cancelStudentCreation", () => { studentCreationAttempt?.abort(); });
   handle("assign", async (_event, key) => {
     try {
+      if (typeof key !== "string") throw new Error("Choose a student from the list.");
       await exclusive(() => assignStudent(Object.hasOwn(cached, key) ? cached[key] : null));
       return { ok: true };
     } catch (err) {
@@ -1731,9 +1696,6 @@ if (!app.requestSingleInstanceLock()) {
       });
       app.setAppUserModelId("com.masjid.attendance");
       Menu.setApplicationMenu(null);
-      await discardTestWorkspace(app.getPath("userData")).catch((error) => {
-        console.error("Could not clean up the previous test session.", error.message);
-      });
       registerIpc();
       updateState.version = app.getVersion();
       state.appVersion = app.getVersion();
@@ -1762,7 +1724,7 @@ if (!app.requestSingleInstanceLock()) {
         setInterval(checkInBackground, UPDATE_CHECK_INTERVAL_MS).unref();
       }
       setInterval(() => {
-        if (switchingMode || quitRequested) return;
+        if (switchingEnvironment || quitRequested) return;
         void syncPrintBackup();
         void exclusive(publishAttendance).catch(() => publish({ error: "Could not read local attendance." }));
       }, (currentConfig?.syncIntervalSeconds || 60) * 1000).unref();
@@ -1787,9 +1749,8 @@ if (!app.requestSingleInstanceLock()) {
     signInAttempt?.abort();
     studentCreationAttempt?.abort();
     stopCourseSync();
-    Promise.allSettled([identifyPromise, loopDone, lock, ...activeRequests, modeRequest]).then(async () => {
+    Promise.allSettled([identifyPromise, loopDone, lock, ...activeRequests, environmentRequest]).then(async () => {
       await stopScannerWorker();
-      if (testSession) await discardTestWorkspace(app.getPath("userData"));
     }).catch((error) => console.error(error.message)).finally(() => {
       if (installUpdateOnQuit) autoUpdater.quitAndInstall();
       else app.quit();

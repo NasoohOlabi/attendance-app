@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { X } from "lucide-react";
+import { Server, ServerOff, X } from "lucide-react";
 import { ConfirmationDialog } from "./ConfirmationDialog.jsx";
 import { Button, Card, Text } from "./ui.jsx";
 import { Navigation } from "./screens/Navigation.jsx";
@@ -21,19 +21,64 @@ const updateLabels = {
   downloading: "Downloading update…",
 };
 
+function LocalAshbalStatus({ account }) {
+  const [connection, setConnection] = useState(null);
+  useEffect(() => {
+    let active = true;
+    let checking = false;
+    async function check() {
+      if (checking) return;
+      checking = true;
+      try {
+        const status = await window.attendance.getLocalAshbalStatus();
+        if (active) setConnection(status);
+      } catch {
+        if (active) setConnection(null);
+      } finally {
+        checking = false;
+      }
+    }
+    void check();
+    const timer = setInterval(check, 10_000);
+    window.addEventListener("focus", check);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", check);
+    };
+  }, []);
+
+  const offline = connection?.online === false;
+  const title = !connection ? "Checking local Ashbal…" : offline ? "Local Ashbal is offline" : "Local Ashbal is online";
+  const Icon = offline ? ServerOff : Server;
+  let detail;
+  if (offline) detail = "Start the local Ashbal server to load courses.";
+  else if (connection && !account?.name) detail = "Sign in to Ashbal in Settings to load courses.";
+  else if (connection && !account?.hasCourseAccess) detail = "Select Load Ashbal courses in Settings to show the course picker.";
+  else if (connection && !account?.courses?.length) detail = "No courses are available to this Ashbal account.";
+
+  return <div className="ashbal-connection" data-offline={offline} role="status">
+    <Icon aria-hidden="true" />
+    <div>
+      <div className="ashbal-connection-title">
+        <strong><Text>{title}</Text></strong>
+        {connection && <span className="sub" dir="ltr">{connection.address}</span>}
+      </div>
+      {detail && <p className="detail"><Text>{detail}</Text></p>}
+    </div>
+  </div>;
+}
+
 function App() {
   const { attendance: state, lang, font, error, confirmation } = useAppState();
   const t = useTranslation();
   const [dashboard, setDashboard] = useState(false);
   const [dismissedUpdate, setDismissedUpdate] = useState(null);
   const [updating, setUpdating] = useState(false);
-  const [switching, setSwitching] = useState(false);
   const [selectingCourse, setSelectingCourse] = useState(false);
-  const progress = useRef(null);
   const mode = screenForPhase(state.phase);
   const screen = dashboard && mode === "ready" ? "dashboard" : mode;
-  const testing = Boolean(state.testMode);
-  const update = !testing && state.update?.enabled ? state.update : null;
+  const update = state.update?.enabled ? state.update : null;
   const status = update?.status || "idle";
   const percent = Math.max(0, Math.min(100, Number(update?.progress) || 0));
   const label = t(updateLabels[status] || updateLabels.idle) + (status === "downloading" ? ` ${percent}%` : "");
@@ -72,19 +117,6 @@ function App() {
     finally { setUpdating(false); }
   }
 
-  async function changeTestMode(enabled) {
-    if (switching) return;
-    setSwitching(true);
-    progress.current.showModal();
-    try {
-      setDashboard(false);
-      await runAction(() => window.attendance.setTestMode(enabled), "Could not change test mode.");
-    } finally {
-      progress.current.close();
-      setSwitching(false);
-    }
-  }
-
   const message = error || state.error;
   const courses = state.ashbal?.courses || [];
   return (<>
@@ -93,8 +125,9 @@ function App() {
         dashboardDisabled={mode === "pending" || (mode === "config" && !state.canCloseSettings)}
         update={update && { label, busy: updateBusy, error: update.error }} onUpdate={updateAction} />
       <main className="workspace">
-        {testing && <div id="test-mode-indicator" role="status"><Text>Test mode · Attendance stays on this device</Text></div>}
         {message && <p id="error" role="alert">{t(message)}</p>}
+        {state.localEnvironment === "dev" && ["ready", "dashboard", "config"].includes(screen) &&
+          <LocalAshbalStatus account={state.ashbal} />}
         {courses.length > 0 && (screen === "ready" || screen === "dashboard") &&
           <div className="course-picker">
             <label htmlFor="ashbal-course"><Text>Course</Text></label>
@@ -109,17 +142,13 @@ function App() {
               {courses.map(({ id, name }) => <option key={id} dir="auto" value={id}>{name}</option>)}
             </select>
           </div>}
-        {screen === "ready" && <AttendanceScreen state={state} key={testing} />}
+        {screen === "ready" && <AttendanceScreen state={state} />}
         {screen === "dashboard" && <DashboardScreen days={state.dashboard} onClose={() => setDashboard(false)} />}
-        {screen === "pending" && <EnrollmentScreen state={state} key={testing} />}
-        {screen === "prints" && <FingerprintsScreen detail={state.detail} key={testing} />}
-        {screen === "config" && <SettingsScreen state={state} lang={lang} font={font}
-          switching={switching} onTestMode={changeTestMode} />}
+        {screen === "pending" && <EnrollmentScreen state={state} />}
+        {screen === "prints" && <FingerprintsScreen detail={state.detail} />}
+        {screen === "config" && <SettingsScreen state={state} lang={lang} font={font} />}
       </main>
     </div>
-    <dialog id="test-mode-progress" ref={progress} aria-labelledby="test-mode-progress-label" onCancel={(event) => event.preventDefault()}>
-      <p id="test-mode-progress-label"><Text>Changing test mode. Wait for the scanner to finish.</Text></p>
-    </dialog>
     {showUpdate && <Card id="update-dialog" className="update-dialog" role="dialog" aria-labelledby="update-dialog-title"
       onKeyDown={(event) => { if (event.key === "Escape") setDismissedUpdate(updateKey); }}>
       <div className="panel-heading">

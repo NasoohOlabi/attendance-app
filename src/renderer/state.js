@@ -68,7 +68,6 @@ export async function runAction(action, fallback) {
 export function connectAttendance() {
   let receivedUpdate = false;
   function render(attendance) {
-    if (Boolean(snapshot.attendance.testMode) !== Boolean(attendance.testMode)) closeConfirm();
     patch({ attendance });
   }
   window.attendance.onState((attendance) => {

@@ -120,7 +120,20 @@ svg { flex: none; }
 .page-heading > div { min-inline-size: 0; }
 .course-picker { display: flex; align-items: center; gap: 12px; }
 .course-picker select { inline-size: min(320px, 100%); }
-.app-version { margin-block-start: 4px; color: var(--muted); font-size: 13px; }
+.ashbal-connection {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex: none;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.ashbal-connection[data-offline="true"] { border-color: #e2b6b4; background: #fbeceb; color: var(--destructive); }
+.ashbal-connection > svg { inline-size: 18px; block-size: 18px; margin-block-start: 2px; }
+.ashbal-connection-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.app-version { color: var(--muted); font-size: 13px; }
 .app-version strong { font-variant-numeric: tabular-nums; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .count {
@@ -288,6 +301,7 @@ svg { flex: none; }
 .empty-state svg { width: 26px; height: 26px; }
 .enrollment { overflow: auto; scrollbar-gutter: stable; padding: 3px; }
 .enrollment-tools { display: grid; gap: 12px; }
+.enrollment-student { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .enrollment .results-card { min-height: min(140px, 25vh); }
 .sample-card {
   display: grid;
@@ -324,47 +338,44 @@ svg { flex: none; }
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable;
-  padding: 3px 6px 3px 3px;
+  padding-block: 3px;
+  padding-inline: 3px 6px;
 }
-.settings-page, #persistent-settings, .setting-group { display: grid; align-content: start; gap: 12px; }
-.settings-page { scroll-padding-block: 12px; }
-#persistent-settings { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
-#persistent-settings:disabled { opacity: .7; }
-.setting-card .actions, .setting-card > .button { margin-block-start: 10px; }
-#ashbal-name { font-weight: 650; overflow-wrap: anywhere; }
-.choices { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 8px; }
-[dir="rtl"] .choices { justify-content: flex-end; }
+.settings-page, .setting-group { display: grid; align-content: start; gap: 12px; }
+.settings-page {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  scroll-padding-block: 12px;
+}
+.settings-wide { grid-column: 1 / -1; }
+.setting-selects {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px 16px;
+}
+.setting-selects select { font: inherit; font-weight: 400; color: inherit; }
+.setting-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.setting-title { display: flex; align-items: center; gap: 8px; }
+.setting-title svg { inline-size: 18px; block-size: 18px; color: var(--primary); }
+.account-summary { min-inline-size: 0; overflow-wrap: anywhere; }
+#ashbal-name { font-weight: 650; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; min-inline-size: 0; }
 .path { overflow-wrap: anywhere; text-align: start; color: var(--muted); font-size: 13px; }
 [dir="rtl"] .path { text-align: right; }
 .file-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .file-row .button { min-block-size: 40px; }
-.settings-footer { flex: none; padding-block-start: 12px; border-block-start: 1px solid var(--border); }
-.test-mode-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
-#test-mode {
-  appearance: none;
-  inline-size: 40px;
-  block-size: 24px;
-  flex: none;
-  margin: 0;
-  border: 1px solid var(--input);
-  border-radius: 20px;
-  background: var(--background);
-  cursor: pointer;
-}
-#test-mode::before { content: ""; display: block; inline-size: 16px; block-size: 16px; margin: 3px; border-radius: 50%; background: var(--muted); }
-#test-mode:checked { background: var(--primary); border-color: var(--primary); }
-#test-mode:checked::before { margin-inline-start: 19px; background: white; }
-#test-mode:disabled { opacity: .6; cursor: default; }
-#test-mode-indicator, #error {
+.scanner-storage { min-inline-size: 0; }
+.scanner-actions { margin-inline-start: auto; }
+#error {
   flex: none;
   border-radius: var(--radius);
   padding: 8px 12px;
   font-size: 14px;
+  background: #fbeceb;
+  color: var(--destructive);
+  overflow-wrap: anywhere;
 }
-#test-mode-indicator { background: #faf0da; color: #664910; }
-#error { background: #fbeceb; color: var(--destructive); overflow-wrap: anywhere; }
 .confirm-overlay { position: fixed; inset: 0; z-index: 11; background: rgb(20 28 24 / 45%); }
-.confirm-card, #test-mode-progress {
+.confirm-card {
   width: min(440px, calc(100% - 32px));
   max-height: 85vh;
   overflow: auto;
@@ -389,7 +400,6 @@ svg { flex: none; }
 .profile-fields dt { color: var(--muted); }
 .profile-fields dd { margin: 0; }
 .confirm-card .actions { justify-content: end; margin-block-start: 16px; }
-#test-mode-progress::backdrop { background: rgb(20 28 24 / 45%); }
 .update-dialog {
   position: fixed;
   inset-block-start: calc(var(--caption) + 16px);
@@ -400,10 +410,10 @@ svg { flex: none; }
 }
 .update-dialog progress { display: block; width: 100%; margin-block-start: 8px; accent-color: var(--primary); }
 .update-dialog .actions { margin-block-start: 12px; justify-content: end; }
-html[lang="ar"][data-font="cairo"] body, [data-font="cairo"].button { font-family: Cairo, "Segoe UI", sans-serif; }
-html[lang="ar"][data-font="tajawal"] body, [data-font="tajawal"].button { font-family: Tajawal, "Segoe UI", sans-serif; }
-html[lang="ar"][data-font="plex"] body, [data-font="plex"].button { font-family: "IBM Plex Sans Arabic", "Segoe UI", sans-serif; }
-html[lang="ar"][data-font="naskh"] body, [data-font="naskh"].button { font-family: "Noto Naskh Arabic", "Segoe UI", sans-serif; }
+html[lang="ar"][data-font="cairo"] body { font-family: Cairo, "Segoe UI", sans-serif; }
+html[lang="ar"][data-font="tajawal"] body { font-family: Tajawal, "Segoe UI", sans-serif; }
+html[lang="ar"][data-font="plex"] body { font-family: "IBM Plex Sans Arabic", "Segoe UI", sans-serif; }
+html[lang="ar"][data-font="naskh"] body { font-family: "Noto Naskh Arabic", "Segoe UI", sans-serif; }
 @media (min-width: 761px) {
   .attendance-grid {
     position: relative;

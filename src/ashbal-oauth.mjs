@@ -145,11 +145,13 @@ export async function signInWithAshbal({ includeCourses = false, ...options }) {
   return identity;
 }
 
-async function requestAshbalStudents({ account, issuer = ASHBAL_ISSUER, body, ...options }) {
+async function requestAshbalStudents({ account, issuer = ASHBAL_ISSUER, body, query, ...options }) {
   const { identity, token } = await authorizeWithAshbal({ ...options, issuer, scope: "identity attendance:students" });
   if (identity.sub !== account.sub) throw new Error("Choose the same Ashbal account you use in this app.");
 
-  const response = await options.fetch(`${issuer}/oauth2/attendance-students`, {
+  const url = new URL(`${issuer}/oauth2/attendance-students${query === undefined ? "" : "/search"}`);
+  if (query !== undefined) url.searchParams.set("query", query);
+  const response = await options.fetch(url.href, {
     method: body ? "POST" : "GET",
     redirect: "error",
     credentials: "omit",
@@ -159,9 +161,24 @@ async function requestAshbalStudents({ account, issuer = ASHBAL_ISSUER, body, ..
   }).catch(() => null);
   if (options.signal.aborted) throw new Error("Ashbal sign-in cancelled.");
   if (response?.status === 401 || response?.status === 403) {
+    if (query !== undefined) throw new Error("Ashbal administrator access is required to search the roster.");
     throw new Error("Ashbal administrator access is required to add students.");
   }
   return response;
+}
+
+export async function searchAshbalStudents(options) {
+  const response = await requestAshbalStudents(options);
+  if (response?.status === 404 || response?.status === 405) {
+    throw new Error("This Ashbal server does not support roster search yet.");
+  }
+  const message = "Could not search Ashbal students.";
+  if (!response?.ok) throw new Error(message);
+  const data = await response.json().catch(() => null);
+  return readNamedList(data?.students, message).map((student, index) => {
+    const qualifier = data.students[index].nameQualifier;
+    return { ...student, nameQualifier: typeof qualifier === "string" ? qualifier : "" };
+  });
 }
 
 export async function listAshbalEnrollmentTeachers(options) {

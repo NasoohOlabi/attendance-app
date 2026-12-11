@@ -232,7 +232,7 @@ test("attendance desktop benchmark", async ({ app }) => {
       await measure("fingerprintInventorySearch_ms", async () => {
         await search.fill(student.studentName);
         await expect(list).toHaveCount(1);
-        await expect(list).toContainText(student.studentId);
+        await expect(list).toContainText(student.studentName);
         await expect(list).toContainText("2 prints");
       });
     }
@@ -259,33 +259,10 @@ test("attendance desktop benchmark", async ({ app }) => {
     });
   });
 
-  await check("Practice mode copies real-sized fixtures and discards practice attendance", async () => {
-    const changeMode = async (enabled) => {
-      await page.locator("#test-mode").click();
-      app.enqueue({ exitCode: 2, events: [] });
-      await expect(page.locator("#ready")).toBeVisible();
-      await expect(page.locator("#test-mode-progress")).toBeHidden();
-      await expect(page.locator("#test-mode-indicator")).toBeVisible({ visible: enabled });
-      await expect(page.locator("#today-count")).toHaveText("6");
-    };
-    await page.locator("#settings").click();
-    await measure("practiceModeEnter_ms", () => changeMode(true));
-    const practice = (await app.state()).fingerprintDir;
-    expect(practice).not.toBe(app.prints);
-    const sample = populated[0].templateFile;
-    expect(await readFile(path.join(practice, "templates", sample), "utf8")).toBe(templates[sample]);
-    expect(await page.evaluate((id) => window.attendance.markPresent(id), roster[7].studentId)).toEqual({ ok: true });
-    await expect(page.locator("#today-count")).toHaveText("7");
-    await page.locator("#settings").click();
-    await measure("practiceModeExit_ms", () => changeMode(false));
-    expect((await app.state()).fingerprintDir).toBe(app.prints);
-    await expect(readFile(path.join(practice, "templates", sample))).rejects.toMatchObject({ code: "ENOENT" });
-    await page.keyboard.press("Control+,");
-    await page.locator("#lang-ar").click();
-    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-  });
-
   await check("Offline relaunch retains Arabic layout, local marks and linked templates", async () => {
+    await page.keyboard.press("Control+,");
+    await page.locator("#settings-language").selectOption("ar");
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     await app.restart();
     page = app.page;
     await expect(page.locator("html")).toHaveAttribute("lang", "ar");
