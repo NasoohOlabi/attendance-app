@@ -5,7 +5,7 @@ const REPAIR_MS = 60_000;
 const COALESCE_MS = 40;
 const TOKEN_MARGIN_MS = 15_000;
 
-export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch, saveRefreshToken, updateCourses, endAccess, connect = io }) {
+export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch, saveRefreshToken, updateCourses, endAccess, syncCheckIns, connect = io }) {
   const stopped = new AbortController();
   let accessToken;
   let pendingGrant;
@@ -70,8 +70,11 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
       socket = undefined;
     }
 
+    await syncCheckIns?.(sendCheckIn, stopped.signal)?.catch(() => undefined);
+    if (stopped.signal.aborted) return;
     const response = await fetch(`${issuer}/oauth2/attendance-courses`, {
       ...request,
+      signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(20_000)]),
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (response.status === 401 || response.status === 403) {
@@ -98,6 +101,21 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
       });
     }
     if (!socket.active) socket.connect();
+  }
+
+  async function sendCheckIn(operation) {
+    const response = await fetch(`${issuer}/oauth2/attendance-checkins`, {
+      method: "POST",
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(20_000)]),
+      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify(operation),
+    });
+    if ([400, 409, 422].includes(response.status)) return "problem";
+    if (!response.ok) return;
+    const { status } = await response.json();
+    if (status === "synced" || status === "unchanged") return status;
   }
 
   function refresh() {

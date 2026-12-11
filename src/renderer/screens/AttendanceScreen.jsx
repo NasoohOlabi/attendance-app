@@ -141,7 +141,7 @@ export function AttendanceScreen({ state }) {
           </Card>}
           <ScanTrace trace={state.trace} />
         </div>
-        <Today names={state.present} context={state.ashbal?.attendanceContext} />
+        <Today names={state.present} context={state.ashbal?.attendanceContext} undoIssue={state.ashbalUndoIssue} />
       </div>
     </section>
   );

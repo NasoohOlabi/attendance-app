@@ -255,6 +255,7 @@ svg { flex: none; }
 }
 .today-name { font-weight: 600; overflow-wrap: anywhere; }
 .today-time { grid-column: 1; grid-row: 2; justify-self: start; }
+.today-sync { grid-column: 1 / -1; margin: 0; }
 .today-undo { grid-column: 2; grid-row: 1 / 3; color: var(--muted); min-block-size: 32px; padding-inline: 7px; font-size: 13px; }
 #dashboard-view { overflow: auto; }
 .trend-frame { overflow: auto; padding-block-start: 24px; }

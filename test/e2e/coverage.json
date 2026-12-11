@@ -1,4 +1,5 @@
 [
+    "a new fingerprint check-in syncs to Ashbal after restart and undo targets the same mark",
     "a hung fake capture respects both timeout windows before the host stops it",
     "an unfinished enrollment prevents switching to Local dev",
     "a saved pending print is offered for assignment after restart",

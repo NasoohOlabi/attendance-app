@@ -7,6 +7,13 @@ const icons = {
   wait: Fingerprint, down: Fingerprint, listen: Radio, again: RotateCw,
   ready: Check, saved: Check, picture: Image, match: Check, trouble: CircleAlert,
 };
+const syncLabels = {
+  pending: "Waiting to sync with Ashbal",
+  synced: "Synced to Ashbal",
+  unchanged: "Ashbal kept the existing mark",
+  unlinked: "Link this fingerprint in Fingerprints",
+  problem: "Ashbal did not accept this mark",
+};
 
 async function undo(person, context) {
   const accepted = await askConfirm({
@@ -20,7 +27,7 @@ async function undo(person, context) {
   }), "Close the app and open it again, then undo.");
 }
 
-export function Today({ names, context }) {
+export function Today({ names, context, undoIssue }) {
   const t = useTranslation();
   const people = (Array.isArray(names) ? names : [])
     .map((item) => typeof item === "string" ? { name: item, studentId: "" } : item)
@@ -32,6 +39,7 @@ export function Today({ names, context }) {
         <h2><Text>Today</Text></h2>
         <span className="count" id="today-count" dir="ltr">{Array.isArray(names) ? people.length : "–"}</span>
       </div>
+      {undoIssue && <p className="detail" role="status"><Text>Ashbal did not accept an undo.</Text></p>}
       {people.length === 0 ? <p id="today-empty" className="empty">
         {t(Array.isArray(names) ? "No one yet" : "Loading attendance")}
       </p> : <ol id="today-list" className="today-list">
@@ -39,6 +47,8 @@ export function Today({ names, context }) {
           <li key={person.studentId || person.rowNumber || index}>
             <span className="today-name" dir="auto">{person.name}</span>
             <span className="today-time" dir="ltr">{person.time}</span>
+            {syncLabels[person.ashbalSync] &&
+              <span className="today-sync detail">{t(syncLabels[person.ashbalSync])}</span>}
             <Button variant="ghost" className="today-undo" onClick={() => undo(person, context)}><Text>Undo</Text></Button>
           </li>
         ))}

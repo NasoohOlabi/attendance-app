@@ -19,7 +19,7 @@ import { updaterErrorDetails, updaterInfoDetails, updaterShouldOffer } from "../
 import { appendScanTrace, beginScanAttempt, mergeCapturedFiles, planScanRetry, runIdentify, stopScannerWorker, SCAN_OUTAGE_MESSAGE, SCAN_RETRY_PAUSE_MS } from "../scan.mjs";
 import { randomUUID } from "node:crypto";
 import {
-  canonicalAshbalStudentId, canonicalPrintStudentId, captureScreen, clearFingerprints,
+  canonicalAshbalStudentId, canonicalPrintStudentId, captureScreen, clearFingerprints, outboxDay,
   dropPrintEnrollment, fuzzyStudents, loadIndex, pendingPath, personOnList,
   planBatchFiles, planStudentPrintDelete, putStudent, saveIndex, studentsWithPrints,
   enrollmentTemplateFile, indexStudentTemplates, studentKey, templatePath, writeLog,
@@ -97,6 +97,8 @@ let batchOrigin;
 let accountOwner = null;
 let signInAttempt = null;
 let studentCreationAttempt = null;
+let printLinkAttempt;
+let printLinkChoices;
 let present = [];
 let printBackupPending = false;
 let printBackupRunning = false;
@@ -108,6 +110,7 @@ function publishAccount(message = "") {
       name: ashbalAccount?.name || "",
       courses: ashbalAccount?.courses || [],
       hasCourseAccess: Array.isArray(ashbalAccount?.courses),
+      attendanceSync: ashbalAccount?.attendanceSync === true,
       courseId: ashbalAccount?.courseId || "",
       attendanceContext,
       signingIn: Boolean(signInAttempt),
@@ -124,10 +127,24 @@ function stopCourseSync() {
 function startCourseSync() {
   stopCourseSync();
   if (!ashbalAccount?.courseRefreshToken) return;
+  const store = attendanceStore;
+  const owner = accountOwner;
   courseSync = syncAshbalCourses({
     issuer: ashbalIssuer(),
     refreshToken: ashbalAccount.courseRefreshToken,
     fetch: (url, options) => net.fetch(url, options),
+    syncCheckIns: ashbalAccount.attendanceSync ? async (send, signal) => {
+      for (const operation of (await store.pendingCheckIns(owner)).slice(0, 20)) {
+        if (signal.aborted || switchingEnvironment) return;
+        const status = await send(operation);
+        if (!status || signal.aborted) return;
+        await exclusive(async () => {
+          if (signal.aborted) return;
+          await store.settleCheckIn(owner, operation.id, status);
+          await publishAttendance();
+        });
+      }
+    } : undefined,
     saveRefreshToken: (courseRefreshToken, signal) => exclusive(async () => {
       signal.throwIfAborted();
       const account = { ...ashbalAccount, courseRefreshToken };
@@ -380,22 +397,29 @@ function lastMatchOf(student, at) {
   return { studentName: student.studentName || "", studentId: student.studentId, at };
 }
 
-async function publishAttendance() {
+async function publishAttendance(now) {
   const owner = accountOwner;
   const store = attendanceStore;
   const courseId = ashbalAccount?.courseId;
   const context = attendanceContext;
   const records = owner ? await store.read() : [];
   if (store !== attendanceStore || context !== attendanceContext) return;
-  const summary = summarizeAttendance(records.filter((entry) => entry.courseId === courseId), owner);
+  const courseRecords = records.filter((entry) => entry.courseId === courseId);
+  const today = outboxDay(now ?? new Date());
+  const summary = summarizeAttendance(courseRecords, owner, now);
   present = summary.present;
-  publish(summary);
+  publish({
+    ...summary,
+    ashbalUndoIssue: courseRecords.some((entry) =>
+      entry.owner === owner && entry.kind === "absent" && entry.ashbalSync === "problem" && outboxDay(entry.at) === today),
+  });
 }
 
-async function recordAttendance(id, kind, at, name) {
+async function recordAttendance(id, kind, at, name, syncOptions) {
   await attendanceStore.mark({
     studentId: id, studentName: name, kind, at, owner: accountOwner, courseId: ashbalAccount?.courseId,
-  });
+  }, syncOptions);
+  if (syncOptions) courseSync?.refresh();
   await publishAttendance();
 }
 
@@ -403,19 +427,27 @@ async function acceptPresent(student, at = new Date().toISOString()) {
   const id = canonicalPrintStudentId(student?.studentId);
   if (!id) return { op: "missing-id" };
   if (!accountOwner) throw new Error("Sign in with Ashbal to record attendance.");
-  await publishAttendance();
-  if (present.some((person) => person.studentId === id)) return { op: "already-present" };
-  await recordAttendance(id, "present", at, student.studentName);
+  const syncCourse = ashbalAccount?.attendanceSync && ashbalAccount.courseId;
+  const checkInStudentId = syncCourse && (canonicalAshbalStudentId(id) || student.ashbalStudentId);
+  await publishAttendance(new Date(at));
+  const existing = present.find((person) => person.studentId === id);
+  if (existing && !(checkInStudentId && !["pending", "synced", "unchanged"].includes(existing.ashbalSync))) {
+    return { op: "already-present" };
+  }
+  await recordAttendance(id, "present", at, student.studentName, syncCourse ? {
+    checkInStudentId, needsAshbalLink: !checkInStudentId,
+  } : undefined);
   return { op: "update" };
 }
 
 async function acceptAbsent(input) {
   if (!accountOwner) return { ok: false, error: "Sign in with Ashbal to record attendance." };
   if (input?.context !== undefined && input.context !== attendanceContext) return { ok: false, error: "The attendance context changed. Try again." };
-  await publishAttendance();
+  const at = new Date().toISOString();
+  await publishAttendance(new Date(at));
   const person = personOnList(present, input);
   if (!person) return { ok: false, error: "That student is not on today's list." };
-  await recordAttendance(person.studentId, "absent", new Date().toISOString(), person.name);
+  await recordAttendance(person.studentId, "absent", at, person.name, { undoCheckIn: true });
   return { ok: true };
 }
 
@@ -862,11 +894,11 @@ async function writeBatch(config, student, bodies) {
     capturedAt: new Date().toISOString(),
   };
   const index = await loadIndex(config.fingerprintDir);
-  putStudent(index, draft);
+  const saved = putStudent(index, draft);
   index.pending = null;
   await saveIndex(config.fingerprintDir, index);
   await writeLog(config.fingerprintDir, index);
-  return { draft };
+  return { draft: { ...draft, ashbalStudentId: saved.ashbalStudentId } };
 }
 
 async function addMoreScans() {
@@ -1121,6 +1153,60 @@ async function printRoster(config) {
   return { students: studentsWithPrints(index.students, names) };
 }
 
+function cancelPrintLink() {
+  printLinkAttempt?.abort();
+  printLinkChoices = undefined;
+}
+
+async function findPrintLink(key, rawQuery) {
+  if (state.phase !== "prints" || !ashbalAccount?.attendanceSync || printLinkAttempt) return { ok: false };
+  const query = typeof rawQuery === "string" ? rawQuery.trim() : "";
+  if (query.length < 2 || query.length > 120) {
+    return { ok: false, error: "Enter 2 to 120 characters to search Ashbal." };
+  }
+  const config = currentConfig;
+  const owner = accountOwner;
+  const attempt = new AbortController();
+  printLinkAttempt = attempt;
+  printLinkChoices = undefined;
+  try {
+    const roster = await printRoster(config);
+    if (!roster.students.some((student) => student.key === key && student.studentId && !canonicalAshbalStudentId(student.studentId))) {
+      return { ok: false, error: "Choose an older fingerprint link." };
+    }
+    attempt.signal.throwIfAborted();
+    const students = await searchAshbalStudents({
+      query, account: ashbalAccount, issuer: ashbalIssuer(),
+      openBrowser: (url) => shell.openExternal(url),
+      fetch: (url, options) => net.fetch(url, options),
+      signal: attempt.signal,
+    });
+    if (attempt.signal.aborted || state.phase !== "prints" || owner !== accountOwner || config !== currentConfig) return { ok: false };
+    printLinkChoices = { key, owner, config, students };
+    return { ok: true, students };
+  } catch (error) {
+    return { ok: false, error: attempt.signal.aborted ? "" : error.message };
+  } finally {
+    printLinkAttempt = undefined;
+  }
+}
+
+async function linkPrintToAshbal(key, studentId) {
+  const confirmed = printLinkChoices;
+  const id = canonicalAshbalStudentId(studentId);
+  if (state.phase !== "prints" || !confirmed || confirmed.key !== key || confirmed.owner !== accountOwner ||
+      confirmed.config !== currentConfig || !id || !confirmed.students.some((student) => student.id === id)) {
+    return { ok: false, error: "Search Ashbal and choose the matching student." };
+  }
+  const index = await loadIndex(confirmed.config.fingerprintDir);
+  if (!Object.hasOwn(index.students, key)) return { ok: false, error: "Choose an older fingerprint link." };
+  index.students[key].ashbalStudentId = id;
+  await saveIndex(confirmed.config.fingerprintDir, index);
+  printLinkChoices = undefined;
+  cached = {};
+  return { ok: true };
+}
+
 function publishPrintsDeleted() {
   publish({
     phase: "prints",
@@ -1324,9 +1410,9 @@ function registerIpc() {
       return request.finally(() => activeRequests.delete(request));
     });
   }
-  async function authorizeAshbal(includeCourses) {
+  async function authorizeAshbal(includeCourses, includeCheckIns = false) {
     if (signInAttempt || includeCourses !== Boolean(ashbalAccount) || state.phase !== "config") return;
-    if (includeCourses && courseSync) {
+    if (includeCourses && courseSync && (!includeCheckIns || ashbalAccount.attendanceSync)) {
       courseSync.refresh();
       return;
     }
@@ -1338,6 +1424,7 @@ function registerIpc() {
       const identity = await signInWithAshbal({
         issuer: ashbalIssuer(),
         includeCourses,
+        includeCheckIns,
         openBrowser: (url) => shell.openExternal(url),
         fetch: (url, options) => net.fetch(url, options),
         signal: attempt.signal,
@@ -1347,9 +1434,14 @@ function registerIpc() {
         if (includeCourses && identity.sub !== ashbalAccount.sub) {
           throw new Error("Choose the same Ashbal account you use in this app.");
         }
-        const account = includeCourses && identity.courses.length ? { ...identity, courseId: identity.courses[0].id } : identity;
+        const selected = ashbalAccount?.courseId;
+        const keepLocal = includeCheckIns && Array.isArray(ashbalAccount.courses) && !selected;
+        const courseId = includeCourses && !keepLocal &&
+          (identity.courses.some(({ id }) => id === selected) ? selected : identity.courses[0]?.id);
+        const account = courseId ? { ...identity, courseId } : identity;
         try { await accountStore.save(account, attempt.signal); }
         catch { throw new Error("Could not save the Ashbal account on this device."); }
+        stopCourseSync();
         await setAccount(account);
         startCourseSync();
       });
@@ -1362,6 +1454,7 @@ function registerIpc() {
   }
   handle("signInAshbal", () => authorizeAshbal(false));
   handle("loadAshbalCourses", () => authorizeAshbal(true));
+  handle("enableAshbalAttendanceSync", () => authorizeAshbal(true, true));
   handle("selectAshbalCourse", async (_event, courseId) => {
     if (typeof courseId !== "string") return { ok: false, error: "Choose an Ashbal course." };
     try {
@@ -1518,6 +1611,7 @@ function registerIpc() {
   });
   handle("openSettings", () => {
     if (state.phase === "linking") return;
+    cancelPrintLink();
     rememberScreen();
     pause = true;
     publish({
@@ -1565,6 +1659,7 @@ function registerIpc() {
   });
   handle("closePrints", () => {
     if (!currentConfig) return;
+    cancelPrintLink();
     pause = false;
     if (pending) {
       publish({
@@ -1593,12 +1688,17 @@ function registerIpc() {
         studentId: student.studentId,
         studentName: student.studentName,
         count: student.count,
+        canLink: !!student.studentId && !canonicalAshbalStudentId(student.studentId),
+        linked: Boolean(student.ashbalStudentId),
       }));
     } catch (err) {
       console.error(err.message);
       return [];
     }
   });
+  handle("searchPrintLink", (_event, key, query) => findPrintLink(key, query));
+  handle("cancelPrintLink", cancelPrintLink);
+  handle("linkPrintToAshbal", (_event, key, studentId) => exclusive(() => linkPrintToAshbal(key, studentId)));
   handle("deleteStudentPrints", async (_event, key) => {
     try {
       await exclusive(() => deleteStudentPrints(key));
@@ -1748,6 +1848,7 @@ if (!app.requestSingleInstanceLock()) {
   advanceScannerGeneration();
     signInAttempt?.abort();
     studentCreationAttempt?.abort();
+    cancelPrintLink();
     stopCourseSync();
     Promise.allSettled([identifyPromise, loopDone, lock, ...activeRequests, environmentRequest]).then(async () => {
       await stopScannerWorker();

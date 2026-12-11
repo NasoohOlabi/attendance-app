@@ -145,7 +145,7 @@ function App() {
         {screen === "ready" && <AttendanceScreen state={state} />}
         {screen === "dashboard" && <DashboardScreen days={state.dashboard} onClose={() => setDashboard(false)} />}
         {screen === "pending" && <EnrollmentScreen state={state} />}
-        {screen === "prints" && <FingerprintsScreen detail={state.detail} />}
+        {screen === "prints" && <FingerprintsScreen detail={state.detail} canLink={state.ashbal?.attendanceSync} />}
         {screen === "config" && <SettingsScreen state={state} lang={lang} font={font} />}
       </main>
     </div>
