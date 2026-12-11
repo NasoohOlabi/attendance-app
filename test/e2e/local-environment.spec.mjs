@@ -62,7 +62,7 @@ test("Dev keeps a separate roster and attendance across switches and restarts", 
   });
   await restartedPage.locator("#mark-manual").click();
   await expect(restartedPage.locator("#manual-list button")).toHaveCount(1);
-  await restartedPage.locator("#manual-list").getByRole("button", { name: "Dev Student 123" }).click();
+  await restartedPage.locator("#manual-list").getByRole("button", { name: "Dev Student", exact: true }).click();
   await restartedPage.locator("#confirm-ok").click();
   await expect(restartedPage.locator("#today-list")).toContainText("Dev Student");
   const marks = JSON.parse(await readFile(path.join(devRoot, "config", "local-attendance.json"), "utf8"));

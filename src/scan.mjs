@@ -53,7 +53,7 @@ export function formatScanEvent(event) {
     return `Scanner exited ${event.exitCode} · ${event.elapsedSeconds}s`;
   }
   if (event?.type === "result") {
-    if (event.matched) return `Matched ${event.name || "student"} · score ${event.score} / ${event.threshold}`;
+    if (event.matched) return `Matched${event.name ? ` ${event.name}` : ""} · score ${event.score} / ${event.threshold}`;
     return `No match · best ${event.score} / ${event.threshold}`;
   }
   if (event?.type === "finger") return "Finger detected";

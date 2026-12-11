@@ -180,6 +180,7 @@ test("populated screens show a matched student and local attendance", async ({ a
   await page.keyboard.type("Website");
   const choice = page.locator("#list button").filter({ hasText: "Website Student" });
   await expect(choice).toHaveCount(1);
+  await expect(page.locator("#list")).not.toContainText("bouty:9");
   await capture("enrollment-results");
   await choice.click();
   await expect(page.locator("#ready")).toBeVisible();
@@ -187,7 +188,15 @@ test("populated screens show a matched student and local attendance", async ({ a
   await expect(page.locator("#trace .log-match")).toBeVisible();
   await expect(page.locator("#last-name")).toHaveText("Website Student");
   await expect(page.locator("#today-count")).toHaveText("1");
+  await expect(page.locator("#ready")).not.toContainText("bouty:9");
+  await expect(page.locator("#last-meta")).toHaveText(/^\d{1,2}:\d{2} [AP]M$/);
   await capture("attendance-matched");
+  await page.locator("#mark-manual").click();
+  await expect(page.locator("#manual-list")).not.toContainText("bouty:9");
+  await page.locator("#manual-list").getByRole("button", { name: /Website Student/ }).click();
+  await expect(page.locator("#confirm-name")).toHaveText("Website Student");
+  await expect(page.locator("#confirm")).not.toContainText("bouty:9");
+  await page.locator("#confirm-cancel").click();
   await page.locator("#dashboard").click();
   await expect(page.locator("#trend .trend-day").filter({ hasText: "1" }).first()).toBeVisible();
   await capture("dashboard-populated");
@@ -196,4 +205,10 @@ test("populated screens show a matched student and local attendance", async ({ a
   await page.locator("#prints-nav").click();
   await expect(page.locator("#prints-list")).toContainText("Website Student");
   await capture("fingerprints-populated");
+  await page.locator("#settings").click();
+  await page.locator("#settings-language").selectOption("ar");
+  await page.locator("#attendance").click();
+  await expect(page.locator("#ready h1")).toHaveText("الحضور");
+  await expect(page.locator("#ready")).not.toContainText("bouty:9");
+  await page.screenshot({ path: path.join(folder, "ar-attendance-matched.png"), animations: "disabled" });
 });

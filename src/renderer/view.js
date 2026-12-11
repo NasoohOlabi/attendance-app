@@ -18,7 +18,7 @@ export function presentTraceLine(text) {
   if (line === "Print captured") return step("saved", "Print saved");
   if (line === "Picture saved") return step("picture", "Picture saved");
   if (line.startsWith("Matched ")) {
-    const name = line.slice("Matched ".length).replace(/ · score\b.*$/, "").trim();
+    const name = line.replace(/ · score\b.*$/, "").slice("Matched".length).trim();
     return step("match", name ? `Matched ${name}` : "Matched");
   }
   if (line.startsWith("No match")) return step("miss", "Not recognized");

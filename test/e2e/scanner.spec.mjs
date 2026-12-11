@@ -31,6 +31,20 @@ test("fragmented UTF-8 scanner output still identifies an Arabic roster name", a
   await expect(app.page.locator("#today-list .today-name")).toHaveText(name);
 });
 
+test("a legacy ID stored as a name displays a generic student label", async ({ app }) => {
+  const legacyId = "00 00 000 005";
+  await app.seedPrint(legacyId, legacyId);
+  app.enqueue({ matchSid: "s-00-00-000-005" });
+  await expect(app.page.locator("#last-name")).toHaveText("Student");
+  await expect(app.page.locator("#trace .log-match")).toHaveText("Matched");
+  await expect(app.page.locator("#today-list .today-name")).toHaveText("Student");
+  await expect(app.page.locator("#ready")).not.toContainText(legacyId);
+  await app.page.locator(".today-undo").click();
+  await expect(app.page.locator("#confirm")).not.toContainText(legacyId);
+  await app.page.locator("#confirm-ok").click();
+  await expect(app.page.locator("#today-count")).toHaveText("0");
+});
+
 test("a timed-out capture neither marks attendance nor opens enrollment, and the next capture works", async ({ app }) => {
   await app.ready();
   await app.seedPrint("00 00 000 005", "Ahmed Student");

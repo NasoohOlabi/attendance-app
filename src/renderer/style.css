@@ -390,8 +390,6 @@ svg { flex: none; }
 .confirm-card h2 { font-size: 20px; }
 .confirm-card p { margin-block-start: 8px; overflow-wrap: anywhere; }
 #confirm-who { font-weight: 650; }
-#confirm-id { text-align: start; color: var(--muted); }
-[dir="rtl"] #confirm-id { text-align: right; }
 .profile-fields {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);

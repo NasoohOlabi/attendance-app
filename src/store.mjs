@@ -448,6 +448,13 @@ export function canonicalAshbalStudentId(value) {
   return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(text) ? text : "";
 }
 
+export function studentDisplayName(student) {
+  const name = String(student?.studentName ?? "").trim();
+  const key = name.toLowerCase();
+  const id = String(student?.studentId ?? "").trim().toLowerCase();
+  return key === id || canonicalPrintStudentId(key) ? "" : name;
+}
+
 export function rosterColumns(header) {
   const cells = (header || []).map(headerText);
   let id = -1;

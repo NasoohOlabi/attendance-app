@@ -7,7 +7,7 @@ import { useStudentSearch } from "../controller.js";
 const searchPrints = (query) => window.attendance.listPrints(query);
 
 function LinkFingerprint({ student, onClose }) {
-  const [query, setQuery] = useState(student.studentName === student.studentId ? "" : student.studentName);
+  const [query, setQuery] = useState(student.studentName);
   const [matches, setMatches] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -96,12 +96,11 @@ export function FingerprintsScreen({ detail, canLink }) {
       <Card className="results-card">
         {students.length > 0 ? <ul id="prints-list" className="student-list">
           {students.map((student) => {
-            const studentName = student.studentName === student.studentId ? "" : student.studentName;
             const name = student.key.startsWith("file:")
               ? t("Unlinked fingerprint")
-              : studentName || t("Student");
+              : student.studentName || t("Student");
             return <li key={student.key} className="student-row">
-              <StudentLabel student={{ studentName: name }} count={Number(student.count) || 0} showId={false} />
+              <StudentLabel student={{ studentName: name }} count={Number(student.count) || 0} />
               <div className="actions">
                 {canLink && student.canLink && <Button disabled={deleting} onClick={() => setLinking({ ...student, name })}>
                   <Text>{student.linked ? "Change Ashbal link" : "Link to Ashbal"}</Text>

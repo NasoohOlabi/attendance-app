@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ASHBAL_ISSUER, isAshbalIdentity } from "./ashbal-oauth.mjs";
-import { attendanceStamp, clockFromStamp, outboxDay } from "./store.mjs";
+import { attendanceStamp, clockFromStamp, outboxDay, studentDisplayName } from "./store.mjs";
 
 const LEGACY_ASHBAL_ISSUER = "https://ashbal.up.railway.app/api/auth";
 
@@ -141,7 +141,7 @@ export function summarizeAttendance(records, owner, now = new Date()) {
       time ??= clockFromStamp(attendanceStamp(new Date(record.at)));
       present.set(record.studentId, {
         studentId: record.studentId,
-        name: record.studentName || record.studentId,
+        name: studentDisplayName(record),
         time,
         ...(record.ashbalSync && { ashbalSync: record.ashbalSync }),
       });
