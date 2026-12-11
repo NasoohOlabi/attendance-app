@@ -97,6 +97,7 @@ let batchOrigin;
 let accountOwner = null;
 let signInAttempt = null;
 let studentCreationAttempt = null;
+let profileLookup;
 let printLinkAttempt;
 let printLinkChoices;
 let present = [];
@@ -111,7 +112,9 @@ function publishAccount(message = "") {
       courses: ashbalAccount?.courses || [],
       hasCourseAccess: Array.isArray(ashbalAccount?.courses),
       attendanceSync: ashbalAccount?.attendanceSync === true,
+      studentProfiles: ashbalAccount?.studentProfiles === true,
       courseId: ashbalAccount?.courseId || "",
+      canOpenAshbalCourse: Boolean(canonicalAshbalStudentId(ashbalAccount?.courseId)),
       attendanceContext,
       signingIn: Boolean(signInAttempt),
       message,
@@ -180,6 +183,7 @@ function startCourseSync() {
 }
 
 async function setAccount(identity) {
+  clearProfileLookup();
   attendanceContext += 1;
   ashbalAccount = identity;
   accountOwner = identity ? attendanceOwner(identity) : null;
@@ -393,8 +397,59 @@ async function writeConfigFile(config, patch) {
   await rename(temp, config.configPath);
 }
 
-function lastMatchOf(student, at) {
-  return { studentName: studentDisplayName(student), at };
+function clearProfileLookup() {
+  profileLookup?.controller.abort();
+  profileLookup = undefined;
+}
+
+function publishStudentMatch(student, at, patch = {}, gen) {
+  if (gen !== undefined && gen !== generation) return;
+  const studentId = canonicalAshbalStudentId(student.studentId) || canonicalAshbalStudentId(student.ashbalStudentId);
+  const lastMatch = { studentName: studentDisplayName(student), at, ashbalStudentId: studentId };
+  if (!ashbalAccount?.studentProfiles || !studentId) {
+    clearProfileLookup();
+    if (accountOwner && !studentId && canonicalPrintStudentId(student.studentId)) lastMatch.profileStatus = "unlinked";
+    publish({ ...patch, lastMatch }, gen);
+    return;
+  }
+  if (profileLookup?.studentId === studentId && Date.now() - profileLookup.requestedAt < 60_000) {
+    publish({ ...patch, lastMatch: { ...lastMatch, ...profileLookup.display } }, gen);
+    return;
+  }
+  clearProfileLookup();
+  const controller = new AbortController();
+  const lookup = { controller, studentId, requestedAt: Date.now(), display: { profileStatus: "loading" } };
+  profileLookup = lookup;
+  publish({ ...patch, lastMatch: { ...lastMatch, ...lookup.display } }, gen);
+  void (async () => {
+    const profile = await courseSync?.loadStudentProfile(studentId, controller.signal).catch(() => undefined);
+    if (profileLookup !== lookup || !state.lastMatch) return;
+    lookup.display = profile ? { profileStatus: "ready", profile } : { profileStatus: "unavailable" };
+    if (!profile) lookup.requestedAt = 0;
+    publish({ lastMatch: { ...state.lastMatch, ...lookup.display } });
+  })();
+}
+
+async function openAshbalPage(view, id, context) {
+  const courseId = canonicalAshbalStudentId(ashbalAccount?.courseId);
+  const targetId = canonicalAshbalStudentId(id);
+  const currentId = view === "student" ? state.lastMatch?.ashbalStudentId : courseId;
+  if (!accountOwner || context !== attendanceContext || !targetId || targetId !== currentId) {
+    return { ok: false, error: "The attendance context changed. Try again." };
+  }
+  const url = new URL("/", ashbalIssuer());
+  url.search = new URLSearchParams({
+    page: "app",
+    tab: "attendance",
+    ...(view === "student" && { view: "student", student: targetId }),
+    ...(courseId && { course: courseId }),
+  });
+  try {
+    await shell.openExternal(url.href);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Could not open Ashbal in your browser." };
+  }
 }
 
 async function publishAttendance(now) {
@@ -630,13 +685,11 @@ async function handleCapture(config, result, body, gen, scanImage) {
     const extra = markDetail(plan);
     const detail = name ? [`Matched ${name}`, extra].filter(Boolean).join(" ") : extra;
     const matchedAt = new Date().toISOString();
-    const match = lastMatchOf(student, matchedAt);
-    publish(
+    publishStudentMatch(student, matchedAt,
       {
         phase: pause ? state.phase : "ready",
         headline: pause ? state.headline : "Place a finger",
         detail: pause ? state.detail : detail,
-        lastMatch: match,
         scanImage,
         scanImages: [],
         error: plan.error || (plan.op === "missing-id" ? extra : ""),
@@ -1058,7 +1111,6 @@ async function assignStudent(student) {
   const linked = {
     phase: "ready",
     headline: "Place a finger",
-    lastMatch: lastMatchOf(draft, draft.capturedAt),
   };
   const sameAttendance = (!capture?.owner || capture.owner === accountOwner) && capture?.courseId === ashbalAccount?.courseId;
   const plan = sameAttendance ? await acceptPresent(draft).catch((error) => ({ error: error.message })) : null;
@@ -1069,7 +1121,7 @@ async function assignStudent(student) {
     : `Linked ${name}. ${extra}`;
   const hadGallery = batchImages.length > 1;
   clearBatchImages();
-  publish({
+  publishStudentMatch(draft, draft.capturedAt, {
     ...linked,
     detail,
     error: "",
@@ -1157,7 +1209,7 @@ function cancelPrintLink() {
 }
 
 async function findPrintLink(key, rawQuery) {
-  if (state.phase !== "prints" || !ashbalAccount?.attendanceSync || printLinkAttempt) return { ok: false };
+  if (state.phase !== "prints" || !ashbalAccount || printLinkAttempt) return { ok: false };
   const query = typeof rawQuery === "string" ? rawQuery.trim() : "";
   if (query.length < 2 || query.length > 120) {
     return { ok: false, error: "Enter 2 to 120 characters to search Ashbal." };
@@ -1251,6 +1303,7 @@ async function deleteStudentPrints(key) {
 }
 
 async function finishLocalPrintWipe(config) {
+  clearProfileLookup();
   printsEpoch += 1;
   pending = null;
   batch = [];
@@ -1411,9 +1464,9 @@ function registerIpc() {
       return request.finally(() => activeRequests.delete(request));
     });
   }
-  async function authorizeAshbal(includeCourses, includeCheckIns = false) {
+  async function authorizeAshbal(includeCourses, permission) {
     if (signInAttempt || includeCourses !== Boolean(ashbalAccount) || state.phase !== "config") return;
-    if (includeCourses && courseSync && (!includeCheckIns || ashbalAccount.attendanceSync)) {
+    if (includeCourses && courseSync && (!permission || ashbalAccount[permission])) {
       courseSync.refresh();
       return;
     }
@@ -1425,7 +1478,8 @@ function registerIpc() {
       const identity = await signInWithAshbal({
         issuer: ashbalIssuer(),
         includeCourses,
-        includeCheckIns,
+        includeCheckIns: permission === "attendanceSync" || ashbalAccount?.attendanceSync,
+        includeProfiles: permission === "studentProfiles" || ashbalAccount?.studentProfiles,
         openBrowser: (url) => shell.openExternal(url),
         fetch: (url, options) => net.fetch(url, options),
         signal: attempt.signal,
@@ -1436,7 +1490,7 @@ function registerIpc() {
           throw new Error("Choose the same Ashbal account you use in this app.");
         }
         const selected = ashbalAccount?.courseId;
-        const keepLocal = includeCheckIns && Array.isArray(ashbalAccount.courses) && !selected;
+        const keepLocal = permission && Array.isArray(ashbalAccount.courses) && !selected;
         const courseId = includeCourses && !keepLocal &&
           (identity.courses.some(({ id }) => id === selected) ? selected : identity.courses[0]?.id);
         const account = courseId ? { ...identity, courseId } : identity;
@@ -1455,7 +1509,10 @@ function registerIpc() {
   }
   handle("signInAshbal", () => authorizeAshbal(false));
   handle("loadAshbalCourses", () => authorizeAshbal(true));
-  handle("enableAshbalAttendanceSync", () => authorizeAshbal(true, true));
+  handle("enableAshbalAttendanceSync", () => authorizeAshbal(true, "attendanceSync"));
+  handle("enableAshbalStudentProfiles", () => authorizeAshbal(true, "studentProfiles"));
+  handle("openAshbalStudent", (_event, id, context) => openAshbalPage("student", id, context));
+  handle("openAshbalCourse", (_event, id, context) => openAshbalPage("attendance", id, context));
   handle("selectAshbalCourse", async (_event, courseId) => {
     if (typeof courseId !== "string") return { ok: false, error: "Choose an Ashbal course." };
     try {
@@ -1736,7 +1793,7 @@ function registerIpc() {
         if (!student) throw new Error("Choose a student from the list.");
         const at = new Date().toISOString();
         await acceptPresent(student, at);
-        publish({ lastMatch: lastMatchOf(student, at) });
+        publishStudentMatch(student, at);
         return { ok: true };
       });
     } catch (error) {
@@ -1851,6 +1908,7 @@ if (!app.requestSingleInstanceLock()) {
   advanceScannerGeneration();
     signInAttempt?.abort();
     studentCreationAttempt?.abort();
+    clearProfileLookup();
     cancelPrintLink();
     stopCourseSync();
     Promise.allSettled([identifyPromise, loopDone, lock, ...activeRequests, environmentRequest]).then(async () => {

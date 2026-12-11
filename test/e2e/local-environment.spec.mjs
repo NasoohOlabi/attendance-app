@@ -65,6 +65,7 @@ test("Dev keeps a separate roster and attendance across switches and restarts", 
   await restartedPage.locator("#manual-list").getByRole("button", { name: "Dev Student", exact: true }).click();
   await restartedPage.locator("#confirm-ok").click();
   await expect(restartedPage.locator("#today-list")).toContainText("Dev Student");
+  await expect(restartedPage.locator("#last")).toContainText("Link this fingerprint in Fingerprints");
   const marks = JSON.parse(await readFile(path.join(devRoot, "config", "local-attendance.json"), "utf8"));
   expect(marks).toEqual([expect.objectContaining({ studentId: devStudent.studentId, kind: "present" })]);
 
@@ -76,8 +77,13 @@ test("Dev keeps a separate roster and attendance across switches and restarts", 
   await restartedPage.getByLabel("Location").fill("Example District");
   await restartedPage.getByRole("button", { name: "Save student and fingerprint" }).click();
   await expect(restartedPage.locator("#last-name")).toHaveText("Dev Enrollment");
-  expect(await app.electron.evaluate(() => globalThis.ashbalTestStudentRequests)).toEqual([
+  const students = await app.electron.evaluate(() => globalThis.ashbalTestStudentRequests);
+  expect(students).toEqual([
     expect.objectContaining({ firstName: "Dev", lastName: "Enrollment", location: "Example District" }),
+  ]);
+  await restartedPage.locator("#last-name").getByRole("button", { name: "Dev Enrollment" }).click();
+  await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalTestBrowserLinks)).toEqual([
+    `http://127.0.0.1:5173/?page=app&tab=attendance&view=student&student=${students[0].studentId}`,
   ]);
 
   await pickEnvironment(app, "prod");

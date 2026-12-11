@@ -9,6 +9,8 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
   const stopped = new AbortController();
   let accessToken;
   let pendingGrant;
+  let grantRequest;
+  let denial;
   let expiresAt = 0;
   let socket;
   let timer;
@@ -23,58 +25,70 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
     accessToken = pendingGrant = refreshToken = undefined;
   }
 
-  async function denyAccess() {
-    try { await endAccess(stopped.signal); }
-    finally { stop(); }
+  function denyAccess() {
+    denial ??= Promise.resolve().then(() => endAccess(stopped.signal)).finally(stop);
+    return denial;
+  }
+
+  function requestOptions(signal = stopped.signal) {
+    return {
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.any([stopped.signal, signal, AbortSignal.timeout(20_000)]),
+    };
+  }
+
+  async function renewGrant() {
+    if (!pendingGrant) {
+      const exchange = await fetch(`${issuer}/oauth2/token`, {
+        ...requestOptions(),
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          client_id: ASHBAL_CLIENT_ID,
+          refresh_token: refreshToken,
+          resource: `${issuer}/oauth2/userinfo`,
+        }),
+      });
+      if (exchange.status === 400 || exchange.status === 401 || exchange.status === 403) {
+        await denyAccess();
+        return;
+      }
+      if (!exchange.ok) return;
+      const grant = await exchange.json();
+      if (typeof grant.refresh_token !== "string" || !grant.refresh_token ||
+          typeof grant.access_token !== "string" || !grant.access_token ||
+          !Number.isFinite(grant.expires_in) || grant.expires_in <= 0) return;
+      stopped.signal.throwIfAborted();
+      pendingGrant = { ...grant, expiresAt: Date.now() + grant.expires_in * 1000 };
+    }
+    // A rotating grant must be stored before the next request can reuse it.
+    await saveRefreshToken(pendingGrant.refresh_token, stopped.signal);
+    stopped.signal.throwIfAborted();
+    refreshToken = pendingGrant.refresh_token;
+    accessToken = pendingGrant.access_token;
+    expiresAt = pendingGrant.expiresAt;
+    pendingGrant = undefined;
+    socket?.removeAllListeners().disconnect();
+    socket = undefined;
+    return accessToken;
+  }
+
+  async function getAccessToken() {
+    if (stopped.signal.aborted) return;
+    if (Date.now() + TOKEN_MARGIN_MS < expiresAt) return accessToken;
+    // Profile and course requests share one rotation of the encrypted grant.
+    grantRequest ??= renewGrant().finally(() => { grantRequest = undefined; });
+    return grantRequest;
   }
 
   async function read() {
-    const request = {
-      credentials: "omit",
-      redirect: "error",
-      signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(20_000)]),
-    };
-    if (Date.now() + TOKEN_MARGIN_MS >= expiresAt) {
-      if (!pendingGrant) {
-        const exchange = await fetch(`${issuer}/oauth2/token`, {
-          ...request,
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            grant_type: "refresh_token",
-            client_id: ASHBAL_CLIENT_ID,
-            refresh_token: refreshToken,
-            resource: `${issuer}/oauth2/userinfo`,
-          }),
-        });
-        if (exchange.status === 400 || exchange.status === 401 || exchange.status === 403) {
-          await denyAccess();
-          return;
-        }
-        if (!exchange.ok) return;
-        const grant = await exchange.json();
-        if (typeof grant.refresh_token !== "string" || !grant.refresh_token ||
-            typeof grant.access_token !== "string" || !grant.access_token ||
-            !Number.isFinite(grant.expires_in) || grant.expires_in <= 0) return;
-        stopped.signal.throwIfAborted();
-        pendingGrant = { ...grant, expiresAt: Date.now() + grant.expires_in * 1000 };
-      }
-      // A rotating grant must be stored before the next request can reuse it.
-      await saveRefreshToken(pendingGrant.refresh_token, stopped.signal);
-      stopped.signal.throwIfAborted();
-      refreshToken = pendingGrant.refresh_token;
-      accessToken = pendingGrant.access_token;
-      expiresAt = pendingGrant.expiresAt;
-      pendingGrant = undefined;
-      socket?.removeAllListeners().disconnect();
-      socket = undefined;
-    }
-
+    if (!await getAccessToken()) return;
     await syncCheckIns?.(sendCheckIn, stopped.signal)?.catch(() => undefined);
     if (stopped.signal.aborted) return;
     const response = await fetch(`${issuer}/oauth2/attendance-courses`, {
-      ...request,
-      signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(20_000)]),
+      ...requestOptions(),
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (response.status === 401 || response.status === 403) {
@@ -105,10 +119,8 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
 
   async function sendCheckIn(operation) {
     const response = await fetch(`${issuer}/oauth2/attendance-checkins`, {
+      ...requestOptions(),
       method: "POST",
-      credentials: "omit",
-      redirect: "error",
-      signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(20_000)]),
       headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
       body: JSON.stringify(operation),
     });
@@ -116,6 +128,33 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
     if (!response.ok) return;
     const { status } = await response.json();
     if (status === "synced" || status === "unchanged") return status;
+  }
+
+  async function loadStudentProfile(studentId, signal) {
+    if (signal.aborted || stopped.signal.aborted) return;
+    const token = await getAccessToken();
+    if (!token || stopped.signal.aborted || signal.aborted) return;
+    const url = new URL(`${issuer}/oauth2/attendance-profile`);
+    url.searchParams.set("studentId", studentId);
+    const response = await fetch(url.href, {
+      ...requestOptions(signal),
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (response.status === 401 || response.status === 403) {
+      if (!stopped.signal.aborted && token === accessToken) await denyAccess();
+      return;
+    }
+    if (!response.ok) return;
+    const { whatsapp, fatherName, birthYear, group, teacherName } = await response.json();
+    const field = (value) => typeof value === "string" ? value.trim() : "";
+    return {
+      phone: field(whatsapp),
+      fatherName: field(fatherName),
+      birthYear: Number.isInteger(birthYear) ? birthYear : null,
+      group: field(group),
+      teacherName: field(teacherName),
+    };
   }
 
   function refresh() {
@@ -145,5 +184,5 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
 
   const repair = setInterval(refresh, REPAIR_MS).unref();
   refresh();
-  return { refresh, stop };
+  return { refresh, stop, loadStudentProfile };
 }
