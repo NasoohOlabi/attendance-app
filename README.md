@@ -38,6 +38,8 @@ In Settings, select **Load Ashbal courses** to authorize course access. To send 
 
 Approve **Enable student details** in Settings to show the matched student's WhatsApp number and available roster details from Ashbal. In **Fingerprints**, an administrator can use **Link to Ashbal** for older fingerprints, then check in again to display the profile.
 
+Select the matched student's name to open their Ashbal information in your default browser. The button next to the course selector opens that course's attendance.
+
 Templates live in the Masjid fingerprint folder. **Fingerprints** deletes a student's local templates, and **Settings** can delete all local templates while keeping the roster. Existing Sheets backup rows are retained.
 
 ### Fingerprint backup

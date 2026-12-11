@@ -25,6 +25,7 @@ export function mockAshbal(net, shell) {
   globalThis.ashbalTestStudentRequests = [];
   globalThis.ashbalTestCheckIns = [];
   globalThis.ashbalTestProfileRequests = [];
+  globalThis.ashbalTestBrowserLinks = [];
   globalThis.ashbalComplete = async (overrides = {}) => {
     const callback = new URL(authorization.get("redirect_uri"));
     callback.search = new URLSearchParams({ code: "synthetic-code", state: authorization.get("state"), iss: issuer, ...overrides });
@@ -38,6 +39,11 @@ export function mockAshbal(net, shell) {
     const url = new URL(href);
     issuer = globalThis.ashbalExpectedIssuer || prodIssuer;
     assert.ok([prodIssuer, devIssuer].includes(issuer));
+    if (url.pathname === "/" && url.searchParams.get("page") === "app") {
+      assert.equal(url.origin, new URL(issuer).origin);
+      globalThis.ashbalTestBrowserLinks.push(url.href);
+      return;
+    }
     assert.equal(url.origin + url.pathname, issuer + "/oauth2/authorize");
     authorization = url.searchParams;
     const callback = new URL(authorization.get("redirect_uri"));
@@ -89,7 +95,7 @@ export function mockAshbal(net, shell) {
         sub: subject,
         name: subject === "test-account" ? "Ashbal Example" : "Other Account",
         ...(authorization.get("scope").includes("attendance:courses")
-          ? { courses: [{ id: "dawn", name: "Dawn" }, { id: "evening", name: "Evening" }] }
+          ? { courses: globalThis.ashbalTestCourses || [{ id: "dawn", name: "Dawn" }, { id: "evening", name: "Evening" }] }
           : {}),
       });
     }

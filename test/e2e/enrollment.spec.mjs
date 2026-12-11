@@ -194,7 +194,7 @@ test("deleting one student's fingerprints preserves the other student's local fi
   await app.ready();
   await app.page.locator("#prints-nav").click();
   const row = app.page.locator("#prints-list li").filter({ hasText: "Second Student" });
-  await row.getByRole("button").click();
+  await row.getByRole("button", { name: "Delete", exact: true }).click();
   await app.page.locator("#confirm-ok").click();
   await expect.poll(app.files).toEqual(["s-00-00-000-005.txt"]);
   await expect.poll(async () => (await app.index()).students[id2]).toMatchObject({ templateFile: "", capturedAt: "" });

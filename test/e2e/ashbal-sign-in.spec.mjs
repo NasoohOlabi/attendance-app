@@ -10,8 +10,10 @@ const legacyIssuer = "https://ashbal.up.railway.app/api/auth";
 
 test("the matched student card shows the authorized WhatsApp number and roster details", async ({ app }, testInfo) => {
   const { id, name } = deviceAshbalStudent;
+  const courseId = "acedf504-8b5a-4546-b683-9e2955a4decd";
   await app.seedPrint(id, name);
   await app.seedPrint(outsideCourseStudent.id, "Example Without Phone");
+  await app.electron.evaluate((_electron, id) => { globalThis.ashbalTestCourses = [{ id, name: "Dawn" }]; }, courseId);
   let { page } = app;
   await page.locator("#settings").click();
   await page.locator("#sign-in-ashbal").click();
@@ -32,6 +34,17 @@ test("the matched student card shows the authorized WhatsApp number and roster d
   await expect(page.locator(".today-sync")).toHaveText("Synced to Ashbal");
   await expect(page.locator("#ready")).not.toContainText(id);
   expect(await app.electron.evaluate(() => globalThis.ashbalTestProfileRequests)).toEqual([id]);
+  await page.locator("#last-name").getByRole("button", { name }).click();
+  await page.getByRole("button", { name: "Open course attendance in Ashbal" }).click();
+  await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalTestBrowserLinks)).toEqual([
+    `https://albouti.up.railway.app/?page=app&tab=attendance&view=student&student=${id}&course=${courseId}`,
+    `https://albouti.up.railway.app/?page=app&tab=attendance&course=${courseId}`,
+  ]);
+  const rejected = await page.evaluate(async (id) => {
+    const state = await window.attendance.getState();
+    return window.attendance.openAshbalStudent(id, state.ashbal.attendanceContext);
+  }, outsideCourseStudent.id);
+  expect(rejected.ok).toBe(false);
   await page.screenshot({ path: testInfo.outputPath("student-details-en.png") });
 
   await page.locator("#settings").click();
@@ -91,6 +104,10 @@ test("a new fingerprint check-in syncs to Ashbal after restart and undo targets 
   await expect.poll(async () => (await requests()).length).toBeGreaterThan(0);
   const [submitted] = await requests();
   expect(submitted).toMatchObject({ courseId: "dawn", studentId: deviceAshbalStudent.id, date: "2026-10-12" });
+  await page.locator("#last-name").getByRole("button", { name: "Website Student" }).click();
+  await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalTestBrowserLinks)).toEqual([
+    `https://albouti.up.railway.app/?page=app&tab=attendance&view=student&student=${deviceAshbalStudent.id}`,
+  ]);
 
   await app.restart();
   page = app.page;

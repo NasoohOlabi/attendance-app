@@ -154,7 +154,11 @@ export function AttendanceScreen({ state }) {
         <div className="result">
           {match && <Card as="article" id="last">
             <h2><Text>Student details</Text></h2>
-            <strong id="last-name" dir="auto">{match.studentName || t("Student")}</strong>
+            <strong id="last-name" dir="auto">{match.ashbalStudentId ?
+              <button type="button" className="student-site-link" title={t("Open student information in Ashbal")}
+                onClick={() => runAction(() => window.attendance.openAshbalStudent(match.ashbalStudentId, state.ashbal?.attendanceContext))}>
+                {match.studentName || t("Student")}
+              </button> : match.studentName || t("Student")}</strong>
             {when && <p id="last-meta" className="detail"><bdi dir="ltr">{when}</bdi></p>}
             <MatchedStudentProfile profile={match.profile} status={match.profileStatus} />
           </Card>}

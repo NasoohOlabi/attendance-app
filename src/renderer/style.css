@@ -209,6 +209,17 @@ svg { flex: none; }
 #roster-actions .button { flex: 1; }
 #last { border-inline-start: 3px solid var(--primary); }
 #last-name { display: block; margin-block-start: 4px; font-size: 19px; overflow-wrap: anywhere; }
+.student-site-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--primary);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+  overflow-wrap: inherit;
+}
 .log, .today-list, .student-list { list-style: none; padding: 0; margin: 0; }
 .log { display: grid; gap: 8px; margin-block-start: 12px; }
 .log li {

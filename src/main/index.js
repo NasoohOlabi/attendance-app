@@ -114,6 +114,7 @@ function publishAccount(message = "") {
       attendanceSync: ashbalAccount?.attendanceSync === true,
       studentProfiles: ashbalAccount?.studentProfiles === true,
       courseId: ashbalAccount?.courseId || "",
+      canOpenAshbalCourse: Boolean(canonicalAshbalStudentId(ashbalAccount?.courseId)),
       attendanceContext,
       signingIn: Boolean(signInAttempt),
       message,
@@ -403,11 +404,11 @@ function clearProfileLookup() {
 
 function publishStudentMatch(student, at, patch = {}, gen) {
   if (gen !== undefined && gen !== generation) return;
-  const lastMatch = { studentName: studentDisplayName(student), at };
   const studentId = canonicalAshbalStudentId(student.studentId) || canonicalAshbalStudentId(student.ashbalStudentId);
+  const lastMatch = { studentName: studentDisplayName(student), at, ashbalStudentId: studentId };
   if (!ashbalAccount?.studentProfiles || !studentId) {
     clearProfileLookup();
-    if (ashbalAccount?.studentProfiles) lastMatch.profileStatus = "unlinked";
+    if (accountOwner && !studentId && canonicalPrintStudentId(student.studentId)) lastMatch.profileStatus = "unlinked";
     publish({ ...patch, lastMatch }, gen);
     return;
   }
@@ -427,6 +428,28 @@ function publishStudentMatch(student, at, patch = {}, gen) {
     if (!profile) lookup.requestedAt = 0;
     publish({ lastMatch: { ...state.lastMatch, ...lookup.display } });
   })();
+}
+
+async function openAshbalPage(view, id, context) {
+  const courseId = canonicalAshbalStudentId(ashbalAccount?.courseId);
+  const targetId = canonicalAshbalStudentId(id);
+  const currentId = view === "student" ? state.lastMatch?.ashbalStudentId : courseId;
+  if (!accountOwner || context !== attendanceContext || !targetId || targetId !== currentId) {
+    return { ok: false, error: "The attendance context changed. Try again." };
+  }
+  const url = new URL("/", ashbalIssuer());
+  url.search = new URLSearchParams({
+    page: "app",
+    tab: "attendance",
+    ...(view === "student" && { view: "student", student: targetId }),
+    ...(courseId && { course: courseId }),
+  });
+  try {
+    await shell.openExternal(url.href);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Could not open Ashbal in your browser." };
+  }
 }
 
 async function publishAttendance(now) {
@@ -1186,7 +1209,7 @@ function cancelPrintLink() {
 }
 
 async function findPrintLink(key, rawQuery) {
-  if (state.phase !== "prints" || !(ashbalAccount?.attendanceSync || ashbalAccount?.studentProfiles) || printLinkAttempt) return { ok: false };
+  if (state.phase !== "prints" || !ashbalAccount || printLinkAttempt) return { ok: false };
   const query = typeof rawQuery === "string" ? rawQuery.trim() : "";
   if (query.length < 2 || query.length > 120) {
     return { ok: false, error: "Enter 2 to 120 characters to search Ashbal." };
@@ -1488,6 +1511,8 @@ function registerIpc() {
   handle("loadAshbalCourses", () => authorizeAshbal(true));
   handle("enableAshbalAttendanceSync", () => authorizeAshbal(true, "attendanceSync"));
   handle("enableAshbalStudentProfiles", () => authorizeAshbal(true, "studentProfiles"));
+  handle("openAshbalStudent", (_event, id, context) => openAshbalPage("student", id, context));
+  handle("openAshbalCourse", (_event, id, context) => openAshbalPage("attendance", id, context));
   handle("selectAshbalCourse", async (_event, courseId) => {
     if (typeof courseId !== "string") return { ok: false, error: "Choose an Ashbal course." };
     try {

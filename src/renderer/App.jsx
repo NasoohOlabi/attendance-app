@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Server, ServerOff, X } from "lucide-react";
+import { ExternalLink, Server, ServerOff, X } from "lucide-react";
 import { ConfirmationDialog } from "./ConfirmationDialog.jsx";
 import { Button, Card, Text } from "./ui.jsx";
 import { Navigation } from "./screens/Navigation.jsx";
@@ -141,11 +141,16 @@ function App() {
               <option value="">{t("Local attendance")}</option>
               {courses.map(({ id, name }) => <option key={id} dir="auto" value={id}>{name}</option>)}
             </select>
+            {state.ashbal.canOpenAshbalCourse && <Button id="open-ashbal-course" variant="ghost" disabled={selectingCourse}
+              aria-label={t("Open course attendance in Ashbal")} title={t("Open course attendance in Ashbal")}
+              onClick={() => runAction(() => window.attendance.openAshbalCourse(state.ashbal.courseId, state.ashbal.attendanceContext))}>
+              <ExternalLink aria-hidden="true" />
+            </Button>}
           </div>}
         {screen === "ready" && <AttendanceScreen state={state} />}
         {screen === "dashboard" && <DashboardScreen days={state.dashboard} onClose={() => setDashboard(false)} />}
         {screen === "pending" && <EnrollmentScreen state={state} />}
-        {screen === "prints" && <FingerprintsScreen detail={state.detail} canLink={state.ashbal?.attendanceSync || state.ashbal?.studentProfiles} />}
+        {screen === "prints" && <FingerprintsScreen detail={state.detail} canLink={Boolean(state.ashbal?.name)} />}
         {screen === "config" && <SettingsScreen state={state} lang={lang} font={font} />}
       </main>
     </div>
