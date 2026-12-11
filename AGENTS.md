@@ -4,7 +4,7 @@
 > **UNDER DEVELOPMENT. There are no users yet.**
 > `master` is the only integration and release branch. Use the latest installed Masjid Attendance build from `master` for live work.
 
-Windows app for recording mosque attendance with a ZK4500. Ashbal browser OAuth verifies an approved account. Roster, attendance and templates are stored locally, with optional fingerprint backup to Google Sheets.
+Windows app for recording mosque attendance with a ZK4500. Ashbal browser OAuth verifies an approved account and can authorize sync for new course check-ins. Roster, attendance and templates are stored locally, with optional fingerprint backup to Google Sheets.
 
 Scanner source lives in `scanner/`. `node scripts/scanner-release.mjs` publishes the self-contained exe into `staging/scanner/`, and dev launches the path in `zk4500Cli`. `scanner/AGENTS.md` is the capture and match contract. This file is the host app and the bugs that showed up while wiring the two together. The installer copies that staged folder to `resources/scanner/`. The packaged app runs that copy.
 
@@ -57,7 +57,7 @@ The place cue is an inline SVG of a finger and the sensor (`#place`):
 
 ## Sign-in and attendance
 
-Use the default browser and Ashbal's registered desktop client. Keep the loopback listener, verifier and OAuth tokens in the main process. The selected data environment controls the Ashbal issuer and local storage. Production is the default. Windows safeStorage protects the saved identity and optional rotating course grant. Local attendance is scoped to the account and selected course. Sign-out clears the local identity and grant.
+Use the default browser and Ashbal's registered desktop client. Keep the loopback listener, verifier and OAuth tokens in the main process. The selected data environment controls the Ashbal issuer and local storage. Production is the default. Windows safeStorage protects the saved identity and optional rotating course grant. Local attendance and pending Ashbal check-ins are scoped to the account and selected course. Sign-out clears the local identity and grant.
 
 Use the fingerprint index as the local roster. Preserve existing student IDs and primary template names, including legacy Bouty links. Match numbered copies and keep earlier samples when enrolling. The configured Google Sheets fingerprint tab is an append-only backup of linked samples. Keep Google credentials in the main process.
 

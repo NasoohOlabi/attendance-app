@@ -2,10 +2,67 @@ import { createHash } from "node:crypto";
 import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "./fixtures/app.mjs";
+import { deviceAshbalStudent } from "./fixtures/ashbal.mjs";
 
 test.use({ fixtureOptions: { signedIn: false } });
 
 const legacyIssuer = "https://ashbal.up.railway.app/api/auth";
+
+test("a new fingerprint check-in syncs to Ashbal after restart and undo targets the same mark", async ({ app }, testInfo) => {
+  await app.seedPrint("bouty:9");
+  let { page } = app;
+  await page.locator("#settings").click();
+  await page.locator("#sign-in-ashbal").click();
+  await expect(page.locator("#ashbal-name")).toHaveText("Ashbal Example");
+  await page.locator("#load-ashbal-courses").click();
+  await expect.poll(async () => (await app.state()).ashbal.courseId).toBe("dawn");
+  await page.locator("#cancel").click();
+  await page.locator("#mark-manual").click();
+  await page.locator("#manual-list").getByRole("button", { name: /Website Student/ }).click();
+  await page.locator("#confirm-ok").click();
+  await expect(page.locator("#today-count")).toHaveText("1");
+
+  await page.locator("#settings").click();
+  await page.locator("#enable-ashbal-attendance-sync").click();
+  await expect(page.locator("#ashbal-sync-enabled")).toBeVisible();
+  await page.locator("#prints-nav").click();
+  await page.getByRole("button", { name: "Link to Ashbal" }).click();
+  await page.locator("#print-link-search").fill(deviceAshbalStudent.name);
+  await page.getByRole("button", { name: "Search Ashbal", exact: true }).click();
+  await page.getByRole("button", { name: deviceAshbalStudent.name }).click();
+  await page.locator("#confirm-ok").click();
+  await expect(page.getByRole("button", { name: "Change Ashbal link" })).toBeVisible();
+  const linked = (await app.index()).students["bouty:9"];
+  expect(linked).toMatchObject({ studentId: "bouty:9", ashbalStudentId: deviceAshbalStudent.id, templateFile: "s-bouty-9.txt" });
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestCheckIns)).toEqual([]);
+  await app.restart();
+  page = app.page;
+  await expect(page.locator("#today-count")).toHaveText("1");
+
+  await app.electron.evaluate(() => { globalThis.ashbalTestCheckInsOffline = true; });
+  app.enqueue({ matchSid: "s-bouty-9" });
+  await expect(page.locator(".today-sync")).toHaveText("Waiting to sync with Ashbal");
+  const requests = () => app.electron.evaluate(() => globalThis.ashbalTestCheckIns);
+  await expect.poll(async () => (await requests()).length).toBeGreaterThan(0);
+  const [submitted] = await requests();
+  expect(submitted).toMatchObject({ courseId: "dawn", studentId: deviceAshbalStudent.id, date: "2026-10-12" });
+
+  await app.restart();
+  page = app.page;
+  await expect(page.locator(".today-sync")).toHaveText("Synced to Ashbal");
+  expect(await requests()).toEqual([submitted]);
+  await page.screenshot({ path: testInfo.outputPath("check-in-synced-en.png") });
+  await page.locator("#settings").click();
+  await page.locator("#settings-language").selectOption("ar");
+  await page.locator("#attendance").click();
+  await expect(page.locator(".today-sync")).toHaveText("تمت المزامنة مع أشبال");
+  await page.screenshot({ path: testInfo.outputPath("check-in-synced-ar.png") });
+
+  await page.locator(".today-undo").click();
+  await page.locator("#confirm-ok").click();
+  await expect(page.locator("#today-count")).toHaveText("0");
+  await expect.poll(async () => (await requests()).at(-1)?.undoOf).toBe(submitted.id);
+});
 
 test("Ashbal sign-in shows restart guidance when the main process lacks the handler", async ({ app }) => {
   await app.electron.evaluate(({ ipcMain }) => ipcMain.removeHandler("signInAshbal"));

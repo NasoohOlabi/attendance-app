@@ -78,8 +78,14 @@ export function SettingsScreen({ state, lang, font }) {
                 onClick={() => perform("account", () => window.attendance.loadAshbalCourses(), signInError)}>
                 <List aria-hidden="true" /><Text>Load Ashbal courses</Text>
               </Button>
+              <Button id="enable-ashbal-attendance-sync" hidden={!ashbal.name || ashbal.signingIn || ashbal.attendanceSync}
+                disabled={Boolean(busy)}
+                onClick={() => perform("account", () => window.attendance.enableAshbalAttendanceSync(), signInError)}>
+                <Text>Enable attendance sync</Text>
+              </Button>
             </div>
           </div>
+          {ashbal.attendanceSync && <p id="ashbal-sync-enabled" className="detail"><Text>New course check-ins sync to Ashbal.</Text></p>}
         </Card>
         <Card className="settings-wide setting-selects">
           <label className="field" htmlFor="settings-language">

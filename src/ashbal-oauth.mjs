@@ -4,6 +4,8 @@ import { createServer } from "node:http";
 
 export const ASHBAL_ISSUER = "https://albouti.up.railway.app/api/auth";
 export const ASHBAL_CLIENT_ID = "ashbal-attendance-app";
+const COURSE_SCOPE = "identity attendance:courses";
+const CHECKIN_SCOPE = `${COURSE_SCOPE} attendance:checkins`;
 const CALLBACK_PATH = "/oauth/ashbal/callback";
 export const LOCAL_ASHBAL_ISSUER = "http://127.0.0.1:5173/api/auth";
 
@@ -112,16 +114,21 @@ async function authorizeWithAshbal({ openBrowser, fetch, signal, scope, issuer =
       }),
     });
     if (!exchange.ok) throw new Error();
-    const { access_token: token, refresh_token: refreshToken } = await exchange.json();
+    const { access_token: token, refresh_token: refreshToken, scope: grantedScope } = await exchange.json();
     if (typeof token !== "string" || !token) throw new Error();
     const response = await fetch(resource, { ...request, headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) throw new Error();
     const { sub, name, courses } = await response.json();
     const identity = { issuer, sub, name };
     if (!isAshbalIdentity(identity, issuer)) throw new Error();
-    if (scope === "identity attendance:courses") {
+    if (scope === COURSE_SCOPE || scope === CHECKIN_SCOPE) {
       identity.courses = readAshbalCourses(courses);
       if (typeof refreshToken === "string" && refreshToken) identity.courseRefreshToken = refreshToken;
+      if (scope === CHECKIN_SCOPE) {
+        if (!identity.courseRefreshToken || typeof grantedScope !== "string" ||
+            !grantedScope.split(" ").includes("attendance:checkins")) throw new Error();
+        identity.attendanceSync = true;
+      }
     }
     attempt.throwIfAborted();
     reply(callback, 200, "Ashbal approved sign-in. Return to Masjid Attendance.");
@@ -139,8 +146,8 @@ async function authorizeWithAshbal({ openBrowser, fetch, signal, scope, issuer =
   }
 }
 
-export async function signInWithAshbal({ includeCourses = false, ...options }) {
-  const scope = includeCourses ? "identity attendance:courses" : "identity";
+export async function signInWithAshbal({ includeCourses = false, includeCheckIns = false, ...options }) {
+  const scope = includeCheckIns ? CHECKIN_SCOPE : includeCourses ? COURSE_SCOPE : "identity";
   const { identity } = await authorizeWithAshbal({ ...options, scope });
   return identity;
 }

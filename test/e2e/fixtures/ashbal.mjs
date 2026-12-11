@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 export const enrollmentTeacher = { id: "12345678-9abc-4def-8123-456789abcdef", name: "Example Teacher" };
 export const outsideCourseStudent = { id: "d85a9af2-b6d8-4500-951c-82986591da07", name: "Ashbal Student", nameQualifier: "Parent name" };
 export const deviceAshbalStudent = { id: "259bf2c9-250f-4f2c-9e45-c7799af56bc8", name: "Ashbal Student Example" };
+const checkInScope = "identity attendance:courses attendance:checkins";
 
 export function mockAshbal(net, shell) {
   const prodIssuer = "https://albouti.up.railway.app/api/auth";
@@ -17,6 +18,7 @@ export function mockAshbal(net, shell) {
   globalThis.ashbalTestExchanges = 0;
   globalThis.ashbalTestSubject = "test-account";
   globalThis.ashbalTestStudentRequests = [];
+  globalThis.ashbalTestCheckIns = [];
   globalThis.ashbalComplete = async (overrides = {}) => {
     const callback = new URL(authorization.get("redirect_uri"));
     callback.search = new URLSearchParams({ code: "synthetic-code", state: authorization.get("state"), iss: issuer, ...overrides });
@@ -38,7 +40,7 @@ export function mockAshbal(net, shell) {
     assert.equal(authorization.get("client_id"), "ashbal-attendance-app");
     assert.equal(authorization.get("response_type"), "code");
     assert.equal(authorization.get("code_challenge_method"), "S256");
-    assert.ok(["identity", "identity attendance:students", "identity attendance:courses"].includes(authorization.get("scope")));
+    assert.ok(["identity", "identity attendance:students", "identity attendance:courses", checkInScope].includes(authorization.get("scope")));
     assert.equal(authorization.get("resource"), identityResource());
     globalThis.ashbalTestLaunches += 1;
     if (!globalThis.ashbalTestHold) {
@@ -57,25 +59,42 @@ export function mockAshbal(net, shell) {
     if (url === issuer + "/oauth2/token") {
       assert.equal(options.method, "POST");
       assert.equal(options.redirect, "error");
-      assert.equal(options.body.get("grant_type"), "authorization_code");
       assert.equal(options.body.get("client_id"), "ashbal-attendance-app");
       assert.equal(options.body.get("resource"), identityResource());
+      const checkInGrant = { refresh_token: "synthetic-checkin-grant", scope: checkInScope, expires_in: 300 };
+      if (options.body.get("grant_type") === "refresh_token") {
+        assert.equal(options.body.get("refresh_token"), checkInGrant.refresh_token);
+        return Response.json({ ...checkInGrant, access_token: "synthetic-checkin-token" });
+      }
+      assert.equal(options.body.get("grant_type"), "authorization_code");
       assert.equal(options.body.get("code"), "synthetic-code");
       assert.equal(options.body.get("redirect_uri"), authorization.get("redirect_uri"));
       assert.equal(createHash("sha256").update(options.body.get("code_verifier")).digest("base64url"), authorization.get("code_challenge"));
       subject = globalThis.ashbalTestSubject;
       globalThis.ashbalTestExchanges += 1;
-      return Response.json({ access_token: "synthetic-identity-token" });
+      return Response.json({ access_token: "synthetic-identity-token",
+        ...(authorization.get("scope") === checkInScope && checkInGrant) });
     }
     if (url === identityResource()) {
       assert.equal(options.headers.Authorization, "Bearer synthetic-identity-token");
       return Response.json({
         sub: subject,
         name: subject === "test-account" ? "Ashbal Example" : "Other Account",
-        ...(authorization.get("scope") === "identity attendance:courses"
+        ...(authorization.get("scope").includes("attendance:courses")
           ? { courses: [{ id: "dawn", name: "Dawn" }, { id: "evening", name: "Evening" }] }
           : {}),
       });
+    }
+    if (url === issuer + "/oauth2/attendance-courses") {
+      // Exercise check-ins while course refresh is unavailable. No live socket.
+      return new Response(null, { status: 503 });
+    }
+    if (url === issuer + "/oauth2/attendance-checkins") {
+      assert.equal(options.method, "POST");
+      assert.equal(options.headers.Authorization, "Bearer synthetic-checkin-token");
+      assert.equal(options.credentials, "omit");
+      globalThis.ashbalTestCheckIns.push(JSON.parse(options.body));
+      return globalThis.ashbalTestCheckInsOffline ? new Response(null, { status: 503 }) : Response.json({ status: "synced" });
     }
     if (String(url).startsWith(issuer + "/oauth2/attendance-students/search?")) {
       assert.equal(authorization.get("scope"), "identity attendance:students");

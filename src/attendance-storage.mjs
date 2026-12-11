@@ -67,12 +67,50 @@ export function createAttendanceStore(file) {
 
   return {
     read,
-    async mark(record) {
+    async mark(record, { checkInStudentId, needsAshbalLink, undoCheckIn } = {}) {
       // The app serializes marks with its scanner and manual attendance lock.
       const date = outboxDay(record.at);
-      const records = (await read()).filter((entry) =>
-        entry.owner !== record.owner || entry.courseId !== record.courseId || entry.studentId !== record.studentId || outboxDay(entry.at) !== date);
+      let previous;
+      const records = (await read()).filter((entry) => {
+        const sameMark = entry.owner === record.owner && entry.courseId === record.courseId &&
+          entry.studentId === record.studentId && outboxDay(entry.at) === date;
+        if (sameMark) previous = entry;
+        return !sameMark;
+      });
+      const queue = previous?.ashbalQueue || [];
+      const target = undoCheckIn ? previous?.ashbalCheckIn : undefined;
+      if (checkInStudentId || target) {
+        const operation = {
+          id: randomUUID(),
+          courseId: record.courseId,
+          studentId: target?.studentId || checkInStudentId,
+          date: date.split("/").reverse().join("-"),
+          at: record.at,
+          ...(target && { undoOf: target.id }),
+        };
+        record = {
+          ...record,
+          ashbalQueue: [...queue, operation],
+          ashbalSync: "pending",
+          ...(checkInStudentId && { ashbalCheckIn: { id: operation.id, studentId: operation.studentId } }),
+        };
+      } else {
+        if (queue.length) record = { ...record, ashbalQueue: queue };
+        if (needsAshbalLink) record = { ...record, ashbalSync: "unlinked" };
+      }
       await atomicWrite(file, JSON.stringify([...records, record]));
+    },
+    async pendingCheckIns(owner) {
+      return (await read()).filter((entry) => entry.owner === owner).flatMap((entry) => entry.ashbalQueue || []);
+    },
+    async settleCheckIn(owner, id, status) {
+      const records = await read();
+      const record = records.find((entry) => entry.owner === owner && entry.ashbalQueue?.some((operation) => operation.id === id));
+      if (!record) return;
+      if (record.ashbalQueue.at(-1).id === id && record.ashbalSync === "pending") record.ashbalSync = status;
+      record.ashbalQueue = record.ashbalQueue.filter((operation) => operation.id !== id);
+      if (!record.ashbalQueue.length) delete record.ashbalQueue;
+      await atomicWrite(file, JSON.stringify(records));
     },
   };
 }
@@ -105,6 +143,7 @@ export function summarizeAttendance(records, owner, now = new Date()) {
         studentId: record.studentId,
         name: record.studentName || record.studentId,
         time,
+        ...(record.ashbalSync && { ashbalSync: record.ashbalSync }),
       });
     }
   }

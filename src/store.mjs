@@ -216,11 +216,13 @@ export function indexPath(dir) {
 }
 
 function persistable(student) {
+  const ashbalStudentId = canonicalAshbalStudentId(student.ashbalStudentId);
   return {
     studentId: student.studentId || "",
     studentName: student.studentName || "",
     templateFile: student.templateFile || "",
     capturedAt: student.capturedAt || "",
+    ...(ashbalStudentId && { ashbalStudentId }),
   };
 }
 
@@ -1201,6 +1203,7 @@ export function studentsWithPrints(indexStudents, localNames, sheetRows) {
         key,
         studentId: id || "",
         studentName: name,
+        ...(student?.ashbalStudentId && { ashbalStudentId: student.ashbalStudentId }),
         primaryFile: primary,
         templateFile: String(student?.templateFile || ""),
         localFiles: [],

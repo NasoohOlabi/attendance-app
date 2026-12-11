@@ -1,6 +1,6 @@
 # Masjid Attendance
 
-Windows app for recording mosque attendance with a ZK4500 fingerprint reader. Sign in with Ashbal in your browser, then record and review attendance in English or Arabic. Attendance is stored locally, with optional backup of linked fingerprint templates to Google Sheets.
+Windows app for recording mosque attendance with a ZK4500 fingerprint reader. Sign in with Ashbal in your browser, then record and review attendance in English or Arabic. The app saves attendance locally and can sync new course check-ins to Ashbal. Linked fingerprint templates can be backed up to Google Sheets.
 
 <a href="https://zkteco.systems/en/product/zk4500/"><img src="https://zkteco.systems/wp-content/uploads/2018/12/7761b71e68ccfb5eadf7a0559b7a80b0.png" alt="ZKTeco ZK4500 USB fingerprint reader" width="280"></a>
 
@@ -34,7 +34,7 @@ Open **Settings → Sign in with Ashbal** and approve access in your default bro
 
 **Attendance → Search students** searches this device's roster. Select a student to mark them present, or scan a linked finger. On an unknown scan, select the student to link the fingerprint and mark attendance on this device. Administrators can enter a name and select **Search Ashbal** to see additional roster matches after the device matches.
 
-In Settings, select **Load Ashbal courses** to authorize course access. Attendance and Dashboard share a course picker. Each course has its own marks, and **Local attendance** retains marks made without a course. The fingerprint roster and marks stay on the device. **Undo** removes the selected student from today's attendance.
+In Settings, select **Load Ashbal courses** to authorize course access. To send new check-ins for a selected course to Ashbal, choose **Enable attendance sync** and approve it in the browser. The app saves each check-in first and retries when connectivity returns. In **Fingerprints**, an administrator can use **Link to Ashbal** for older fingerprints, then check in again. **Undo** removes the local mark and reverses the app's corresponding Ashbal check-in when it is still active. The **Local attendance** option keeps marks on this device.
 
 Templates live in the Masjid fingerprint folder. **Fingerprints** deletes a student's local templates, and **Settings** can delete all local templates while keeping the roster. Existing Sheets backup rows are retained.
 
