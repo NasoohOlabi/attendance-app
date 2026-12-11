@@ -1086,6 +1086,10 @@ test("clearing fingerprints removes the prints and leaves other files", async ()
   await mkdir(templates, { recursive: true });
   await writeFile(path.join(templates, "s-adam.txt"), "print");
   await writeFile(path.join(templates, "s-adam--2.txt"), "print2");
+  const photos = path.join(dir, "photos");
+  await mkdir(photos);
+  const photo = path.join(photos, "s-adam.txt.jpg");
+  await writeFile(photo, "synthetic photo");
   await writeFile(path.join(dir, "pending.txt"), "waiting");
   await writeFile(path.join(dir, "notes.txt"), "keep");
   await saveIndex(dir, {
@@ -1098,6 +1102,7 @@ test("clearing fingerprints removes the prints and leaves other files", async ()
   assert.deepEqual(index, { students: {}, pending: null });
   assert.deepEqual(JSON.parse(await readFile(logPath(dir), "utf8")), []);
   await assert.rejects(readFile(path.join(templates, "s-adam.txt")));
+  await assert.rejects(readFile(photo), { code: "ENOENT" });
   await assert.rejects(readFile(pendingPath(dir)));
   assert.equal(await readFile(path.join(dir, "notes.txt"), "utf8"), "keep");
   await rm(dir, { recursive: true, force: true });

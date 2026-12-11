@@ -17,10 +17,10 @@ import { appLogFile, startAppLog } from "../log.mjs";
 import { backupPrints, readPrintBackup } from "../print-backup.mjs";
 import { updaterErrorDetails, updaterInfoDetails, updaterShouldOffer } from "../update.mjs";
 import { appendScanTrace, beginScanAttempt, mergeCapturedFiles, planScanRetry, runIdentify, stopScannerWorker, SCAN_OUTAGE_MESSAGE, SCAN_RETRY_PAUSE_MS } from "../scan.mjs";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import {
   canonicalAshbalStudentId, canonicalPrintStudentId, captureScreen, clearFingerprints, outboxDay,
-  dropPrintEnrollment, fuzzyStudents, loadIndex, pendingPath, personOnList,
+  dropPrintEnrollment, fingerprintPhotoPath, fuzzyStudents, loadIndex, pendingPath, personOnList,
   planBatchFiles, planStudentPrintDelete, putStudent, saveIndex, studentsWithPrints,
   enrollmentTemplateFile, indexStudentTemplates, studentDisplayName, studentKey, templatePath, writeLog,
 } from "../store.mjs";
@@ -42,6 +42,8 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let allowedImage = "";
+const galleryKey = randomUUID();
+let galleryPhotos = new Map();
 let batchImages = [];
 let batchTokens = [];
 
@@ -548,7 +550,7 @@ function scanImageUrl() {
 }
 
 function batchImageUrls() {
-  return batchImages.map((_, index) => `print://scan/${index}.jpg?t=${batchTokens[index]}`);
+  return batchImages.map((file, index) => file && `print://scan/${index}.jpg?t=${batchTokens[index]}`).filter(Boolean);
 }
 
 /** One kept print stays the single picture. Two or more become the gallery. */
@@ -570,12 +572,18 @@ function scanImageDirectory() {
 
 /** Serves a stored scan only. The URL picks a slot; it never names a filesystem path. */
 function printFile(raw) {
-  let name = "";
+  let url;
   try {
-    name = path.basename(new URL(raw).pathname);
+    url = new URL(raw);
   } catch {
     return "";
   }
+  if (url.hostname === "gallery") {
+    const photo = galleryPhotos.get(url.pathname);
+    return state.phase === "prints" && !switchingEnvironment && photo?.config === currentConfig ? photo.file : "";
+  }
+  if (url.hostname !== "scan") return "";
+  const name = url.pathname.slice(1);
   if (name === "finger.jpg") return allowedImage;
   const slot = /^(\d+)\.jpg$/.exec(name);
   if (!slot) return "";
@@ -595,13 +603,20 @@ async function keepScanImage(source) {
 }
 
 async function rememberBatchImage(source) {
-  if (!source) return;
-  const dir = path.join(scanImageDirectory(), "batch-scans");
-  await mkdir(dir, { recursive: true });
-  const dest = path.join(dir, `${batchImages.length}.jpg`);
-  await copyFile(source, dest);
-  batchImages.push(dest);
+  const slot = batchImages.length;
+  batchImages.push("");
   batchTokens.push(Date.now());
+  if (source) {
+    try {
+      const dir = path.join(scanImageDirectory(), "batch-scans");
+      await mkdir(dir, { recursive: true });
+      const dest = path.join(dir, `${slot}.jpg`);
+      await copyFile(source, dest);
+      batchImages[slot] = dest;
+    } catch {
+      console.error("Could not keep the scanner photo.");
+    }
+  }
 }
 
 function pushTrace(event, gen) {
@@ -650,13 +665,7 @@ async function handleCapture(config, result, body, gen, scanImage) {
   scanFailStreak = 0;
   if (collecting && body?.length) {
     batch.push(body);
-    if (scanImage && allowedImage) {
-      try {
-        await rememberBatchImage(allowedImage);
-      } catch (err) {
-        console.error(err.message);
-      }
-    }
+    await rememberBatchImage(scanImage ? allowedImage : "");
     const count = batch.length;
     const onPicker = Boolean(pending);
     publish(
@@ -714,6 +723,7 @@ async function handleCapture(config, result, body, gen, scanImage) {
     return;
   }
   await writeFile(pendingPath(config.fingerprintDir), body);
+  if (!scanImage) allowedImage = "";
   index.pending = { capturedAt: new Date().toISOString(), owner: accountOwner, courseId: ashbalAccount?.courseId };
   await saveIndex(config.fingerprintDir, index);
   pending = index.pending;
@@ -940,11 +950,21 @@ async function listTemplateNames(config) {
 }
 
 /** Write each body to the next free template name. Older prints for this student stay. */
-async function writeBatch(config, student, bodies) {
+async function writeBatch(config, student, bodies, photos) {
   const primary = enrollmentTemplateFile(student);
   const files = planBatchFiles(primary, await listTemplateNames(config), bodies.length);
   for (let i = 0; i < files.length; i += 1) {
+    const photo = fingerprintPhotoPath(config.fingerprintDir, files[i]);
+    await rm(photo, { force: true });
     await writeFile(templatePath(config.fingerprintDir, files[i]), bodies[i]);
+    if (photos[i]) {
+      try {
+        await mkdir(path.dirname(photo), { recursive: true });
+        await copyFile(photos[i], photo);
+      } catch {
+        console.error("Could not save an enrolled fingerprint photo.");
+      }
+    }
   }
   const draft = {
     studentId: student.studentId || "",
@@ -977,13 +997,7 @@ async function addMoreScans() {
     batchOrigin = pending;
     collecting = true;
     clearBatchImages();
-    if (allowedImage) {
-      try {
-        await rememberBatchImage(allowedImage);
-      } catch (err) {
-        console.error(err.message);
-      }
-    }
+    await rememberBatchImage(allowedImage);
   }
   if (!batch.length) throw new Error("No fingerprint is waiting.");
   const index = await loadIndex(config.fingerprintDir);
@@ -1102,7 +1116,7 @@ async function assignStudent(student) {
     error: "",
     enroll: null,
   });
-  const saved = await writeBatch(config, student, savedBodies);
+  const saved = await writeBatch(config, student, savedBodies, batchSave ? batchImages : [allowedImage]);
   requestPrintBackup();
   const draft = saved.draft;
   if (batchSave) {
@@ -1282,7 +1296,10 @@ function publishPrintsDeleted() {
 async function forgetLocalPrint(config, student, files) {
   printsEpoch += 1;
   const id = canonicalPrintStudentId(student.studentId);
-  for (const file of files) await rm(templatePath(config.fingerprintDir, file), { force: true });
+  for (const file of files) {
+    await rm(fingerprintPhotoPath(config.fingerprintDir, file), { force: true });
+    await rm(templatePath(config.fingerprintDir, file), { force: true });
+  }
   const index = await loadIndex(config.fingerprintDir);
   await saveIndex(config.fingerprintDir, dropPrintEnrollment(index, student, files));
   for (const cachedStudent of Object.values(cached)) {
@@ -1723,7 +1740,7 @@ function registerIpc() {
     publish({
       phase: "prints",
       headline: "Fingerprints",
-      detail: "Remove one student's fingerprints from this computer.",
+      detail: "Browse the fingerprints saved on this computer.",
       error: "",
       canCloseSettings: true,
     });
@@ -1751,16 +1768,33 @@ function registerIpc() {
     });
   });
   handle("listPrints", async (_event, query) => {
-    if (!currentConfig?.fingerprintDir) return [];
+    const config = currentConfig;
+    if (!config?.fingerprintDir || state.phase !== "prints") return [];
     try {
-      const roster = await printRoster(currentConfig);
+      const [roster, photos] = await Promise.all([
+        printRoster(config),
+        readdir(path.join(config.fingerprintDir, "photos"), { withFileTypes: true })
+          .catch(() => []),
+      ]);
+      if (config !== currentConfig || state.phase !== "prints") return [];
+      const names = new Set(photos.filter((file) => file.isFile()).map((file) => file.name));
+      const nextGallery = new Map();
+      const photosByStudent = new Map(roster.students.map((student) => [student.key, student.localFiles.flatMap((template) => {
+        const file = fingerprintPhotoPath(config.fingerprintDir, template);
+        if (!names.has(path.basename(file))) return [];
+        const token = createHmac("sha256", galleryKey).update(file).digest("hex");
+        const slot = `/${token}.jpg`;
+        nextGallery.set(slot, { config, file });
+        return [`print://gallery${slot}`];
+      })]));
+      galleryPhotos = nextGallery;
       return fuzzyStudents(roster.students, query).map((student) => ({
         key: student.key,
-        studentId: student.studentId,
         studentName: studentDisplayName(student),
         count: student.count,
         canLink: !!student.studentId && !canonicalAshbalStudentId(student.studentId),
         linked: Boolean(student.ashbalStudentId),
+        photos: photosByStudent.get(student.key),
       }));
     } catch (err) {
       console.error(err.message);
@@ -1860,10 +1894,18 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(async () => {
     try {
-      protocol.handle("print", (request) => {
+      protocol.handle("print", async (request) => {
         const file = printFile(request.url);
         if (!file) return new Response("Not found", { status: 404 });
-        return net.fetch(pathToFileURL(file).href);
+        try {
+          const response = await net.fetch(pathToFileURL(file).href);
+          return new Response(response.body, {
+            status: response.status,
+            headers: { "Content-Type": "image/jpeg", "Cache-Control": "no-store" },
+          });
+        } catch {
+          return new Response("Not found", { status: 404 });
+        }
       });
       app.setAppUserModelId("com.masjid.attendance");
       Menu.setApplicationMenu(null);

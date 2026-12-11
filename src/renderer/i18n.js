@@ -213,6 +213,9 @@ const AR = {
     "أزل بصمات طالب واحد من هذا الجهاز ومن ورقة البصمات.",
   "No fingerprints stored": "لا بصمات محفوظة",
   "Unlinked fingerprint": "بصمة غير مرتبطة بطالب",
+  "Browse the fingerprints saved on this computer.": "تصفّح البصمات المحفوظة على هذا الجهاز.",
+  "View fingerprint photos": "عرض صور البصمات",
+  "No fingerprint photo saved": "لا توجد صورة محفوظة للبصمة",
   Delete: "حذف",
   "Delete this student's fingerprints?": "حذف بصمات هذا الطالب؟",
   "This student's prints are removed from this computer and the fingerprints sheet. Attendance is not changed.":

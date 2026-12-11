@@ -1,10 +1,33 @@
-import { Fingerprint } from "lucide-react";
-import { useState } from "react";
+import { Fingerprint, Images } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button, Card, PageHeading, SearchInput, StudentLabel, Text } from "../ui.jsx";
 import { askConfirm, runAction, useTranslation } from "../state.js";
 import { useStudentSearch } from "../controller.js";
 
 const searchPrints = (query) => window.attendance.listPrints(query);
+
+function FingerprintPhoto({ url, alt = "", lazy = false }) {
+  return <span className="print-photo" aria-hidden={lazy || undefined}>
+    <Fingerprint aria-hidden="true" />
+    {url && <img src={url} alt={alt} loading={lazy ? "lazy" : undefined}
+      onError={(event) => { event.currentTarget.hidden = true; }} />}
+  </span>;
+}
+
+function PrintGallery({ student, onClose }) {
+  const dialog = useRef(null);
+  const t = useTranslation();
+  useLayoutEffect(() => { dialog.current.showModal(); }, []);
+  return <dialog ref={dialog} className="print-gallery" aria-labelledby="print-gallery-title" onClose={onClose}>
+    <header>
+      <h2 id="print-gallery-title" dir="auto">{student.name}</h2>
+      <form method="dialog"><Button type="submit"><Text>Close</Text></Button></form>
+    </header>
+    <div className="print-gallery-images">
+      {student.photos.map((url) => <FingerprintPhoto key={url} url={url} alt={t("Scanned finger")} />)}
+    </div>
+  </dialog>;
+}
 
 function LinkFingerprint({ student, onClose }) {
   const [query, setQuery] = useState(student.studentName);
@@ -62,6 +85,7 @@ export function FingerprintsScreen({ detail, canLink }) {
   const [deleting, setDeleting] = useState(false);
   const [revision, setRevision] = useState(0);
   const [linking, setLinking] = useState(null);
+  const [gallery, setGallery] = useState(null);
   const result = useStudentSearch(searchPrints, query, 1, 0, revision);
   const students = Array.isArray(result) ? result : [];
   async function remove(key, name) {
@@ -85,7 +109,8 @@ export function FingerprintsScreen({ detail, canLink }) {
 
   return (
     <section id="prints" className="screen narrow-screen">
-      <PageHeading title="Fingerprints" detail={detail || "Remove one student's fingerprints from this computer."} />
+      <PageHeading title="Fingerprints" detail={detail || "Browse the fingerprints saved on this computer."} />
+      {gallery && <PrintGallery student={gallery} onClose={() => setGallery(null)} />}
       {linking ? <LinkFingerprint student={linking} onClose={() => {
         setLinking(null);
         setRevision((value) => value + 1);
@@ -99,8 +124,19 @@ export function FingerprintsScreen({ detail, canLink }) {
             const name = student.key.startsWith("file:")
               ? t("Unlinked fingerprint")
               : student.studentName || t("Student");
-            return <li key={student.key} className="student-row">
-              <StudentLabel student={{ studentName: name }} count={Number(student.count) || 0} />
+            const photo = student.photos?.[0];
+            return <li key={student.key} className="student-row print-row">
+              <div className="print-student">
+                {photo ? <button type="button" className="print-preview" title={t("View fingerprint photos")}
+                  aria-label={`${t("View fingerprint photos")} · ${name}`}
+                  onClick={() => setGallery({ ...student, name })}>
+                  <FingerprintPhoto url={photo} lazy />
+                  <Images className="print-preview-icon" aria-hidden="true" />
+                </button> : <span className="print-preview" title={t("No fingerprint photo saved")}>
+                  <FingerprintPhoto lazy />
+                </span>}
+                <StudentLabel student={{ studentName: name }} count={Number(student.count) || 0} />
+              </div>
               <div className="actions">
                 {canLink && student.canLink && <Button disabled={deleting} onClick={() => setLinking({ ...student, name })}>
                   <Text>{student.linked ? "Change Ashbal link" : "Link to Ashbal"}</Text>

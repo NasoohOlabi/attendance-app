@@ -115,6 +115,10 @@ export function templatePath(dir, templateFile) {
   return path.join(dir, "templates", templateFile);
 }
 
+export function fingerprintPhotoPath(dir, templateFile) {
+  return path.join(dir, "photos", path.basename(templatePath(dir, templateFile)) + ".jpg");
+}
+
 export function pendingPath(dir) {
   return path.join(dir, "pending.txt");
 }
@@ -177,6 +181,7 @@ export async function clearFingerprints(dir, { keepStudents = false } = {}) {
     removed += 1;
   }
   await rm(pendingPath(dir), { force: true });
+  await rm(path.join(dir, "photos"), { force: true, recursive: true });
   for (const student of Object.values(students)) {
     student.templateFile = "";
     student.capturedAt = "";
