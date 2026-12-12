@@ -245,7 +245,7 @@ const AR = {
   "Arabic font": "خط العربية",
   "Scanned finger": "الإصبع الممسوح",
   "Remove from today?": "إزالة من اليوم؟",
-  "Mark without a finger": "سجّل بلا إصبع",
+  "Manual check-in": "تسجيل بلا بصمة",
   "Mark without a finger?": "تسجيل بلا إصبع؟",
   "Mark present": "سجّل حاضر",
   "Already here today.": "حاضر اليوم.",
