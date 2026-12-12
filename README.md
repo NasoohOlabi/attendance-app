@@ -1,6 +1,6 @@
 # Masjid Attendance
 
-Windows app for recording mosque attendance with a ZK4500 fingerprint reader. Sign in with Ashbal in your browser, then record and review attendance in English or Arabic. The app saves attendance locally and can sync new course check-ins to Ashbal. Linked fingerprint templates can be backed up to Google Sheets.
+Windows app for recording mosque attendance with a ZK4500 fingerprint reader. Sign in with Ashbal in your browser, then record and review attendance in English or Arabic. The app saves attendance locally and automatically syncs course check-ins to Ashbal. Linked fingerprint templates can be backed up to Google Sheets.
 
 <a href="https://zkteco.systems/en/product/zk4500/"><img src="https://zkteco.systems/wp-content/uploads/2018/12/7761b71e68ccfb5eadf7a0559b7a80b0.png" alt="ZKTeco ZK4500 USB fingerprint reader" width="280"></a>
 
@@ -36,7 +36,7 @@ Open **Settings → Sign in with Ashbal** and approve course access, attendance 
 
 The fingerprint picker searches a local snapshot as you type, even offline. It groups students by whether a fingerprint is saved on this device. The desktop API does not provide course membership. Names support Arabic diacritics, partial and reordered words, and Arabic typed on an English keyboard. Recent local attendance and selections in the current session help rank similar names. Use ↑ and ↓ to move between matches and Enter to choose. Administrators can select **Search Ashbal** online to include additional roster matches after browser approval.
 
-The first available course is selected on sign-in. Check the course picker before recording attendance. The app saves each course check-in locally, syncs it automatically and retries after a restart or lost connection. If an older sign-in needs attendance permission, the app opens Ashbal for approval when there are marks to send. It recovers today's missed course marks with their original times. **Local attendance** and earlier local-only days stay on the device.
+Recording attendance requires an Ashbal course. The app keeps the selected course when available and otherwise selects the first course. Check the course picker before scanning. Check-ins are saved locally and sync automatically, including after a restart or lost connection. If an older sign-in needs attendance permission, the app opens Ashbal for approval when there are marks to send. It recovers today's missed course marks with their original times. Today shows sync details only for pending marks and issues that need attention.
 
 Existing Ashbal IDs and confirmed links take priority. For a legacy fingerprint, the app asks Ashbal to check the full name for that course. Automatic matching requires a unique exact name on both sides, allowing whitespace differences. If a match needs review, use **Fingerprints → Link to Ashbal**. Confirming the link retries today's mark without another scan. **Undo** reverses only this app's corresponding check-in if still active. Ashbal preserves existing marks and newer corrections.
 
@@ -44,7 +44,7 @@ Matched students show their WhatsApp number and available roster details from As
 
 Select the matched student's name to open their Ashbal information in your default browser. The button next to the course selector opens that course's attendance.
 
-The Dashboard reads attendance totals from Ashbal for the selected course. **Reports in Ashbal** opens that course's Summary with the website's exports. Select **Local attendance** to review records saved on this device.
+The Dashboard reads attendance totals from Ashbal for the selected course. **Reports in Ashbal** opens that course's Summary with the website's exports. **Local attendance** shows the selected course's records on this device. **Before course sync** shows older records without a course when available. Neither history view changes where scans are recorded.
 
 **Fingerprints** shows scanner photos from new enrollments. Click a thumbnail to view the saved photos. Earlier templates without a photo show an illustrated tile. Photos stay in the local fingerprint folder. Deleting a student's fingerprints or clearing all fingerprints removes the corresponding photos. Existing Sheets backup rows are retained.
 

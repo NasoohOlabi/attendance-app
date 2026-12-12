@@ -11,8 +11,6 @@ const syncLabels = {
   resolving: "Waiting to sync with Ashbal",
   review: "Link this fingerprint in Fingerprints",
   pending: "Waiting to sync with Ashbal",
-  synced: "Synced to Ashbal",
-  unchanged: "Ashbal kept the existing mark",
   unlinked: "Link this fingerprint in Fingerprints",
   problem: "Ashbal did not accept this mark",
 };

@@ -25,13 +25,13 @@ for (const student of populated) {
 }
 const attendance = Array.from({ length: 30 }, (_, day) =>
   roster.slice(0, 60).map(({ studentId, studentName }) => ({
-    owner, studentId, studentName, kind: "present",
+    owner, studentId, studentName, courseId: "dawn", kind: "present",
     at: new Date(Date.parse(clock) - (30 - day) * 86_400_000).toISOString(),
   }))).flat();
 
 test.use({
   fixtureOptions: {
-    clock, trace: false, sheetsOffline: true, courses: [],
+    clock, trace: false, sheetsOffline: true, courses: [{ id: "dawn", name: "Dawn" }],
     config: { fingerprintSheetGid: 3, syncIntervalSeconds: 60 },
     seed: {
       students: Object.fromEntries(roster.map((student) => [student.studentId, student])),
@@ -213,6 +213,7 @@ test("attendance desktop benchmark", async ({ app }) => {
     expect(app.sheets.grid("FingerPrints").rows).toHaveLength(1);
     await measure("dashboard_ms", async () => {
       await page.locator("#dashboard").click();
+      await page.locator("#ashbal-course").selectOption("");
       await expect(page.locator(".trend-day")).toHaveCount(14);
       await expect(page.locator(".trend-day").last().locator("strong")).toHaveText("7");
     });

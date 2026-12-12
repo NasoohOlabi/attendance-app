@@ -123,8 +123,10 @@ export function mockAshbal(net, shell) {
       assert.equal(options.method, "POST");
       assert.equal(options.headers.Authorization, "Bearer synthetic-checkin-token");
       assert.equal(options.credentials, "omit");
-      globalThis.ashbalTestCheckIns.push(JSON.parse(options.body));
-      return globalThis.ashbalTestCheckInsOffline ? new Response(null, { status: 503 }) : Response.json({ status: "synced" });
+      const request = JSON.parse(options.body);
+      globalThis.ashbalTestCheckIns.push(request);
+      if (globalThis.ashbalTestCheckInsOffline) return new Response(null, { status: 503 });
+      return Response.json({ status: request.studentId === globalThis.ashbalTestExistingMark ? "unchanged" : "synced" });
     }
     if (String(url).startsWith(issuer + "/oauth2/attendance-profile?")) {
       assert.equal(options.headers.Authorization, "Bearer synthetic-checkin-token");
