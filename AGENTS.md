@@ -39,7 +39,7 @@ Node ESM, Bun, electron-vite (Vite 6), Electron 44, React and Radix. `bun dev` s
 - Encrypted local sign-in and attendance: [attendance-storage.mjs](src/attendance-storage.mjs)
 - Paths and ids: `src/config.mjs` and gitignored `attendance.config.json`
 
-Use [isolated Electron tests](docs/development.md#parallel-worktrees) for parallel worktrees and screenshots. Reserve live `bun dev` and the real ZK4500 for one session at a time. Close the attendance window to drain the active scan and let the worker exit. If you need to stop the dev launcher, stop only this app's `electron-vite` node after the scanner host and worker have exited.
+Use [isolated Electron tests](docs/development.md#parallel-worktrees) for parallel worktrees and screenshots. Reserve live `bun dev` and the real ZK4500 for one session at a time. Close the attendance window to cancel the active scan and let the worker exit. If you need to stop the dev launcher, stop only this app's `electron-vite` node after the scanner host and worker have exited.
 
 ## Window
 

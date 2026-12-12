@@ -1,4 +1,5 @@
 import { app, net, session, shell } from "electron";
+import electronUpdater from "electron-updater";
 import { GoogleAuth } from "google-auth-library";
 import { homedir, tmpdir } from "node:os";
 import { mkdirSync, realpathSync } from "node:fs";
@@ -19,6 +20,14 @@ for (const file of [homedir(), tmpdir(), process.env.ATTENDANCE_CONFIG, process.
 const appData = path.join(root, "appdata");
 mkdirSync(appData, { recursive: true });
 app.setPath("appData", appData);
+if (process.env.ATTENDANCE_E2E_UPDATE === "1") {
+  Object.defineProperty(app, "isPackaged", { value: true });
+  const { autoUpdater } = electronUpdater;
+  autoUpdater.checkForUpdates = async () => {};
+  globalThis.installCalls = 0;
+  autoUpdater.quitAndInstall = () => { globalThis.installCalls++; };
+  globalThis.updateDownloaded = () => autoUpdater.emit("update-downloaded", { version: "9.9.9" });
+}
 globalThis.__attendanceClock = Date.parse(process.env.ATTENDANCE_E2E_CLOCK);
 if (!Number.isFinite(globalThis.__attendanceClock)) throw new Error("Invalid E2E business clock.");
 const WallDate = Date;

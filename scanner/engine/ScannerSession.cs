@@ -22,8 +22,9 @@ public sealed class ScannerSession : IZKFPEngXEvents, IDisposable
 
     internal ScannerSession(ScannerOptions options) { this.options = options; }
 
-    internal int Run()
+    internal int Run(CancellationToken cancellation)
     {
+        cancellation.ThrowIfCancellationRequested();
         if (options.Command is "identify" or "scan")
         {
             // Biokey accepts exactly one event sink. The generated .NET event
@@ -37,7 +38,7 @@ public sealed class ScannerSession : IZKFPEngXEvents, IDisposable
         {
             try { fp.EndEngine(); }
             catch (COMException) { /* The first initialization failed. */ }
-            Thread.Sleep(500);
+            if (cancellation.WaitHandle.WaitOne(500)) cancellation.ThrowIfCancellationRequested();
             init = Open();
         }
         Console.WriteLine("init=" + init);
@@ -61,6 +62,7 @@ public sealed class ScannerSession : IZKFPEngXEvents, IDisposable
             return 1;
         }
         if (options.Command == "info") return 0;
+        cancellation.ThrowIfCancellationRequested();
         Directory.CreateDirectory(options.OutDir);
         try
         {
@@ -70,7 +72,7 @@ public sealed class ScannerSession : IZKFPEngXEvents, IDisposable
             Console.WriteLine("waiting_seconds=" + options.TimeoutSeconds);
             fp.BeginCapture();
             while (!complete && clock.Elapsed < deadline)
-                ScannerMessages.Wait(deadline - clock.Elapsed);
+                ScannerMessages.Wait(deadline - clock.Elapsed, cancellation);
             if (captureError != null) throw captureError;
             if (complete) return 0;
             Console.WriteLine("capture_success=False");

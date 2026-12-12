@@ -2,7 +2,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
-using System.Text.Json;
 
 internal static class Program
 {
@@ -15,18 +14,12 @@ internal static class Program
         if (args is ["serve"])
         {
             Console.InputEncoding = new UTF8Encoding(false);
-            string? request;
-            while ((request = Console.ReadLine()) != null)
-            {
-                int code = await Run(JsonSerializer.Deserialize<string[]>(request)!);
-                Console.WriteLine("worker_done=" + code);
-            }
-            return 0;
+            return ScannerServer.Serve((request, token) => Run(request, token).GetAwaiter().GetResult());
         }
-        return await Run(args);
+        return await Run(args, CancellationToken.None);
     }
 
-    private static async Task<int> Run(string[] args)
+    private static async Task<int> Run(string[] args, CancellationToken cancellation)
     {
         if (args.Length == 1 && args[0] is "--help" or "-h")
         {
@@ -55,9 +48,13 @@ internal static class Program
             Console.WriteLine("init=0");
             Console.WriteLine("sensor_count=1");
 
-            var script = await GetScript(endpoint);
-            exitCode = await RunScenario(script, output, matchDir, options);
+            var script = await GetScript(endpoint, cancellation);
+            exitCode = await RunScenario(script, output, matchDir, options, cancellation);
             return exitCode;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception error)
         {
@@ -81,15 +78,20 @@ internal static class Program
         }
     }
 
-    private static async Task<int> RunScenario(Scenario script, string output, string matchDir, Options options)
+    private static async Task<int> RunScenario(Scenario script, string output, string matchDir, Options options, CancellationToken cancellation)
     {
         foreach (var item in script.Events ?? [])
         {
-            if (item.DelayMs > 0) await Task.Delay(item.DelayMs);
+            if (item.DelayMs > 0) await Task.Delay(item.DelayMs, cancellation);
             await WriteLine(item.Line, script.FragmentUtf8, false);
         }
 
-        if (script.HangMs > 0) await Task.Delay(script.HangMs);
+        if (script.HangMs > 0)
+        {
+            var duration = TimeSpan.FromMilliseconds(script.HangMs);
+            var clock = Stopwatch.StartNew();
+            while (clock.Elapsed < duration) ScannerMessages.Wait(duration - clock.Elapsed, cancellation);
+        }
         if (script.ExitCode == 2 || script.Error == "timeout")
         {
             await WriteLine("capture_success=False", script.FragmentUtf8, string.IsNullOrEmpty(script.Error) && script.OmitFinalNewline);
@@ -127,9 +129,9 @@ internal static class Program
         return script.ExitCode;
     }
 
-    private static async Task<Scenario> GetScript(Uri endpoint)
+    private static async Task<Scenario> GetScript(Uri endpoint, CancellationToken cancellation)
     {
-        using var response = await Http.GetAsync(new Uri(endpoint, "/scanner/next"), HttpCompletionOption.ResponseContentRead);
+        using var response = await Http.GetAsync(new Uri(endpoint, "/scanner/next"), HttpCompletionOption.ResponseContentRead, cancellation);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<Scenario>()
             ?? throw new InvalidOperationException("Controller returned an empty scanner script.");

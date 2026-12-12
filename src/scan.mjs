@@ -309,19 +309,23 @@ export function stopScannerWorker() {
   return serialize(closeWorker);
 }
 
-function runZk(exe, args, timeoutSeconds, onLine, launcher) {
+function runZk(exe, args, timeoutSeconds, onLine, launcher, signal) {
   return serialize(async () => {
     // Older installs and explicitly selected third-party CLIs have the one-shot interface.
     const target = path.join(path.dirname(exe), "zk4500-worker.exe");
     const bundled = launcher && ["zk4500-host.exe", "zk4500.exe", "zk4500-worker.exe"]
       .includes(path.basename(exe).toLowerCase()) && existsSync(target);
     if (worker && (!bundled || worker.stopping || worker.launcher !== launcher || worker.target !== target)) await closeWorker();
+    signal?.throwIfAborted();
     if (!bundled) return runExternal(exe, args, timeoutSeconds, onLine, launcher);
     worker ??= startWorker(launcher, target);
     const current = worker;
     return new Promise((resolve) => {
       let stdout = "";
       let killed = false;
+      // Closing stdin wakes the worker's capture wait. Keep the queue locked
+      // until the worker has released the device and exited.
+      signal?.addEventListener("abort", closeWorker, { once: true });
       const timer = setTimeout(() => {
         killed = true;
         current.stopping = true;
@@ -333,6 +337,7 @@ function runZk(exe, args, timeoutSeconds, onLine, launcher) {
           reportLine(line, onLine);
         },
         finish(code) {
+          signal?.removeEventListener("abort", closeWorker);
           clearTimeout(timer);
           current.pending = null;
           resolve({ stdout, exitCode: killed ? 2 : code, killed, command: formatCommand(exe, args) });
@@ -385,7 +390,7 @@ export function interpretIdentify(stdout, exitCode) {
   };
 }
 
-export async function runIdentify({ exe, launcher, timeoutSeconds, outDir, prefix, matchDir, onLine }) {
-  const run = await runZk(exe, identifyArgs(timeoutSeconds, outDir, prefix, matchDir), timeoutSeconds, onLine, launcher);
+export async function runIdentify({ exe, launcher, timeoutSeconds, outDir, prefix, matchDir, onLine, signal }) {
+  const run = await runZk(exe, identifyArgs(timeoutSeconds, outDir, prefix, matchDir), timeoutSeconds, onLine, launcher, signal);
   return fromRun(run, interpretIdentify);
 }
