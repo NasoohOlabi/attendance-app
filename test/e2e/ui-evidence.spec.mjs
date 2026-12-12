@@ -173,6 +173,9 @@ test("populated screens show a matched student and local attendance", async ({ a
   const capture = (name) => page.screenshot({ path: path.join(folder, `en-${name}.png`), animations: "disabled" });
 
   await app.ready();
+  await page.locator("#ashbal-course").selectOption("");
+  // Finish the capture that started with the previously selected course.
+  app.enqueue({ exitCode: 2, events: [] });
   app.enqueue({ template: "example-student" });
   await expect(page.locator("#pending")).toBeVisible();
   await page.keyboard.press("Control+f");

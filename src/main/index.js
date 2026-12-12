@@ -107,14 +107,17 @@ let printBackupPending = false;
 let printBackupRunning = false;
 let printBackupError = false;
 
+function hasAshbalSync() {
+  return Boolean(ashbalAccount?.courseRefreshToken && Array.isArray(ashbalAccount.courses) &&
+    ashbalAccount.attendanceSync && ashbalAccount.studentProfiles);
+}
+
 function publishAccount(message = "") {
   publish({
     ashbal: {
       name: ashbalAccount?.name || "",
       courses: ashbalAccount?.courses || [],
-      hasCourseAccess: Array.isArray(ashbalAccount?.courses),
-      attendanceSync: ashbalAccount?.attendanceSync === true,
-      studentProfiles: ashbalAccount?.studentProfiles === true,
+      syncEnabled: hasAshbalSync(),
       courseId: ashbalAccount?.courseId || "",
       canOpenAshbalCourse: Boolean(canonicalAshbalStudentId(ashbalAccount?.courseId)),
       attendanceContext,
@@ -177,7 +180,7 @@ function startCourseSync() {
         if (!signal.aborted) {
           courseSync = undefined;
           await setAccount(account);
-          publishAccount("Load Ashbal courses again to restore access.");
+          publishAccount();
         }
       }
     }),
@@ -740,8 +743,8 @@ async function handleCapture(config, result, body, gen, scanImage) {
 
 async function oneScan(config, gen, signal) {
   const epoch = printsEpoch;
-  const owner = accountOwner;
-  const courseId = ashbalAccount?.courseId;
+  let owner = accountOwner;
+  let courseId = ashbalAccount?.courseId;
   const started = beginScanAttempt({ streak: scanFailStreak });
   scanFailStreak = started.streak;
   if (state.error === SCAN_OUTAGE_MESSAGE) publish({ error: "" }, gen);
@@ -767,7 +770,15 @@ async function oneScan(config, gen, signal) {
       prefix: "scan",
       matchDir: path.join(config.fingerprintDir, "templates"),
       onLine: (line) => {
-        if (line === "finger=detected") fingerDown = true;
+        if (line === "finger=detected" && !fingerDown) {
+          // A reader already waiting at sign-in can accept the first finger
+          // for the newly selected course. Never move a scan between accounts.
+          if (!owner) {
+            owner = accountOwner;
+            courseId = ashbalAccount?.courseId;
+          }
+          fingerDown = true;
+        }
         noteScannerLine(line, gen);
       },
     });
@@ -799,7 +810,7 @@ async function oneScan(config, gen, signal) {
   else if (!result.ok) pushTrace({ type: "exited", exitCode: result.exitCode, timedOut: Boolean(result.timedOut), elapsedSeconds }, gen);
   await exclusive(async () => {
     if (switchingEnvironment || gen !== generation || epoch !== printsEpoch) return;
-    if ((owner && owner !== accountOwner) || courseId !== ashbalAccount?.courseId) return;
+    if (owner !== accountOwner || courseId !== ashbalAccount?.courseId) return;
     if (pending && !collecting) return;
     await handleCapture(config, result, body, gen, scanImage);
   });
@@ -1498,12 +1509,8 @@ function registerIpc() {
       return request.finally(() => activeRequests.delete(request));
     });
   }
-  async function authorizeAshbal(includeCourses, permission) {
-    if (signInAttempt || includeCourses !== Boolean(ashbalAccount) || state.phase !== "config") return;
-    if (includeCourses && courseSync && (!permission || ashbalAccount[permission])) {
-      courseSync.refresh();
-      return;
-    }
+  handle("signInAshbal", async () => {
+    if (signInAttempt || hasAshbalSync() || state.phase !== "config") return;
     const attempt = new AbortController();
     signInAttempt = attempt;
     publishAccount();
@@ -1511,22 +1518,19 @@ function registerIpc() {
     try {
       const identity = await signInWithAshbal({
         issuer: ashbalIssuer(),
-        includeCourses,
-        includeCheckIns: permission === "attendanceSync" || ashbalAccount?.attendanceSync,
-        includeProfiles: permission === "studentProfiles" || ashbalAccount?.studentProfiles,
         openBrowser: (url) => shell.openExternal(url),
         fetch: (url, options) => net.fetch(url, options),
         signal: attempt.signal,
       });
       await exclusive(async () => {
         attempt.signal.throwIfAborted();
-        if (includeCourses && identity.sub !== ashbalAccount.sub) {
+        if (ashbalAccount && identity.sub !== ashbalAccount.sub) {
           throw new Error("Choose the same Ashbal account you use in this app.");
         }
         const selected = ashbalAccount?.courseId;
-        const keepLocal = permission && Array.isArray(ashbalAccount.courses) && !selected;
-        const courseId = includeCourses && !keepLocal &&
-          (identity.courses.some(({ id }) => id === selected) ? selected : identity.courses[0]?.id);
+        const keepLocal = ashbalAccount?.courses?.length && !selected;
+        const courseId = keepLocal ? undefined :
+          identity.courses.find(({ id }) => id === selected)?.id ?? identity.courses[0]?.id;
         const account = courseId ? { ...identity, courseId } : identity;
         try { await accountStore.save(account, attempt.signal); }
         catch { throw new Error("Could not save the Ashbal account on this device."); }
@@ -1540,11 +1544,7 @@ function registerIpc() {
       signInAttempt = null;
       publishAccount(message);
     }
-  }
-  handle("signInAshbal", () => authorizeAshbal(false));
-  handle("loadAshbalCourses", () => authorizeAshbal(true));
-  handle("enableAshbalAttendanceSync", () => authorizeAshbal(true, "attendanceSync"));
-  handle("enableAshbalStudentProfiles", () => authorizeAshbal(true, "studentProfiles"));
+  });
   handle("openAshbalStudent", (_event, id, context) => openAshbalPage("student", id, context));
   handle("openAshbalCourse", (_event, id, context) => openAshbalPage("attendance", id, context));
   handle("openAshbalReports", (_event, id, context) => openAshbalPage("reports", id, context));

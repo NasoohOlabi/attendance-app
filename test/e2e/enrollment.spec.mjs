@@ -69,14 +69,7 @@ test("enrollment ranks additional Ashbal matches last and marks the selected cou
   const { page } = app;
   await app.ready();
   await app.seedPrint(deviceAshbalStudent.id, deviceAshbalStudent.name);
-  await page.locator("#settings").click();
-  await page.locator("#load-ashbal-courses").click();
-  await expect(page.locator("#ashbal-status")).toHaveText("Signed in to Ashbal");
-  await page.locator("#cancel").click();
   await expect(page.getByRole("combobox", { name: "Course" })).toHaveValue("dawn");
-
-  // The scan already waiting when the course changed still belongs to the old selection.
-  app.enqueue({ exitCode: 2, events: [] });
   await captureUnknown(app, "ashbal-walk-in-fingerprint");
   await expect(page.getByRole("checkbox", { name: "Save fingerprint only" })).toHaveCount(0);
   await page.locator("#search").fill(outsideCourseStudent.name);

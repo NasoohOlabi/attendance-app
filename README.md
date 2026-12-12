@@ -30,13 +30,13 @@ Never commit credentials, real roster data, fingerprint templates, or local conf
 
 Under **Settings → Data environment**, choose **Production** to connect to Railway or **Local dev** to connect to the Ashbal Compose stack at `http://127.0.0.1:5173`. Production is the default. Local dev has its own sign-in, roster, fingerprints, and attendance.
 
-Open **Settings → Sign in with Ashbal** and approve access in your default browser. The app saves your verified account ID and display name with Windows encryption. **Sign out** clears the local sign-in. See the [Ashbal desktop OAuth guide](https://github.com/NasoohOlabi/Ashbal/blob/main/docs/attendance-app-oauth.md).
+Open **Settings → Sign in with Ashbal** and approve course access, attendance sync and student details together in your browser. This requires an Ashbal account with desktop attendance write access. If an earlier sign-in lacks permissions, select **Reconnect Ashbal** once using the same account. Windows encryption protects the saved account and rotating grant. **Sign out** clears both. See the [Ashbal desktop OAuth guide](https://github.com/NasoohOlabi/Ashbal/blob/main/docs/attendance-app-oauth.md).
 
 **Attendance → Search students** searches this device's roster. Select a student to mark them present, or scan a linked finger. On an unknown scan, select the student to link the fingerprint and mark attendance on this device. Administrators can enter a name and select **Search Ashbal** to see additional roster matches after the device matches.
 
-In Settings, select **Load Ashbal courses** to authorize course access. To send new check-ins for a selected course to Ashbal, choose **Enable attendance sync** and approve it in the browser. The app saves each check-in first and retries when connectivity returns. **Undo** removes the local mark and reverses the app's corresponding Ashbal check-in when it is still active. The **Local attendance** option keeps marks on this device.
+The first available course is selected on sign-in. Check the course picker before recording attendance. New check-ins for linked students sync automatically. The app saves each check-in first and retries when connectivity returns. **Undo** removes the local mark and reverses the app's corresponding Ashbal check-in when it is still active. The **Local attendance** option keeps marks on this device.
 
-Approve **Enable student details** in Settings to show the matched student's WhatsApp number and available roster details from Ashbal. In **Fingerprints**, an administrator can use **Link to Ashbal** for older fingerprints, then check in again to display the profile.
+Matched students show their WhatsApp number and available roster details from Ashbal. In **Fingerprints**, an administrator can use **Link to Ashbal** for older fingerprints, then check in again to display the profile. Ashbal requires separate administrator approval for roster search and student creation.
 
 Select the matched student's name to open their Ashbal information in your default browser. The button next to the course selector opens that course's attendance.
 

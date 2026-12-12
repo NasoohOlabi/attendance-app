@@ -159,6 +159,9 @@ export const test = base.extend({
       await expect(page.locator("#settings")).toBeVisible();
       windowReadyMs = performance.now() - launchStartedAt;
       if (fixtureOptions.signedIn !== false && !(await page.evaluate(() => window.attendance.getState())).ashbal?.name) {
+        if (fixtureOptions.courses) {
+          await electron.evaluate((_electron, courses) => { globalThis.ashbalTestCourses = courses; }, fixtureOptions.courses);
+        }
         await page.locator("#settings").click();
         await page.locator("#sign-in-ashbal").click();
         await expect(page.locator("#ashbal-status")).toHaveText("Signed in to Ashbal");

@@ -31,7 +31,7 @@ const attendance = Array.from({ length: 30 }, (_, day) =>
 
 test.use({
   fixtureOptions: {
-    clock, trace: false, sheetsOffline: true,
+    clock, trace: false, sheetsOffline: true, courses: [],
     config: { fingerprintSheetGid: 3, syncIntervalSeconds: 60 },
     seed: {
       students: Object.fromEntries(roster.map((student) => [student.studentId, student])),

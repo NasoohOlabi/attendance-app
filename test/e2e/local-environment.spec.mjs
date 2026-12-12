@@ -45,8 +45,9 @@ test("Dev keeps a separate roster and attendance across switches and restarts", 
   }))).toBe(400);
   expect(await electron.evaluate(() => globalThis.ashbalComplete())).toBe(200);
   await expect(page.locator("#ashbal-name")).toHaveText("Other Account");
-  await expect(connection).toContainText("Select Load Ashbal courses in Settings to show the course picker.");
+  await expect(page.locator("#ashbal-sync-enabled")).toBeVisible();
   await page.locator("#cancel").click();
+  await expect(page.locator("#ashbal-course")).toHaveValue("dawn");
 
   const devIndex = await loadIndex(devPrints);
   expect(devIndex.students).toEqual({});
@@ -93,10 +94,6 @@ test("Dev keeps a separate roster and attendance across switches and restarts", 
   expect(await app.index()).toEqual(prodBefore);
   await pickEnvironment(app, "dev");
   await expect(restartedPage.locator("#today-list")).toContainText("Dev Student");
-  await restartedPage.locator("#settings").click();
-  await restartedPage.locator("#load-ashbal-courses").click();
-  await expect(restartedPage.locator("#ashbal-status")).toHaveText("Signed in to Ashbal");
-  await restartedPage.locator("#cancel").click();
   await expect(restartedPage.getByRole("combobox", { name: "Course" })).toHaveValue("dawn");
 });
 
