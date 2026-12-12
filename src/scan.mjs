@@ -49,7 +49,7 @@ export function formatScanEvent(event) {
   if (event?.type === "waiting") return `Waiting for a finger · ${event.elapsedSeconds}s`;
   if (event?.type === "killed") return `Stopped a capture that ran too long · ${event.elapsedSeconds}s`;
   if (event?.type === "exited") {
-    if (event.timedOut) return `No finger · ${event.elapsedSeconds}s`;
+    if (event.timedOut) return `${event.fingerSeen ? "Scan timed out" : "No finger"} · ${event.elapsedSeconds}s`;
     return `Scanner exited ${event.exitCode} · ${event.elapsedSeconds}s`;
   }
   if (event?.type === "result") {
@@ -57,6 +57,8 @@ export function formatScanEvent(event) {
     return `No match · best ${event.score} / ${event.threshold}`;
   }
   if (event?.type === "finger") return "Finger detected";
+  if (event?.type === "retry") return "Still no print";
+  if (event?.type === "removed") return "Finger lifted";
   if (event?.type === "captured") return "Print captured";
   if (event?.type === "image") return "Picture saved";
   if (event?.type === "ready") return "Scanner ready";

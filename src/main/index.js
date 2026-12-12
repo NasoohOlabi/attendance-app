@@ -712,8 +712,7 @@ function pushTrace(event, gen) {
 }
 
 function noteScannerLine(line, gen) {
-  if (line === "finger=detected") pushTrace({ type: "finger" }, gen);
-  else if (line === "capture_success=True") pushTrace({ type: "captured" }, gen);
+  if (line === "capture_success=True") pushTrace({ type: "captured" }, gen);
   else if (line.startsWith("image=")) pushTrace({ type: "image" }, gen);
   else if (line === "init=0") pushTrace({ type: "ready" }, gen);
   else if (line.startsWith("init=")) pushTrace({ type: "init", code: line.slice(5) }, gen);
@@ -836,12 +835,19 @@ async function oneScan(config, gen, signal) {
   let body = null;
   let scanImage = "";
   pushTrace({ type: "started", command: "identify", timeoutSeconds: config.scanTimeoutSeconds }, gen);
-  let fingerDown = false;
+  let fingerSeen = false;
+  // Keep the handle until lift, even after the prompt fires. Repeated touch
+  // notifications for the same press must not restart "Hold still".
+  let liftPrompt;
   const waiting = setInterval(() => {
-    if (gen !== generation || fingerDown) return;
+    if (gen !== generation || liftPrompt) return;
     const elapsedSeconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
-    pushTrace({ type: "waiting", elapsedSeconds, fingerDown }, gen);
+    pushTrace({ type: "waiting", elapsedSeconds }, gen);
   }, 1000);
+  function stopPrompts() {
+    clearTimeout(liftPrompt);
+    clearInterval(waiting);
+  }
   try {
     result = await runIdentify({
       signal,
@@ -852,14 +858,25 @@ async function oneScan(config, gen, signal) {
       prefix: "scan",
       matchDir: path.join(config.fingerprintDir, "templates"),
       onLine: (line) => {
-        if (line === "finger=detected" && !fingerDown) {
+        if (line === "finger=detected" && !liftPrompt) {
           // A reader already waiting at sign-in can accept the first finger
           // for the newly selected course. Never move a scan between accounts.
-          if (!owner) {
+          if (!fingerSeen && !owner) {
             owner = accountOwner;
             courseId = ashbalAccount?.courseId;
           }
-          fingerDown = true;
+          fingerSeen = true;
+          pushTrace({ type: "finger" }, gen);
+          // Keep the request alive. A late capture or a second touch can still succeed.
+          liftPrompt = setTimeout(() => {
+            if (!signal.aborted && gen === generation) pushTrace({ type: "retry" }, gen);
+          }, 2_000);
+        } else if (line === "finger=removed" && liftPrompt) {
+          clearTimeout(liftPrompt);
+          liftPrompt = undefined;
+          pushTrace({ type: "removed" }, gen);
+        } else if (line === "capture_success=True" || line.startsWith("error=")) {
+          stopPrompts();
         }
         noteScannerLine(line, gen);
       },
@@ -883,13 +900,13 @@ async function oneScan(config, gen, signal) {
   } catch (err) {
     result = { ok: false, timedOut: false, exitCode: 1, error: err.message };
   } finally {
-    clearInterval(waiting);
+    stopPrompts();
     await rm(outDir, { recursive: true, force: true });
   }
   if (signal.aborted || gen !== generation || !appRunning) return;
   const elapsedSeconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
   if (result.killed) pushTrace({ type: "killed", elapsedSeconds }, gen);
-  else if (!result.ok) pushTrace({ type: "exited", exitCode: result.exitCode, timedOut: Boolean(result.timedOut), elapsedSeconds }, gen);
+  else if (!result.ok) pushTrace({ type: "exited", exitCode: result.exitCode, timedOut: Boolean(result.timedOut), fingerSeen, elapsedSeconds }, gen);
   await exclusive(async () => {
     if (switchingEnvironment || gen !== generation || epoch !== printsEpoch) return;
     if (owner !== accountOwner || courseId !== ashbalAccount?.courseId) return;

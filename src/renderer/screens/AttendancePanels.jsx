@@ -5,7 +5,7 @@ import { askConfirm, runAction, useTranslation } from "../state.js";
 import { presentTrace } from "../view.ts";
 
 const icons = {
-  wait: Fingerprint, down: Fingerprint, listen: Radio, again: RotateCw,
+  wait: Fingerprint, down: Fingerprint, listen: Radio, again: RotateCw, retry: RotateCw,
   ready: Check, saved: Check, picture: Image, match: Check, trouble: CircleAlert,
 };
 const syncLabels = {

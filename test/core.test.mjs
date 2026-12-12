@@ -1130,6 +1130,25 @@ test("the place-finger cue turns on only after the scanner is ready", () => {
   assert.equal(fingerCue(["Scanner ready", "Scanner init failed (2)"]), "wait");
 });
 
+test("a lift restores placement even when the ready event has scrolled out of the scan log", () => {
+  let trace = ["Scanner ready"];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    trace = appendScanTrace(trace, { type: "finger" });
+    assert.equal(fingerCue(trace), "hold");
+    trace = appendScanTrace(trace, { type: "retry" });
+    assert.equal(fingerCue(trace), "retry");
+    assert.equal(fingerCue(appendScanTrace(trace, { type: "captured" })), "wait");
+    trace = appendScanTrace(trace, { type: "removed" });
+    assert.equal(fingerCue(trace), "now");
+    trace = appendScanTrace(trace, { type: "waiting", elapsedSeconds: 6 });
+    assert.equal(fingerCue(trace), "now");
+  }
+  assert.equal(trace.includes("Scanner ready"), false);
+  const timeout = appendScanTrace(trace, { type: "exited", timedOut: true, fingerSeen: true, elapsedSeconds: 20 });
+  assert.equal(fingerCue(timeout), "wait");
+  assert.equal(presentTrace(timeout).at(-1).title, "Scan timed out");
+});
+
 test("the scan log reads as short steps", () => {
   assert.deepEqual(
     presentTrace([
