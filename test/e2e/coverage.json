@@ -36,6 +36,8 @@
     "quitting interrupts a finger-down capture and releases the reader for restart",
     "ready window keeps its default size and honors its minimum size",
     "reduced motion parks the ready finger cue",
+    "reader animation follows scanner readiness, contact and successful capture",
+    "the reader keeps five checked samples in one row in both languages",
     "Rescan replaces only the latest kept capture",
     "Restart to update interrupts an idle scan before handing off to the installer",
     "score seven opens enrollment, while score eight matches even when the scanner exits one",

@@ -1,11 +1,12 @@
+import { Check } from "lucide-react";
 import { Fragment, useCallback, useRef, useState } from "react";
+import { FingerCue } from "./FingerCue.jsx";
 import { ScanTrace, Today } from "./AttendancePanels.jsx";
 import { Button, Card, SearchInput, StudentLabel, Text } from "../ui.jsx";
 import { askConfirm, runAction, useTranslation } from "../state.js";
 import { discardScans, useShortcutKeys, useStudentSearch } from "../controller.js";
-import { fingerCue, matchTime } from "../view.js";
+import { matchTime } from "../view.js";
 
-const placeLabels = { now: "Place your finger", hold: "Hold still", wait: "One moment" };
 const roster = (query, page) => window.attendance.studentRoster({ query, page });
 const studentProfileNotices = {
   loading: "Loading student details…",
@@ -34,24 +35,6 @@ function MatchedStudentProfile({ profile, status }) {
       <dd dir="auto">{profile[key]}</dd>
     </Fragment>)}
   </dl>;
-}
-
-function FingerCue({ cue }) {
-  return <div id="place" className="place" data-cue={cue}>
-    <svg className="scene" viewBox="0 0 120 96" width="132" height="106" aria-hidden="true">
-      <g className="scanner">
-        <rect className="body" x="16" y="70" width="88" height="20" rx="7" />
-        <rect className="pad" x="40" y="74" width="40" height="12" rx="3" />
-        <ellipse className="contact" cx="60" cy="80" rx="10" ry="3.2" />
-      </g>
-      <g className="digit">
-        <path className="skin" d="M48 0h24v34c0 16-24 16-24 0z" />
-        <path className="nail" d="M54 28c0-6 12-6 12 0v10c0 4-12 4-12 0z" />
-        <path className="crease" d="M52 14h16" />
-      </g>
-    </svg>
-    <span id="place-label" className="place-label"><Text>{placeLabels[cue]}</Text></span>
-  </div>;
 }
 
 export function AttendanceScreen({ state }) {
@@ -105,11 +88,13 @@ export function AttendanceScreen({ state }) {
       <div className="attendance-grid">
         <div className="cue">
           <Card className="scanner-card">
-            <h2><Text>Scanner</Text></h2>
-            <FingerCue cue={fingerCue(state.trace)} />
+            <FingerCue trace={state.trace} feedback={state.scanFeedback} />
             {images.length > 0 && <div id="prints-ready" className="prints">
-              {images.map((url, index) => <img key={index} className="finger" src={url} alt={t("Scanned finger")}
-                id={images.length === 1 ? "finger-ready" : undefined} />)}
+              {images.map((url) => <span className="scan-sample" key={url}>
+                <img className="finger" src={url} alt={t("Scanned finger")}
+                  id={images.length === 1 ? "finger-ready" : undefined} />
+                {state.enroll && <Check aria-hidden="true" />}
+              </span>)}
             </div>}
             {state.enroll && <div id="enroll-actions" className="actions">
               <Button id="enroll-done" variant="primary" onClick={() => runAction(() => window.attendance.finishEnroll())}>
