@@ -53,6 +53,7 @@ The place cue is an inline SVG of a finger and the sensor (`#place`):
 
 - `now` — fingertip taps the sensor. Label: “Place your finger”. Only after `Scanner ready`, while the live step is still waiting.
 - `hold` — fingertip stays down, green contact mark. Label: “Hold still”. This is `Finger detected`.
+- `retry` — after two seconds without a capture, raise the fingertip and ask the user to lift and place it again. Keep the same scan active. A reported lift restores `now`.
 - `wait` — fingertip stays raised, sensor stays quiet. Label: “One moment”.
 
 `fingerCue` in `src/renderer/view.ts` decides that. Tones `again`, `listen`, `trouble`, and `idle` clear “ready”. `prefers-reduced-motion` parks `now` on the pressed pose with no loop.

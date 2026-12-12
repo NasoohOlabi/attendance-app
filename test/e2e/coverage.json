@@ -9,6 +9,8 @@
     "an offline legacy scan resolves on restart without a second scan or manual link",
     "an unavailable name lookup does not block later known students",
     "a hung fake capture respects both timeout windows before the host stops it",
+    "a stalled finger prompts a lift and a second touch completes the same scan",
+    "a late capture still succeeds after the Arabic retry prompt",
     "an unfinished enrollment prevents switching to Local dev",
     "a saved pending print is offered for assignment after restart",
     "a second assignment adds a print and keeps the first",

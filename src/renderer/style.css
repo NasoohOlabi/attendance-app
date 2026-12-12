@@ -243,14 +243,16 @@ body:has(:is(input, textarea, [contenteditable]):focus) .today-undo[data-hint]::
 }
 .scene { display: block; width: 100%; height: 100%; min-height: 0; }
 .place-label { display: block; font-size: 20px; font-weight: 750; color: var(--primary-hover); }
+.place[data-cue="retry"] .place-label { text-wrap: balance; }
 .place[data-cue="wait"]:not([data-complete]) .place-label { color: var(--foreground); }
-.place[data-cue="wait"] .digit { transform: translateY(-39px); }
+.place:is([data-cue="wait"], [data-cue="retry"]) .digit { transform: translateY(-39px); }
 .place[data-cue="wait"] .sensor-glass { fill: #36474a; stroke: #718084; }
 .place[data-cue="wait"] .sensor-light { fill: #819092; }
-.place[data-cue="wait"] .contact { opacity: 0; }
+.place:is([data-cue="wait"], [data-cue="retry"]) .contact { opacity: 0; }
 .place[data-cue="now"] .digit, .place[data-cue="hold"] .digit { transform: translateY(0); }
 .scan-success { width: 112px; }
 @media (prefers-reduced-motion: no-preference) {
+  .place[data-cue="retry"] .digit { transition: transform .3s ease-out; }
   .place[data-cue="now"] .digit { animation: reader-press 2.8s infinite cubic-bezier(.42, 0, .26, 1); }
   .place[data-cue="now"] .contact { animation: reader-contact 2.8s infinite ease-in-out; }
   .scan-success path { stroke-dasharray: 70; animation: reader-check .45s ease-out both; }

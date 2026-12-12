@@ -1,5 +1,39 @@
 import { test, expect } from "./fixtures/app.mjs";
 
+test("a stalled finger prompts a lift and a second touch completes the same scan", async ({ app }, testInfo) => {
+  await app.ready();
+  const prompt = app.page.locator("#place-label");
+  app.enqueue({ events: [
+    { line: "finger=detected" },
+    { line: "finger=removed", delayMs: 5_000 },
+    { line: "finger=detected", delayMs: 1_000 },
+  ], hangMs: 1_000 });
+  await expect(prompt).toHaveText("Hold still");
+  await expect(prompt).toHaveText("Lift and place your finger again", { timeout: 4_000 });
+  await expect(prompt).toBeInViewport({ ratio: 1 });
+  await app.page.screenshot({ path: testInfo.outputPath("en-retry.png"), animations: "disabled" });
+  await expect(prompt).toHaveText("Place your finger");
+  await expect(prompt).toHaveText("Hold still");
+  await expect(app.page.locator("#pending")).toBeVisible();
+  expect(app.captures.filter(event => event.type === "started")).toHaveLength(1);
+});
+
+test("a late capture still succeeds after the Arabic retry prompt", async ({ app }, testInfo) => {
+  const { page } = app;
+  await page.locator("#settings").click();
+  await page.locator("#settings-language").selectOption("ar");
+  await page.locator("#cancel").click();
+  await app.electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 680));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  app.enqueue({ hangMs: 4_000 });
+  const prompt = page.locator("#place-label");
+  await expect(prompt).toHaveText("ثبّت إصبعك");
+  await expect(prompt).toHaveText("ارفع إصبعك ثم ضعه مجددًا");
+  await expect(prompt).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath("ar-retry.png"), animations: "disabled" });
+  await expect(page.locator("#pending")).toBeVisible();
+});
+
 test.describe("downloaded update", () => {
   test.use({ fixtureOptions: { update: true } });
   test("Restart to update interrupts an idle scan before handing off to the installer", async ({ app }) => {
@@ -85,6 +119,7 @@ test("a timed-out capture neither marks attendance nor opens enrollment, and the
   app.enqueue({ error: "timeout", exitCode: 2 });
   await expect.poll(completed).toHaveLength(1);
   expect(completed()[0].exitCode).toBe(2);
+  await expect(app.page.locator("#trace")).toContainText("Scan timed out");
   await expect(app.page.locator("#pending")).toBeHidden();
   await expect(app.page.locator("#today-count")).toHaveText("0");
 

@@ -11,6 +11,7 @@ const prompts = {
   wait: ["Waiting", "One moment"],
   now: ["Ready", "Place your finger"],
   hold: ["Scanning", "Hold still"],
+  retry: ["Try again", "Lift and place your finger again"],
   kept: ["Complete", "Scan kept"],
   matched: ["Complete", "Matched"],
   saved: ["Complete", "Fingerprint saved"],
