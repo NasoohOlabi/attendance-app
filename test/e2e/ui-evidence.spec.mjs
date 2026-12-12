@@ -1,6 +1,51 @@
 import { test, expect } from "./fixtures/app.mjs";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
+import { attendanceOwner } from "../../src/attendance-storage.mjs";
+import { ASHBAL_ISSUER } from "../../src/ashbal-oauth.mjs";
+
+test.describe("long attendance lists", () => {
+  const owner = attendanceOwner({ issuer: ASHBAL_ISSUER, sub: "test-account" });
+  const courseId = "acedf504-8b5a-4546-b683-9e2955a4decd";
+  const roster = Array.from({ length: 25 }, (_, i) => ({
+    studentId: `bouty:${i + 1}`, studentName: `Student ${i + 1}`,
+  }));
+  test.use({ fixtureOptions: { courses: [{ id: courseId, name: "Dawn" }], seed: {
+    students: Object.fromEntries(roster.map(student => [student.studentId, student])),
+    attendance: roster.map(student => ({ ...student, owner, courseId, kind: "present", at: "2026-10-12T12:00:00.000Z" })),
+    templates: {},
+  } } });
+
+  test("search results scroll independently of the scanner and today's list", async ({ app }, testInfo) => {
+    const { page } = app;
+    for (const lang of ["en", "ar"]) {
+      await page.locator("#settings").click();
+      await page.locator("#settings-language").selectOption(lang);
+      await page.locator("#cancel").click();
+      await page.locator("#mark-manual").click();
+      await expect(page.locator("#roster-next")).toBeEnabled();
+      for (const width of [1120, 900]) {
+        await app.electron.evaluate(({ BrowserWindow }, width) => {
+          BrowserWindow.getAllWindows()[0].setSize(width, width === 900 ? 680 : 800);
+        }, width);
+        await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+        await page.screenshot({ path: testInfo.outputPath(`${lang}-scrollbars-${width}.png`), animations: "disabled" });
+        const results = page.locator("#manual-list");
+        const today = page.locator("#today-list");
+        for (const list of [results, today]) {
+          expect(await list.evaluate(el => el.scrollHeight > el.clientHeight && el.clientHeight >= 80)).toBe(true);
+        }
+        await results.locator("button").last().focus();
+        await expect(results.locator("button").last()).toBeInViewport({ ratio: 0.98 });
+        expect(await results.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+        expect(await today.evaluate(el => el.scrollTop)).toBe(0);
+        expect(await page.locator(".cue").evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+        await expect(page.locator("#roster-next")).toBeInViewport({ ratio: 1 });
+        await results.locator("button").first().focus();
+      }
+    }
+  });
+});
 
 test("screens use the selected language and direction", async ({ app }, testInfo) => {
   const page = app.page;
