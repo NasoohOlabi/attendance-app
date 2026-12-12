@@ -9,6 +9,7 @@ import { matchTime } from "../view.ts";
 
 const roster = (query, page) => window.attendance.studentRoster({ query, page, language: document.documentElement.lang });
 const studentProfileNotices = {
+  resolving: "Waiting to sync with Ashbal",
   loading: "Loading student details…",
   unlinked: "Link this fingerprint in Fingerprints",
   unavailable: "Student details are unavailable.",

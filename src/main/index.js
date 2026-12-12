@@ -9,7 +9,7 @@ import {
   ASHBAL_ISSUER, LOCAL_ASHBAL_ISSUER, createStudentWithAshbal, listAshbalEnrollmentTeachers, searchAshbalStudents, signInWithAshbal,
 } from "../ashbal-oauth.mjs";
 import { syncAshbalCourses } from "../ashbal-courses.mjs";
-import { attendanceOwner, attendancePriors, createAshbalAccountStore, createAttendanceStore, summarizeAttendance } from "../attendance-storage.mjs";
+import { attendanceOwner, attendancePriors, checkInIdentity, createAshbalAccountStore, createAttendanceStore, summarizeAttendance } from "../attendance-storage.mjs";
 import { developmentConfigOptions, legacyUserDataPath, loadConfig, scannerExeInResources } from "../config.mjs";
 import { createCredentialStore, credentialFile } from "../credentials.mjs";
 import { createGoogle } from "../google.mjs";
@@ -141,8 +141,11 @@ function startCourseSync() {
     issuer: ashbalIssuer(),
     refreshToken: ashbalAccount.courseRefreshToken,
     fetch: (url, options) => net.fetch(url, options),
-    syncCheckIns: ashbalAccount.attendanceSync ? async (send, signal) => {
-      for (const operation of (await store.pendingCheckIns(owner)).slice(0, 20)) {
+    syncCheckIns: ashbalAccount.attendanceSync ? async (send, signal, resolveStudent) => {
+      if (currentConfig && !signal.aborted && !switchingEnvironment) {
+        await recoverCourseMarks(store, owner, signal, resolveStudent).catch(() => undefined);
+      }
+      for (const operation of await store.pendingCheckIns(owner)) {
         if (signal.aborted || switchingEnvironment) return;
         const status = await send(operation);
         if (!status || signal.aborted) return;
@@ -185,6 +188,35 @@ function startCourseSync() {
       }
     }),
   });
+}
+
+async function recoverCourseMarks(store, owner, signal, resolveStudent) {
+  const marks = await store.unresolvedCheckIns(owner, ashbalAccount.courses);
+  if (!marks.length || signal.aborted) return;
+  const config = currentConfig;
+  const roster = await localStudents(config);
+  for (const mark of marks) {
+    if (signal.aborted || switchingEnvironment || config !== currentConfig) return;
+    const { id, name } = checkInIdentity(mark, roster);
+    if (!id && mark.ashbalSync === "review") continue;
+    let resolved = id;
+    if (!id && name) {
+      if (!ashbalAccount.studentProfiles) continue;
+      resolved = await resolveStudent(mark.courseId, name);
+      if (resolved === undefined) return;
+    }
+    await exclusive(async () => {
+      if (signal.aborted || switchingEnvironment || config !== currentConfig || owner !== accountOwner) return;
+      // Prioritize an explicit link and reject roster changes during lookup.
+      const current = checkInIdentity(mark, await localStudents(config));
+      const studentId = current.id || (current.name === name ? resolved : null);
+      if (!await store.resolveCheckIn(mark, studentId)) return;
+      await publishAttendance();
+      if (mark.courseId === ashbalAccount.courseId && state.lastMatch?.localId === mark.studentId) {
+        publishStudentMatch({ ...mark, ashbalStudentId: studentId }, state.lastMatch.at);
+      }
+    });
+  }
 }
 
 async function setAccount(identity) {
@@ -411,11 +443,15 @@ function clearProfileLookup() {
 
 function publishStudentMatch(student, at, patch = {}, gen) {
   if (gen !== undefined && gen !== generation) return;
-  const studentId = canonicalAshbalStudentId(student.studentId) || canonicalAshbalStudentId(student.ashbalStudentId);
-  const lastMatch = { studentName: studentDisplayName(student), at, ashbalStudentId: studentId };
+  const mark = present.find(person => person.studentId === student.studentId);
+  const studentId = canonicalAshbalStudentId(student.studentId) || canonicalAshbalStudentId(student.ashbalStudentId) ||
+    canonicalAshbalStudentId(mark?.ashbalStudentId);
+  const lastMatch = { studentName: studentDisplayName(student), at, ashbalStudentId: studentId, localId: student.studentId };
   if (!ashbalAccount?.studentProfiles || !studentId) {
     clearProfileLookup();
-    if (accountOwner && !studentId && canonicalPrintStudentId(student.studentId)) lastMatch.profileStatus = "unlinked";
+    if (accountOwner && !studentId && canonicalPrintStudentId(student.studentId)) {
+      lastMatch.profileStatus = mark?.ashbalSync === "resolving" ? "resolving" : "unlinked";
+    }
     publish({ ...patch, lastMatch }, gen);
     return;
   }
@@ -499,13 +535,13 @@ async function acceptPresent(student, at = new Date().toISOString()) {
   if (!id) return { op: "missing-id" };
   if (!accountOwner) throw new Error("Sign in with Ashbal to record attendance.");
   const syncCourse = ashbalAccount?.attendanceSync && ashbalAccount.courseId;
-  const checkInStudentId = syncCourse && (canonicalAshbalStudentId(id) || student.ashbalStudentId);
+  const checkInStudentId = syncCourse && (canonicalAshbalStudentId(id) || canonicalAshbalStudentId(student.ashbalStudentId));
   await publishAttendance(new Date(at));
   const existing = present.find((person) => person.studentId === id);
   if (existing && !(checkInStudentId && !["pending", "synced", "unchanged"].includes(existing.ashbalSync))) {
     return { op: "already-present" };
   }
-  await recordAttendance(id, "present", at, student.studentName, syncCourse ? {
+  await recordAttendance(id, "present", at, student.studentName, ashbalAccount?.courseId ? {
     checkInStudentId, needsAshbalLink: !checkInStudentId,
   } : undefined);
   return { op: "update" };
@@ -1301,6 +1337,7 @@ async function linkPrintToAshbal(key, studentId) {
   if (!Object.hasOwn(index.students, key)) return { ok: false, error: "Choose an older fingerprint link." };
   index.students[key].ashbalStudentId = id;
   await saveIndex(confirmed.config.fingerprintDir, index);
+  courseSync?.refresh();
   printLinkChoices = undefined;
   cached = {};
   return { ok: true };
@@ -1517,10 +1554,12 @@ function registerIpc() {
     });
   }
   handle("signInAshbal", async () => {
-    if (signInAttempt || hasAshbalSync() || state.phase !== "config") return;
+    const recover = state.phase === "ready" && ashbalAccount?.courseId && present.length > 0;
+    if (signInAttempt || hasAshbalSync() || (!recover && state.phase !== "config")) return;
     const attempt = new AbortController();
     signInAttempt = attempt;
     publishAccount();
+    const previousOwner = accountOwner;
     let message = "";
     try {
       const identity = await signInWithAshbal({
@@ -1531,7 +1570,7 @@ function registerIpc() {
       });
       await exclusive(async () => {
         attempt.signal.throwIfAborted();
-        if (ashbalAccount && identity.sub !== ashbalAccount.sub) {
+        if (accountOwner !== previousOwner || (ashbalAccount && identity.sub !== ashbalAccount.sub)) {
           throw new Error("Choose the same Ashbal account you use in this app.");
         }
         const selected = ashbalAccount?.courseId;
@@ -1951,6 +1990,7 @@ if (!app.requestSingleInstanceLock()) {
         await startLoop();
       } finally {
         if (appRunning) await createWindow();
+        courseSync?.refresh();
         win?.on("focus", () => courseSync?.refresh());
       }
       if (app.isPackaged) {

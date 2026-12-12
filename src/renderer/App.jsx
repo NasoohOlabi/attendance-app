@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ExternalLink, Server, ServerOff, X } from "lucide-react";
 import { ConfirmationDialog } from "./ConfirmationDialog.jsx";
@@ -78,6 +78,14 @@ function App() {
   const [selectingCourse, setSelectingCourse] = useState(false);
   const mode = screenForPhase(state.phase);
   const screen = dashboard && mode === "ready" ? "dashboard" : mode;
+  const reconnectAttempted = useRef(false);
+  const needsSync = Boolean(state.ashbal?.courseId && !state.ashbal.syncEnabled && state.present?.length);
+  useEffect(() => {
+    if (!state.ashbal?.name || state.ashbal.syncEnabled) reconnectAttempted.current = false;
+    if (!needsSync || mode !== "ready" || reconnectAttempted.current || state.ashbal.signingIn) return;
+    reconnectAttempted.current = true;
+    void runAction(() => window.attendance.signInAshbal());
+  }, [needsSync, mode, state.ashbal]);
   const update = state.update?.enabled ? state.update : null;
   const status = update?.status || "idle";
   const percent = Math.max(0, Math.min(100, Number(update?.progress) || 0));
@@ -151,6 +159,9 @@ function App() {
               <ExternalLink aria-hidden="true" />
             </Button>}
           </div>}
+        {screen === "ready" && needsSync && <p className="detail" role="status">
+          <Text>{state.ashbal.signingIn ? "Approve attendance sync in your browser." : "Reconnect Ashbal in Settings to enable sync."}</Text>
+        </p>}
         {screen === "ready" && <AttendanceScreen state={state} />}
         {screen === "dashboard" && <DashboardScreen key={state.ashbal?.attendanceContext}
           localDays={state.dashboard} courseId={state.ashbal?.courseId} context={state.ashbal?.attendanceContext}

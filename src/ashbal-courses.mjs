@@ -1,5 +1,6 @@
 import { io } from "socket.io-client";
 import { ASHBAL_CLIENT_ID, ASHBAL_ISSUER, readAshbalCourses } from "./ashbal-oauth.mjs";
+import { canonicalAshbalStudentId } from "./store.mjs";
 
 const REPAIR_MS = 60_000;
 const COALESCE_MS = 40;
@@ -85,7 +86,7 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
 
   async function read() {
     if (!await getAccessToken()) return;
-    await syncCheckIns?.(sendCheckIn, stopped.signal)?.catch(() => undefined);
+    await syncCheckIns?.(sendCheckIn, stopped.signal, resolveStudent)?.catch(() => undefined);
     if (stopped.signal.aborted) return;
     const response = await fetch(`${issuer}/oauth2/attendance-courses`, {
       ...requestOptions(),
@@ -117,13 +118,30 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
     if (!socket.active) socket.connect();
   }
 
-  async function sendCheckIn(operation) {
-    const response = await fetch(`${issuer}/oauth2/attendance-checkins`, {
+  async function postAttendance(resource, body) {
+    const token = await getAccessToken();
+    stopped.signal.throwIfAborted();
+    if (!token) throw new Error("Ashbal is unavailable.");
+    return fetch(`${issuer}/oauth2/${resource}`, {
       ...requestOptions(),
       method: "POST",
-      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify(operation),
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
     });
+  }
+
+  async function resolveStudent(courseId, name) {
+    const response = await postAttendance("attendance-resolve", { courseId, name });
+    if (response.status === 400 || response.status === 413) return null;
+    if (!response.ok) return;
+    const { studentId } = await response.json();
+    // null means no safe match. A failed or invalid response needs a retry.
+    return studentId === null ? null : canonicalAshbalStudentId(studentId) || undefined;
+  }
+
+  async function sendCheckIn(operation) {
+    const response = await postAttendance("attendance-checkins", operation);
     if ([400, 409, 422].includes(response.status)) return "problem";
     if (!response.ok) return;
     const { status } = await response.json();
