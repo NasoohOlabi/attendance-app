@@ -131,6 +131,37 @@ function App() {
   const courses = state.ashbal?.courses || [];
   const history = screen === "dashboard" ? historyView : null;
   const courseId = history ?? state.ashbal?.courseId;
+  const coursePicker = courses.length > 0 && (
+    <div className="course-picker">
+      <label htmlFor="ashbal-course"><Text>Course</Text></label>
+      <span className="course-field" data-hint="K">
+        <select id="ashbal-course" aria-keyshortcuts="Control+K" className="input"
+          value={courseId} disabled={selectingCourse || Boolean(state.enroll)}
+          onChange={async (event) => {
+            const id = event.target.value;
+            if (screen === "dashboard" && (id === "" || id === "legacy")) {
+              setHistoryView(id);
+              return;
+            }
+            setHistoryView(null);
+            if (id === state.ashbal.courseId) return;
+            setSelectingCourse(true);
+            try { await runAction(() => window.attendance.selectAshbalCourse(id), "Could not save the selected course."); }
+            finally { setSelectingCourse(false); }
+          }}>
+          {screen === "dashboard" && <option value="">{t("Local attendance")}</option>}
+          {screen === "dashboard" && state.legacyDashboard?.length > 0 &&
+            <option value="legacy">{t("Before course sync")}</option>}
+          {courses.map(({ id, name }) => <option key={id} dir="auto" value={id}>{name}</option>)}
+        </select>
+      </span>
+      {history === null && state.ashbal.canOpenAshbalCourse && <Button id="open-ashbal-course" shortcut={screen === "ready" ? "O" : undefined} variant="ghost" disabled={selectingCourse}
+        aria-label={t("Open course attendance in Ashbal")} title={t("Open course attendance in Ashbal")}
+        onClick={() => runAction(() => window.attendance.openAshbalCourse(state.ashbal.courseId, state.ashbal.attendanceContext))}>
+        <ExternalLink aria-hidden="true" />
+      </Button>}
+    </div>
+  );
   return (<>
     <div className="window-caption" aria-hidden="true" />
     <div className="app">
@@ -141,36 +172,7 @@ function App() {
         {message && <p id="error" role="alert">{t(message)}</p>}
         {state.localEnvironment === "dev" && ["ready", "dashboard", "config"].includes(screen) &&
           <LocalAshbalStatus account={state.ashbal} />}
-        {courses.length > 0 && (screen === "ready" || screen === "dashboard") &&
-          <div className="course-picker">
-            <label htmlFor="ashbal-course"><Text>Course</Text></label>
-            <span className="course-field" data-hint="K">
-              <select id="ashbal-course" aria-keyshortcuts="Control+K" className="input"
-                value={courseId} disabled={selectingCourse || Boolean(state.enroll)}
-                onChange={async (event) => {
-                  const id = event.target.value;
-                  if (screen === "dashboard" && (id === "" || id === "legacy")) {
-                    setHistoryView(id);
-                    return;
-                  }
-                  setHistoryView(null);
-                  if (id === state.ashbal.courseId) return;
-                  setSelectingCourse(true);
-                  try { await runAction(() => window.attendance.selectAshbalCourse(id), "Could not save the selected course."); }
-                  finally { setSelectingCourse(false); }
-                }}>
-                {screen === "dashboard" && <option value="">{t("Local attendance")}</option>}
-                {screen === "dashboard" && state.legacyDashboard?.length > 0 &&
-                  <option value="legacy">{t("Before course sync")}</option>}
-                {courses.map(({ id, name }) => <option key={id} dir="auto" value={id}>{name}</option>)}
-              </select>
-            </span>
-            {history === null && state.ashbal.canOpenAshbalCourse && <Button id="open-ashbal-course" shortcut={screen === "ready" ? "O" : undefined} variant="ghost" disabled={selectingCourse}
-              aria-label={t("Open course attendance in Ashbal")} title={t("Open course attendance in Ashbal")}
-              onClick={() => runAction(() => window.attendance.openAshbalCourse(state.ashbal.courseId, state.ashbal.attendanceContext))}>
-              <ExternalLink aria-hidden="true" />
-            </Button>}
-          </div>}
+        {screen === "dashboard" && coursePicker}
         {screen === "ready" && needsSync && <p className="detail" role="status">
           <Text>{state.ashbal.signingIn ? "Approve attendance sync in your browser." : "Reconnect Ashbal in Settings to enable sync."}</Text>
         </p>}
@@ -178,7 +180,7 @@ function App() {
           <p className="detail" role="status">
             <Text>{state.ashbal.syncEnabled ? "No courses are available to this Ashbal account." : "Reconnect Ashbal in Settings to enable sync."}</Text>
           </p>}
-        {screen === "ready" && <AttendanceScreen state={state} />}
+        {screen === "ready" && <AttendanceScreen state={state} coursePicker={coursePicker} />}
         {screen === "dashboard" && <DashboardScreen key={state.ashbal?.attendanceContext}
           localDays={history === "legacy" ? state.legacyDashboard : state.dashboard}
           courseId={history === null ? state.ashbal?.courseId : undefined} context={state.ashbal?.attendanceContext}

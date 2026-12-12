@@ -32,8 +32,31 @@ test.describe("long attendance lists", () => {
           BrowserWindow.getAllWindows()[0].setSize(width, width === 900 ? 680 : 800);
         }, width);
         await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+        const title = await page.locator("#ready h1").boundingBox();
+        const picker = await page.locator("#ashbal-course").boundingBox();
+        expect(Math.abs(title.y + title.height / 2 - (picker.y + picker.height / 2))).toBeLessThan(2);
+        await expect(page.locator("#ashbal-course")).toBeInViewport({ ratio: 1 });
+        const [grid, scanner, activity, search, todayCard] = await Promise.all(
+          [".attendance-grid", ".scanner-card", ".trace-card", ".manual-search", "#today"]
+            .map(selector => page.locator(selector).boundingBox()),
+        );
+        expect(scanner.x).toBeCloseTo(activity.x, 0);
+        expect(scanner.width).toBeCloseTo(activity.width, 0);
+        expect(scanner.y + scanner.height).toBeLessThan(activity.y);
+        expect(search.width).toBeGreaterThan(Math.max(scanner.width, todayCard.width));
+        expect(search.y).toBeCloseTo(scanner.y, 0);
+        expect(search.y).toBeCloseTo(todayCard.y, 0);
+        expect(search.height).toBeCloseTo(todayCard.height, 0);
+        expect(search.y + search.height).toBeCloseTo(grid.y + grid.height, 0);
+        const [first, middle, last] = lang === "ar" ? [todayCard, search, scanner] : [scanner, search, todayCard];
+        expect(first.x + first.width).toBeLessThan(middle.x);
+        expect(middle.x + middle.width).toBeLessThan(last.x);
+        for (const selector of ["#place", "#manual-search", "#mark-manual", "#roster-next", "#today-count"]) {
+          await expect(page.locator(selector)).toBeInViewport({ ratio: 1 });
+        }
         await page.screenshot({ path: testInfo.outputPath(`${lang}-scrollbars-${width}.png`), animations: "disabled" });
         const results = page.locator("#manual-list");
+        await expect(page.locator("#roster-actions bdi")).toHaveText("1–15 / 25");
         const today = page.locator("#today-list");
         const latest = today.locator("li").first();
         await expect(latest.locator(".today-name")).toHaveText("أحمد عبد الرحمن مثال");
@@ -58,9 +81,16 @@ test.describe("long attendance lists", () => {
         }
         await results.locator("button").last().focus();
         await expect(results.locator("button").last()).toBeInViewport({ ratio: 0.98 });
-        expect(await results.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+        const resultsOffset = await results.evaluate(el => el.scrollTop);
+        expect(resultsOffset).toBeGreaterThan(0);
         expect(await today.evaluate(el => el.scrollTop)).toBe(0);
-        expect(await page.locator(".cue").evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+        await today.evaluate(el => { el.scrollTop = el.scrollHeight; });
+        expect(await today.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+        expect(await results.evaluate(el => el.scrollTop)).toBe(resultsOffset);
+        await today.evaluate(el => { el.scrollTop = 0; });
+        await expect(page.locator("#place")).toBeInViewport({ ratio: 1 });
+        await expect(page.locator("#manual-search")).toBeInViewport({ ratio: 1 });
+        await expect(page.locator("#today-count")).toBeInViewport({ ratio: 1 });
         await expect(page.locator("#roster-next")).toBeInViewport({ ratio: 1 });
         await results.locator("button").first().focus();
       }

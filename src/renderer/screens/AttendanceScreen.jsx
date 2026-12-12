@@ -40,7 +40,7 @@ function MatchedStudentProfile({ profile, status }) {
   </dl>;
 }
 
-export function AttendanceScreen({ state }) {
+export function AttendanceScreen({ state, coursePicker }) {
   const t = useTranslation();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -89,14 +89,25 @@ export function AttendanceScreen({ state }) {
   const images = scanImages(state);
   const match = state.lastMatch;
   const when = match && matchTime(match.at);
+  const details = match && <Card as="article" id="last">
+    <h2><Text>Student details</Text></h2>
+    <strong id="last-name" dir="auto">{match.ashbalStudentId ?
+      <button type="button" className="student-site-link" title={t("Open student information in Ashbal")}
+        onClick={() => runAction(() => window.attendance.openAshbalStudent(match.ashbalStudentId, state.ashbal?.attendanceContext))}>
+        {match.studentName || t("Student")}
+      </button> : match.studentName || t("Student")}</strong>
+    {when && <p id="last-meta" className="detail"><bdi dir="ltr">{when}</bdi></p>}
+    <MatchedStudentProfile profile={match.profile} status={match.profileStatus} />
+  </Card>;
   return (
     <section id="ready" className="screen attendance-screen">
-      <div className="page-heading"><div>
+      <div className="page-heading">
         <h1><Text>Attendance</Text></h1>
         <p id="detail" className="detail" role="status">{t(state.detail || "Listening")}</p>
-      </div></div>
+        {coursePicker}
+      </div>
       <div className="attendance-grid">
-        <div className="cue">
+        <div className="scanner-column">
           <Card className="scanner-card">
             <FingerCue trace={state.trace} feedback={state.scanFeedback} />
             {images.length > 0 && <div id="prints-ready" className="prints">
@@ -113,49 +124,43 @@ export function AttendanceScreen({ state }) {
               <Button id="enroll-cancel" shortcut="D" onClick={discardScans}><Text>Cancel</Text></Button>
             </div>}
           </Card>
-          <Card className="manual-search">
-            <form onSubmit={(event) => {
-              event.preventDefault();
-              input.current.focus();
-              search(query);
-            }}>
-              <label htmlFor="manual-search"><Text>Mark without a finger</Text></label>
-              <div className="manual-search-controls">
-                <SearchInput ref={input} id="manual-search" maxLength={120} value={query} onChange={(event) => search(event.target.value)} />
-                <Button id="mark-manual" type="submit"><Text>Search</Text></Button>
-              </div>
-            </form>
-            {open && <div id="manual-pick">
-              {total > 0 && !result.error ? <div id="manual-list" key={`${page}:${query}`}>
-                {section(matches.enrolled, "Enrolled")}
-                {section(matches.remaining, "Not enrolled", matches.enrolled.length)}
-              </div> : <p id="manual-empty" className="empty" role="status">
-                {t(result ? result.error || "No matching students" : "Searching students…")}
-              </p>}
-              {total > pageSize && <div id="roster-actions" className="actions">
-                <Button id="roster-prev" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
-                  <Text>Previous</Text>
-                </Button>
-                <Button id="roster-next" disabled={end >= total} onClick={() => setPage(currentPage + 1)}>
-                  <Text>Next</Text>
-                </Button>
-              </div>}
-            </div>}
-          </Card>
-        </div>
-        <div className="result">
-          {match && <Card as="article" id="last">
-            <h2><Text>Student details</Text></h2>
-            <strong id="last-name" dir="auto">{match.ashbalStudentId ?
-              <button type="button" className="student-site-link" title={t("Open student information in Ashbal")}
-                onClick={() => runAction(() => window.attendance.openAshbalStudent(match.ashbalStudentId, state.ashbal?.attendanceContext))}>
-                {match.studentName || t("Student")}
-              </button> : match.studentName || t("Student")}</strong>
-            {when && <p id="last-meta" className="detail"><bdi dir="ltr">{when}</bdi></p>}
-            <MatchedStudentProfile profile={match.profile} status={match.profileStatus} />
-          </Card>}
+          {open && details}
           <ScanTrace trace={state.trace} />
         </div>
+        <Card className="manual-search">
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            input.current.focus();
+            search(query);
+          }}>
+            <div className="panel-heading">
+              <label htmlFor="manual-search"><Text>Search students</Text></label>
+              <small><Text>Manual check-in</Text></small>
+            </div>
+            <div className="manual-search-controls">
+              <SearchInput ref={input} id="manual-search" maxLength={120} value={query} onChange={(event) => search(event.target.value)} />
+              <Button id="mark-manual" type="submit" variant="primary"><Text>Search</Text></Button>
+            </div>
+          </form>
+          {!open && details}
+          {open && <div id="manual-pick">
+            {total > 0 && !result.error ? <div id="manual-list" key={`${page}:${query}`}>
+              {section(matches.enrolled, "Enrolled")}
+              {section(matches.remaining, "Not enrolled", matches.enrolled.length)}
+            </div> : <p id="manual-empty" className="empty" role="status">
+              {t(result ? result.error || "No matching students" : "Searching students…")}
+            </p>}
+            {total > pageSize && <div id="roster-actions" className="actions">
+              <Button id="roster-prev" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
+                <Text>Previous</Text>
+              </Button>
+              <bdi dir="ltr">{start + 1}–{Math.min(end, total)} / {total}</bdi>
+              <Button id="roster-next" disabled={end >= total} onClick={() => setPage(currentPage + 1)}>
+                <Text>Next</Text>
+              </Button>
+            </div>}
+          </div>}
+        </Card>
         <Today names={state.present} context={state.ashbal?.attendanceContext} undoIssue={state.ashbalUndoIssue} />
       </div>
     </section>

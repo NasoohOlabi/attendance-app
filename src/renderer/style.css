@@ -143,6 +143,8 @@ svg { flex: none; }
 .page-heading > div { min-inline-size: 0; }
 .course-picker { display: flex; align-items: center; gap: 12px; }
 .course-field { inline-size: min(320px, 100%); }
+.attendance-screen #detail { flex: 1; margin: 0; }
+.attendance-screen .course-picker { inline-size: min(50%, 440px); }
 [data-hint] { position: relative; }
 span[data-hint] { display: block; min-inline-size: 0; }
 :root[data-show-hints]:where(:not(:has(#confirm, dialog[open], #update-dialog)))
@@ -200,19 +202,20 @@ body:has(:is(input, textarea, [contenteditable]):focus) .today-undo[data-hint]::
   flex: 1;
   min-height: 0;
   gap: var(--space);
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.1fr);
-  align-items: start;
+  grid-template-columns: minmax(0, 26fr) minmax(0, 45fr) minmax(0, 29fr);
+  grid-template-rows: minmax(0, 1fr);
 }
-.cue, .result {
-  min-height: 0;
-  min-width: 0;
-  max-height: 100%;
-  gap: var(--space);
+.scanner-column {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  min-inline-size: 0;
+  gap: 10px;
   overflow: auto;
 }
-.result { display: grid; }
-.scanner-card { text-align: center; border-radius: 14px; padding: 14px; }
-.scanner-card .actions { margin-block-start: 16px; }
+.scanner-column > .card { padding: 12px; }
+.scanner-card { flex: none; text-align: center; }
+.scanner-card .actions { margin-block-start: 12px; }
 .scanner-card .actions .primary { flex: 1; }
 .reader-status {
   display: inline-flex;
@@ -235,11 +238,11 @@ body:has(:is(input, textarea, [contenteditable]):focus) .today-undo[data-hint]::
 .reader-stage {
   display: grid;
   place-items: center;
-  block-size: clamp(112px, 50vh - 228px, 171px);
+  block-size: clamp(96px, 25vh - 50px, 150px);
   margin-block-start: 5px;
 }
 .scene { display: block; width: 100%; height: 100%; min-height: 0; }
-.place-label { display: block; font-size: 22px; font-weight: 750; color: var(--primary-hover); }
+.place-label { display: block; font-size: 20px; font-weight: 750; color: var(--primary-hover); }
 .place[data-cue="wait"]:not([data-complete]) .place-label { color: var(--foreground); }
 .place[data-cue="wait"] .digit { transform: translateY(-39px); }
 .place[data-cue="wait"] .sensor-glass { fill: #36474a; stroke: #718084; }
@@ -272,18 +275,31 @@ body:has(:is(input, textarea, [contenteditable]):focus) .today-undo[data-hint]::
   margin-block-start: 8px;
 }
 .manual-search-controls .button { min-block-size: 40px; }
-.cue, .manual-search, #manual-pick { display: flex; flex-direction: column; }
-.scanner-card, .manual-search form, #roster-actions { flex: none; }
-.cue:not(:has(#prints-ready, #enroll-actions)) .manual-search, #manual-pick { min-block-size: 0; }
-#manual-pick { gap: 8px; margin-block-start: 12px; }
-#manual-list { min-block-size: 40px; overflow: auto; }
+.manual-search, #manual-pick { display: flex; flex-direction: column; min-block-size: 0; }
+.manual-search { border-color: #b7cfbf; }
+.manual-search .panel-heading { flex-wrap: wrap; column-gap: 8px; row-gap: 2px; }
+.manual-search label { color: var(--primary-hover); font-size: 17px; }
+.manual-search small { color: var(--primary); }
+.manual-search:not(:has(#manual-pick, #last))::after {
+  content: "";
+  flex: 1;
+  inline-size: min(80%, 250px);
+  align-self: center;
+  background: url("./art/attendance-fingerprint.svg") center / contain no-repeat;
+}
+.manual-search form, #roster-actions { flex: none; }
+#manual-pick { flex: 1; gap: 8px; margin-block-start: 12px; }
+#manual-list { flex: 1; min-block-size: 40px; overflow: auto; }
 #manual-list .enrollment-section h2 { padding-block: 4px; font-size: 13px; }
 #manual-list .count { padding: 1px 5px; font-size: 12px; }
-#manual-list .student-row { min-block-size: 32px; padding-block: 5px; }
+#manual-list .student-row { min-block-size: 38px; padding-block: 6px; }
 #manual-list .enrollment-section + .enrollment-section { margin-block-start: 5px; }
 #roster-actions:not(:has(button:enabled)) { display: none; }
-#roster-actions .button { flex: 1; }
-#last { border-inline-start: 3px solid var(--primary); }
+#roster-actions .button { flex: 1; padding-inline: 8px; }
+#roster-actions bdi { color: var(--muted); font-size: 13px; white-space: nowrap; }
+#last { overflow: auto; border-inline-start: 3px solid var(--primary); }
+.manual-search #last { margin-block-start: var(--space); }
+.scanner-column #last { flex: none; max-block-size: 35%; }
 #last-name { display: block; margin-block-start: 4px; font-size: 19px; overflow-wrap: anywhere; }
 .student-site-link {
   background: none;
@@ -297,11 +313,13 @@ body:has(:is(input, textarea, [contenteditable]):focus) .today-undo[data-hint]::
   overflow-wrap: inherit;
 }
 .log, .today-list, .student-list { list-style: none; padding: 0; margin: 0; }
-.log { display: grid; gap: 8px; margin-block-start: 12px; }
+.trace-card { display: flex; flex: 1; flex-direction: column; min-block-size: 100px; }
+.trace-card h2 { flex: none; }
+.log { display: grid; gap: 6px; min-block-size: 0; margin-block-start: 8px; overflow: auto; align-content: end; }
 .log li {
   display: grid;
-  grid-template-columns: 25px minmax(0, 1fr) auto;
-  gap: 8px;
+  grid-template-columns: 22px minmax(0, 1fr) minmax(0, auto);
+  gap: 6px;
   align-items: center;
   font-size: 14px;
   color: var(--muted);
@@ -309,8 +327,8 @@ body:has(:is(input, textarea, [contenteditable]):focus) .today-undo[data-hint]::
 .log-title { overflow-wrap: anywhere; }
 .log-icon {
   display: grid;
-  inline-size: 25px;
-  block-size: 25px;
+  inline-size: 22px;
+  block-size: 22px;
   place-items: center;
   border-radius: 6px;
   background: var(--background);
@@ -320,6 +338,7 @@ body:has(:is(input, textarea, [contenteditable]):focus) .today-undo[data-hint]::
 .log-now .log-icon { color: var(--primary-hover); background: var(--accent); }
 .log-trouble .log-icon { color: var(--destructive); background: #fbeceb; }
 .log-meta, .today-time { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.log-meta { overflow-wrap: anywhere; }
 .today { display: flex; flex-direction: column; min-height: 0; max-height: 100%; }
 .today .panel-heading { flex: none; }
 .today-list {
@@ -643,39 +662,11 @@ html[lang="ar"][data-font="cairo"] body { font-family: Cairo, "Segoe UI", sans-s
 html[lang="ar"][data-font="tajawal"] body { font-family: Tajawal, "Segoe UI", sans-serif; }
 html[lang="ar"][data-font="plex"] body { font-family: "IBM Plex Sans Arabic", "Segoe UI", sans-serif; }
 html[lang="ar"][data-font="naskh"] body { font-family: "Noto Naskh Arabic", "Segoe UI", sans-serif; }
-@media (min-width: 761px) {
-  .attendance-grid {
-    position: relative;
-    isolation: isolate;
-    grid-template-rows: minmax(0, 1fr);
-  }
-  .attendance-grid::before {
-    content: "";
-    position: absolute;
-    grid-area: 1 / 1 / 2 / 2;
-    inset-inline: calc(-1 * var(--workspace-inset)) 0;
-    inset-block: 36% -20px;
-    z-index: -1;
-    pointer-events: none;
-    background: url("./art/attendance-tiles.svg") 0 0 / 60px 60px repeat;
-    mask-image: linear-gradient(to right, rgb(0 0 0 / 65%), rgb(0 0 0 / 36%) 42%, transparent),
-      linear-gradient(transparent, #000 53%, rgb(0 0 0 / 78%) 81%, rgb(0 0 0 / 10%));
-    mask-composite: intersect;
-  }
-  .attendance-grid:dir(rtl)::before { scale: -1 1; }
-  .attendance-grid .result { align-self: stretch; display: flex; flex-direction: column; }
-  .attendance-grid .result > .card { flex: none; }
-  .attendance-grid .result::after {
-    content: "";
-    flex: 1;
-    inline-size: min(92%, 250px);
-    align-self: center;
-    background: url("./art/attendance-fingerprint.svg") center 68% / contain no-repeat;
-  }
-  .attendance-grid .today { align-self: stretch; }
-}
 @media (max-width: 1000px) {
   :root { --sidebar: 160px; --space: 12px; }
+  .place-label { font-size: 17px; }
+  .today-list { column-gap: 4px; }
+  .today-undo { padding-inline: 3px; }
   :root[data-show-hints] .nav-link[data-hint]::after {
     inset-inline: -7px auto;
     inset-block-start: 7px;
@@ -683,12 +674,17 @@ html[lang="ar"][data-font="naskh"] body { font-family: "Noto Naskh Arabic", "Seg
   .workspace { --workspace-inset: 16px; }
 }
 @media (max-width: 760px) {
+  .attendance-screen .page-heading { flex-wrap: wrap; }
+  .attendance-screen .course-picker { inline-size: 100%; }
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .sidebar { display: flex; flex-direction: row; justify-content: space-between; gap: 6px; padding: 6px 12px; border-block-end: 1px solid var(--border); border-inline-end: 0; }
   .navigation { display: flex; }
   .nav-link span { position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
-  .attendance-grid { grid-template-columns: minmax(0, 1fr); overflow: auto; }
-  .cue, .result, .today { max-height: none; }
+  .attendance-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; overflow: auto; }
+  .scanner-column { overflow: visible; }
+  .log, #manual-list, .today-list { max-block-size: 45vh; }
+  .today, .scanner-column #last { max-block-size: none; }
+  #manual-pick, #manual-list, .trace-card { flex: auto; }
   .workspace { padding: 12px; }
 }
 @media (max-width: 475px) {
