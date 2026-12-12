@@ -65,6 +65,45 @@ test("assigning an unknown print links the local student and matches it later", 
   await expect(app.page.locator("#today-count")).toHaveText("1");
 });
 
+function refreshRoster(app, rows) {
+  return app.electron.evaluate(({ BrowserWindow }, students) => {
+    globalThis.ashbalTestRosters = { dawn: students };
+    BrowserWindow.getAllWindows()[0].emit("focus");
+  }, rows);
+}
+
+test("background roster refreshes keep matching rows mounted in all three student searches", async ({ app }) => {
+  const { page } = app;
+  await app.seedPrint("bouty:9");
+  const student = { ...deviceAshbalStudent, enrolled: true };
+  const other = { ...outsideCourseStudent, enrolled: false };
+  await refreshRoster(app, [student]);
+  await expect.poll(async () => (await app.state()).ashbal.rosterRevision).toBeGreaterThan(0);
+
+  async function checkRefresh(field) {
+    await field.fill("Ashbal");
+    const rows = page.locator("button.student-row");
+    await expect(rows).toHaveText([/Ashbal Student Example/]);
+    // A locator alone would silently find a replacement after a one-frame loading flash.
+    const original = await rows.elementHandle();
+    await refreshRoster(app, [student, other]);
+    await expect(rows).toHaveCount(2);
+    await refreshRoster(app, [student]);
+    await expect(rows).toHaveCount(1);
+    expect(await original.evaluate(row => row.isConnected)).toBe(true);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("Ashbal");
+  }
+
+  await checkRefresh(page.locator("#manual-search"));
+  await page.locator("#prints-nav").click();
+  await page.getByRole("button", { name: "Link to Ashbal" }).click();
+  await checkRefresh(page.locator("#print-link-search"));
+  await page.locator("#attendance").click();
+  await captureUnknown(app);
+  await checkRefresh(page.locator("#search"));
+});
+
 test("enrollment ranks additional Ashbal matches last and marks the selected course", async ({ app }) => {
   const { page } = app;
   await app.ready();
@@ -76,12 +115,8 @@ test("enrollment ranks additional Ashbal matches last and marks the selected cou
   const choices = page.locator("#list").getByRole("button");
   await expect(choices).toHaveText([/Ashbal Student Example/]);
   await expect(page.getByRole("button", { name: "Search Ashbal" })).toHaveCount(0);
-  const refresh = (rows) => app.electron.evaluate(({ BrowserWindow }, students) => {
-    globalThis.ashbalTestRosters = { dawn: students };
-    BrowserWindow.getAllWindows()[0].emit("focus");
-  }, rows);
   const roster = [{ ...deviceAshbalStudent, enrolled: true }, { ...outsideCourseStudent, enrolled: false }];
-  await refresh(roster);
+  await refreshRoster(app, roster);
   await expect(choices).toHaveText([/Ashbal Student Example/, /Ashbal Parent name Student/]);
   const student = page.locator("#list").getByRole("button", { name: /Ashbal Parent name Student/ });
   await expect(student).toBeVisible();
@@ -90,12 +125,12 @@ test("enrollment ranks additional Ashbal matches last and marks the selected cou
   const extra = Array.from({ length: 25 }, (_, i) => ({
     id: crypto.randomUUID(), name: `Ashbal Student Test ${i}`, enrolled: true,
   }));
-  await refresh([...roster, ...extra]);
+  await refreshRoster(app, [...roster, ...extra]);
   await expect(choices).toHaveCount(roster.length + extra.length);
   const card = page.locator("#pending .results-card");
   await student.focus();
   expect(await card.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
-  await refresh([...roster, ...extra.slice(1)]);
+  await refreshRoster(app, [...roster, ...extra.slice(1)]);
   await expect(choices).toHaveCount(roster.length + extra.length - 1);
   await expect(student).toBeFocused();
   expect(await card.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
@@ -318,6 +353,14 @@ test("cancel confirmation drops pending scans and keeps prints already enrolled"
   const priorFiles = await app.files();
 
   const { page } = app;
+  async function showCancelHint(button) {
+    await expect(button).toHaveAttribute("aria-keyshortcuts", "Control+D");
+    const hint = () => button.evaluate(el => getComputedStyle(el, "::after").content);
+    await expect.poll(hint).toBe("none");
+    await page.keyboard.down("Control");
+    await expect.poll(hint).toContain('"D"');
+  }
+
   const cancel = page.locator("#discard-scans");
   for (const language of ["en", "ar"]) {
     if (language === "ar") {
@@ -326,8 +369,7 @@ test("cancel confirmation drops pending scans and keeps prints already enrolled"
       await page.locator("#cancel").click();
     }
     await expect(page.locator("#search")).toBeFocused();
-    await page.keyboard.down("Control");
-    await expect.poll(() => cancel.evaluate(el => getComputedStyle(el, "::after").content)).toContain('"D"');
+    await showCancelHint(cancel);
     await page.screenshot({ path: testInfo.outputPath(`cancel-${language}.png`), animations: "disabled" });
     await page.keyboard.press("d");
     await page.keyboard.up("Control");
@@ -339,9 +381,15 @@ test("cancel confirmation drops pending scans and keeps prints already enrolled"
   }
 
   await page.keyboard.press("Control+m");
-  await expect(page.locator("#enroll-cancel")).toBeVisible();
+  const collecting = page.locator("#enroll-cancel");
+  await showCancelHint(collecting);
+  await page.keyboard.press("d");
+  await page.keyboard.up("Control");
+  await expect(page.locator("#confirm")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(collecting).toBeFocused();
   await page.keyboard.press("Control+d");
-  await app.page.locator("#confirm-ok").click();
+  await page.locator("#confirm-ok").click();
   await expect(app.page.locator("#ready")).toBeVisible();
   expect(await app.files()).toEqual(priorFiles);
   expect((await app.index()).pending).toBeNull();
