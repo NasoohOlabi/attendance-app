@@ -127,7 +127,34 @@ svg { flex: none; }
 .page-heading { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; }
 .page-heading > div { min-inline-size: 0; }
 .course-picker { display: flex; align-items: center; gap: 12px; }
-.course-picker select { inline-size: min(320px, 100%); }
+.course-field { inline-size: min(320px, 100%); }
+[data-hint] { position: relative; }
+span[data-hint] { display: block; min-inline-size: 0; }
+:root[data-show-hints]:where(:not(:has(#confirm, dialog[open], #update-dialog)))
+  [data-hint]:where(:not(:disabled, [aria-current], :has(:disabled)))::after {
+  content: attr(data-hint) / "";
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  inset-block-start: -10px;
+  inset-inline-end: 7px;
+  min-inline-size: 20px;
+  padding-inline: 5px;
+  box-sizing: border-box;
+  border: 1px solid #aacabb;
+  border-radius: 6px;
+  background: #f1fbf6;
+  color: var(--primary-hover);
+  box-shadow: 0 1px 2px #123b2926, 0 2px 6px #123b2912;
+  text-align: center;
+  font: 650 12px/18px "Segoe UI", sans-serif;
+}
+:root[data-show-hints] .nav-link[data-hint]::after {
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+}
+body:has(:is(input, textarea, [contenteditable]):focus) .today-undo[data-hint]::after { display: none; }
+:root[data-show-hints] .today h2[data-hint]::after { inset-inline-end: -27px; inset-block-start: 2px; }
 .ashbal-connection {
   display: flex;
   align-items: flex-start;
@@ -581,6 +608,10 @@ html[lang="ar"][data-font="naskh"] body { font-family: "Noto Naskh Arabic", "Seg
 }
 @media (max-width: 1000px) {
   :root { --sidebar: 160px; --space: 12px; }
+  :root[data-show-hints] .nav-link[data-hint]::after {
+    inset-inline: -7px auto;
+    inset-block-start: 7px;
+  }
   .workspace { --workspace-inset: 16px; }
   .manual-search-controls { grid-template-columns: minmax(0, 1fr); }
 }

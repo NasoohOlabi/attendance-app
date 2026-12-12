@@ -134,10 +134,13 @@ test("the reader keeps five checked samples in one row in both languages", async
 test("Done saves three kept scans as separate files locally", async ({ app }) => {
   await app.ready();
   await captureUnknown(app, "primary");
-  await addScans(app, ["extra-one", "extra-two"]);
+  await app.page.keyboard.press("Control+m");
+  app.enqueue({ template: "extra-one" });
+  app.enqueue({ template: "extra-two" });
+  await expect(app.page.locator("#enroll-done")).toHaveText("Done · 3 scans");
   await expect(app.page.locator("#prints-ready .scan-sample svg")).toHaveCount(3);
   await expect(app.page.locator("#place")).toHaveAttribute("data-complete", "kept");
-  await app.page.locator("#enroll-done").click();
+  await app.page.keyboard.press("Control+Enter");
   await expect(app.page.locator("#pending")).toBeVisible();
   await chooseStudent(app);
 

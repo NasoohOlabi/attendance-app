@@ -7,12 +7,16 @@ import { useTranslation } from "./state.js";
 
 type ButtonProps = ComponentProps<"button"> & {
   asChild?: boolean;
+  shortcut?: string;
+  shortcutAlias?: string;
   variant?: "primary" | "secondary" | "danger" | "ghost";
 };
 
-export function Button({ asChild = false, variant = "secondary", className = "", ...props }: ButtonProps) {
+export function Button({ asChild = false, variant = "secondary", className = "", shortcut, shortcutAlias, ...props }: ButtonProps) {
   const Component = asChild ? Slot : "button";
+  const keys = shortcut && [shortcut, shortcutAlias].filter(Boolean).map(key => `Control+${key}`).join(" ");
   return <Component data-slot="button" className={`button ${variant} ${className}`}
+    data-hint={shortcut} aria-keyshortcuts={keys}
     {...(!asChild && { type: "button" })} {...props} />;
 }
 
@@ -67,8 +71,10 @@ export function PageHeading({ title, detail, action, children }: PageHeadingProp
 
 export function SearchInput({ id, ...props }: ComponentProps<"input"> & { id: string }) {
   const t = useTranslation();
-  return <Input id={id} type="search" aria-keyshortcuts="Control+F"
-    placeholder={t("Type a name")} autoComplete="off" {...props} />;
+  return <span data-hint="F">
+    <Input id={id} type="search" aria-keyshortcuts="Control+F"
+      placeholder={t("Type a name")} autoComplete="off" {...props} />
+  </span>;
 }
 
 type StudentLabelProps = {

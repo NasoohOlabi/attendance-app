@@ -132,17 +132,20 @@ function App() {
         {courses.length > 0 && (screen === "ready" || screen === "dashboard") &&
           <div className="course-picker">
             <label htmlFor="ashbal-course"><Text>Course</Text></label>
-            <select id="ashbal-course" className="input" value={state.ashbal.courseId} disabled={selectingCourse || Boolean(state.enroll)}
-              onChange={async (event) => {
-                const id = event.target.value;
-                setSelectingCourse(true);
-                try { await runAction(() => window.attendance.selectAshbalCourse(id), "Could not save the selected course."); }
-                finally { setSelectingCourse(false); }
-              }}>
-              <option value="">{t("Local attendance")}</option>
-              {courses.map(({ id, name }) => <option key={id} dir="auto" value={id}>{name}</option>)}
-            </select>
-            {state.ashbal.canOpenAshbalCourse && <Button id="open-ashbal-course" variant="ghost" disabled={selectingCourse}
+            <span className="course-field" data-hint="K">
+              <select id="ashbal-course" aria-keyshortcuts="Control+K" className="input"
+                value={state.ashbal.courseId} disabled={selectingCourse || Boolean(state.enroll)}
+                onChange={async (event) => {
+                  const id = event.target.value;
+                  setSelectingCourse(true);
+                  try { await runAction(() => window.attendance.selectAshbalCourse(id), "Could not save the selected course."); }
+                  finally { setSelectingCourse(false); }
+                }}>
+                <option value="">{t("Local attendance")}</option>
+                {courses.map(({ id, name }) => <option key={id} dir="auto" value={id}>{name}</option>)}
+              </select>
+            </span>
+            {state.ashbal.canOpenAshbalCourse && <Button id="open-ashbal-course" shortcut={screen === "ready" ? "O" : undefined} variant="ghost" disabled={selectingCourse}
               aria-label={t("Open course attendance in Ashbal")} title={t("Open course attendance in Ashbal")}
               onClick={() => runAction(() => window.attendance.openAshbalCourse(state.ashbal.courseId, state.ashbal.attendanceContext))}>
               <ExternalLink aria-hidden="true" />

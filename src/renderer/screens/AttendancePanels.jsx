@@ -36,20 +36,21 @@ export function Today({ names, context, undoIssue }) {
   return (
     <Card as="aside" id="today" className="today" aria-label={t("Here today")}>
       <div className="panel-heading">
-        <h2><Text>Today</Text></h2>
+        <h2 data-hint={people.length > 1 ? "T" : undefined}><Text>Today</Text></h2>
         <span className="count" id="today-count" dir="ltr">{Array.isArray(names) ? people.length : "–"}</span>
       </div>
       {undoIssue && <p className="detail" role="status"><Text>Ashbal did not accept an undo.</Text></p>}
       {people.length === 0 ? <p id="today-empty" className="empty">
         {t(Array.isArray(names) ? "No one yet" : "Loading attendance")}
-      </p> : <ol id="today-list" className="today-list">
+      </p> : <ol id="today-list" className="today-list" aria-keyshortcuts={people.length > 1 ? "Control+T" : undefined}>
         {people.map((person, index) => (
           <li key={person.studentId || person.rowNumber || index}>
             <span className="today-name" dir="auto">{person.name || t("Student")}</span>
             <span className="today-time" dir="ltr">{person.time}</span>
             {syncLabels[person.ashbalSync] &&
               <span className="today-sync detail">{t(syncLabels[person.ashbalSync])}</span>}
-            <Button variant="ghost" className="today-undo" onClick={() => undo(person, context)}><Text>Undo</Text></Button>
+            <Button variant="ghost" className="today-undo" shortcut={index === people.length - 1 ? "Z" : undefined}
+              onClick={() => undo(person, context)}><Text>Undo</Text></Button>
           </li>
         ))}
       </ol>}

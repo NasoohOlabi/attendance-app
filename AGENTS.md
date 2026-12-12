@@ -45,6 +45,8 @@ Use [isolated Electron tests](docs/development.md#parallel-worktrees) for parall
 
 Follow the [UI design conventions](docs/development.md#ui-design) for layout, navigation, and localization.
 
+When adding or changing a component, consider a keyboard shortcut for each frequent action. Use the shared `Button` shortcut prop or the field pattern in `SearchInput` so holding Ctrl reveals the key beside its control. Keep keys unique on each screen, preserve native editing and dialog behavior, and avoid badges for every row or shortcuts that bypass confirmation. Check English and Arabic layouts, physical keys, and focus in the isolated Electron tests. See [keyboard shortcuts](docs/development.md#keyboard-shortcuts).
+
 Keep the installed profile at `%APPDATA%\attendance-service` and the NSIS upgrade ID `2febcda6-3658-5c7c-9dfa-528fe71d9a9a` for `com.masjid.attendance`. The fingertip icon source is `src/renderer/public/icon.svg`. Dev uses `build/icon.png` and the installer embeds `build/icon.ico`.
 
 The place cue is an inline SVG of a finger and the sensor (`#place`):

@@ -63,7 +63,7 @@ export function SettingsScreen({ state, lang, font }) {
                 (ashbal.signingIn ? "Complete sign-in in your browser." : ashbal.name ? "Signed in to Ashbal" : "Signed out of Ashbal"))}</p>
             </div>
             <div className="actions">
-              <Button id="sign-in-ashbal" variant="primary" hidden={ashbal.syncEnabled || ashbal.signingIn}
+              <Button id="sign-in-ashbal" shortcut="L" variant="primary" hidden={ashbal.syncEnabled || ashbal.signingIn}
                 disabled={busy === "account"}
                 onClick={() => perform("account", () => window.attendance.signInAshbal(), signInError)}>
                 <LogIn aria-hidden="true" /><Text>{reconnect ? "Reconnect Ashbal" : "Sign in with Ashbal"}</Text>
@@ -101,7 +101,7 @@ export function SettingsScreen({ state, lang, font }) {
             <label htmlFor="cfg-exe"><Text>Scanner program</Text></label>
             <div className="file-row">
               <Input id="cfg-exe" type="text" dir="ltr" value={path} onChange={(event) => setPath(event.target.value)} title={path} />
-              <Button className="browse" data-pick="exe" onClick={async () => {
+              <Button className="browse" shortcut="B" data-pick="exe" onClick={async () => {
                 const picked = await runAction(() => window.attendance.pickFile("exe"));
                 if (picked) setPath(picked);
               }}><FolderOpen aria-hidden="true" /><Text>Browse</Text></Button>
@@ -113,7 +113,7 @@ export function SettingsScreen({ state, lang, font }) {
               <p id="cfg-dir" className="path" dir="ltr">{state.fingerprintDir || config?.fingerprintDir || ""}</p>
             </div>
             <div className="actions scanner-actions">
-              <Button id="save" variant="primary" disabled={busy === "save"}
+              <Button id="save" shortcut="S" variant="primary" disabled={busy === "save"}
                 onClick={() => perform("save", () => window.attendance.saveConfig({ zk4500Cli: path }))}>
                 <Check aria-hidden="true" /><Text>Save</Text>
               </Button>
