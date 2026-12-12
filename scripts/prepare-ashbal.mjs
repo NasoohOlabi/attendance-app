@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 // Compile just the website modules we use. No web app install, server code or
 // network dependency at runtime. Update the source digest with the revision.
-const revision = "c464d742e0166dcc31c89a26ccb1de38e237a9fa";
+const revision = "805ca3296452c1b771148172a373331c497d498e";
 const digest = "23c58a84692a72d073a97b68d2aab47ace02b3554d9c001478462366bbe4abbb";
 const files = [
   "shared/studentSearch.ts",
