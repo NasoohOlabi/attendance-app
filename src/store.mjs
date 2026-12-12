@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { createStudentSearch } from "./student-search.mjs";
 
 export function sanitizeToken(value) {
   const cleaned = String(value || "")
@@ -1345,48 +1346,18 @@ export function mergeStudents(index, rows) {
   return { students, pending: index?.pending || null, duplicates: grid.duplicates };
 }
 
-function scoreText(query, text) {
-  if (!text) return 0;
-  if (text === query) return 5000;
-  const at = text.indexOf(query);
-  if (at !== -1) return 3000 - at;
-  let qi = 0;
-  let score = 0;
-  let streak = 0;
-  for (let i = 0; i < text.length && qi < query.length; i++) {
-    if (text[i] === query[qi]) {
-      qi += 1;
-      streak += 1;
-      score += 1 + streak;
-    } else if (streak) {
-      streak = 0;
-    }
-  }
-  return qi === query.length ? score : 0;
-}
-
-export function fuzzyScore(query, student) {
-  const q = String(query || "").trim().toLowerCase();
-  if (!q) return 1;
-  const name = String(student?.studentName || "").toLowerCase();
-  const id = String(student?.studentId || "").toLowerCase();
-  if (id && id === q) return 10000;
-  return Math.max(scoreText(q, name), id ? scoreText(q, id) : 0);
-}
-
-export function fuzzyStudents(students, query) {
+export function fuzzyStudents(students, query, language) {
   const list = Array.isArray(students) ? students : Object.values(students || {});
-  return list
+  const collator = new Intl.Collator(language === "ar" ? "ar" : "en");
+  const ordered = list
     .filter((student) => student && (student.studentId || student.studentName))
-    .map((student) => ({ student, score: fuzzyScore(query, student) }))
-    .filter((hit) => hit.score > 0)
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        String(a.student.studentName).localeCompare(String(b.student.studentName)) ||
-        String(a.student.studentId).localeCompare(String(b.student.studentId)),
-    )
-    .map((hit) => hit.student);
+    .sort((a, b) => collator.compare(studentDisplayName(a), studentDisplayName(b)));
+  const term = String(query || "").trim();
+  if (!term) return ordered;
+  // Keep exact legacy number lookups, but never fuzzy-match an internal ID.
+  const exact = /^\d+$/.test(term) && ordered.find(student => student.studentId === term);
+  if (exact) return [exact];
+  return createStudentSearch(ordered.filter(studentDisplayName))(term);
 }
 
 export function studentByTemplateSid(students, matchSid) {

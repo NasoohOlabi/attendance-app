@@ -4,7 +4,7 @@ import { Button, Card, PageHeading, SearchInput, StudentLabel, Text } from "../u
 import { askConfirm, runAction, useTranslation } from "../state.js";
 import { useStudentSearch } from "../controller.js";
 
-const searchPrints = (query) => window.attendance.listPrints(query);
+const searchPrints = (query) => window.attendance.listPrints(query, document.documentElement.lang);
 
 function FingerprintPhoto({ url, alt = "", lazy = false }) {
   return <span className="print-photo" aria-hidden={lazy || undefined}>

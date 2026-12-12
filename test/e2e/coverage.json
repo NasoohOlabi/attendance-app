@@ -24,6 +24,7 @@
     "each Arabic font is selectable and the latest choice survives restart",
     "enrollment and inventory agree on counts for legacy primaries with nested names",
     "enrollment ranks additional Ashbal matches last and marks the selected course",
+    "offline fingerprint search groups saved samples and supports Arabic keyboard fallback",
     "fingerprint deletion confirmation can be canceled three ways",
     "fingerprint photos survive restart, align with kept captures, and delete with the student",
     "fingerprint rows scroll at the minimum desktop width",

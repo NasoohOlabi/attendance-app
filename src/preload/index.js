@@ -5,7 +5,7 @@ contextBridge.exposeInMainWorld("attendance", {
   onState: (cb) => {
     ipcRenderer.on("state", (_event, state) => cb(state));
   },
-  filter: (query) => ipcRenderer.invoke("filter", query),
+  enrollmentRoster: () => ipcRenderer.invoke("enrollmentRoster"),
   studentRoster: (input) => ipcRenderer.invoke("studentRoster", input),
   loadEnrollmentTeachers: () => ipcRenderer.invoke("loadEnrollmentTeachers"),
   searchAshbalStudents: (query) => ipcRenderer.invoke("searchAshbalStudents", query),
@@ -31,7 +31,7 @@ contextBridge.exposeInMainWorld("attendance", {
   openSettings: () => ipcRenderer.invoke("openSettings"),
   openPrints: () => ipcRenderer.invoke("openPrints"),
   closePrints: () => ipcRenderer.invoke("closePrints"),
-  listPrints: (query) => ipcRenderer.invoke("listPrints", query),
+  listPrints: (query, language) => ipcRenderer.invoke("listPrints", query, language),
   searchPrintLink: (key, query) => ipcRenderer.invoke("searchPrintLink", key, query),
   cancelPrintLink: () => ipcRenderer.invoke("cancelPrintLink"),
   linkPrintToAshbal: (key, studentId) => ipcRenderer.invoke("linkPrintToAshbal", key, studentId),

@@ -161,6 +161,8 @@ const AR = {
   Rescan: "أعد المسح",
   "Add more scans": "أضف مسحات",
   "Search students": "ابحث عن الطلاب",
+  "With fingerprints": "طلاب لديهم بصمات",
+  "Without fingerprints": "طلاب بلا بصمات",
   "Type a name": "اكتب اسماً",
   "No matching students": "لا طلاب مطابقين",
   "Service account path, spreadsheet, gid, and scanner.":

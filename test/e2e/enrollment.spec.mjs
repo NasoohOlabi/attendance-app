@@ -91,6 +91,56 @@ test("enrollment ranks additional Ashbal matches last and marks the selected cou
   expect(attendance).toEqual([expect.objectContaining({ studentId: outsideCourseStudent.id, courseId: "dawn", kind: "present" })]);
 });
 
+test("offline fingerprint search groups saved samples and supports Arabic keyboard fallback", async ({ app }, testInfo) => {
+  test.slow(); // Eight additional captures include the real retry pauses.
+  await app.seedPrint("bouty:9", "مروان كيوان");
+  const index = await app.index();
+  index.students["bouty:10"].studentName = "ليلى كيوان";
+  index.students["bouty:11"] = { studentId: "bouty:11", studentName: "كمال ياسين محمود" };
+  await writeFile(path.join(app.prints, "index.json"), JSON.stringify(index));
+  await app.restart({ ashbalOffline: true });
+  const { page } = app;
+  await captureUnknown(app);
+  const field = page.locator("#search");
+  const sections = page.locator("#list .enrollment-section");
+  const rows = page.locator("#list button");
+  await field.fill("كيو");
+  await expect(rows).toHaveText([/مروان كيوان/, /ليلى كيوان/]);
+  await expect(sections.first().locator("h2")).toContainText("With fingerprints");
+  await expect(sections.last().locator("h2")).toContainText("Without fingerprints");
+  await page.screenshot({ path: testInfo.outputPath("offline-picker-en.png") });
+  await page.locator("#settings").click();
+  await page.locator("#settings-language").selectOption("ar");
+  await page.locator("#cancel").click();
+  await page.locator("#more-scans").click();
+  for (let i = 2; i <= 9; i++) app.enqueue({ template: `offline-sample-${i}` });
+  await expect(page.locator("#prints-ready img")).toHaveCount(9, { timeout: 60_000 });
+  await page.keyboard.press("Control+Enter");
+  await expect(page.locator(".sample-images img")).toHaveCount(9);
+  await app.electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 680));
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(900);
+  const strip = page.locator(".sample-images");
+  expect(await strip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await field.fill(";d,hk");
+  await expect(rows).toHaveText([/مروان كيوان/, /ليلى كيوان/]);
+  await field.fill("كِيوَان");
+  await expect(rows).toHaveCount(2);
+  await expect(sections.last().locator("h2")).toContainText("طلاب بلا بصمات");
+  await expect(rows.last()).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: testInfo.outputPath("offline-picker-ar.png") });
+  await field.press("ArrowDown");
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(rows.last()).toBeFocused();
+  await page.keyboard.press("Control+f");
+  await expect(field).toBeFocused();
+  await field.fill("كيوا لي");
+  await expect(rows).toHaveText([/ليلى كيوان/]);
+  await expect(sections).toHaveCount(1);
+  await field.press("Enter");
+  await expect(page.locator("#last-name")).toHaveText("ليلى كيوان");
+});
+
 test("a second assignment adds a print and keeps the first", async ({ app }) => {
   await app.ready();
   await app.seedPrint(studentId, "Website Student", "s-00-00-000-005.txt");

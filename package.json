@@ -36,6 +36,7 @@
   },
   "dependencies": {
     "electron-updater": "^6.6.2",
+    "fuse.js": "7.5.0",
     "google-auth-library": "^10.3.0",
     "semver": "7.7.4",
     "socket.io-client": "4.8.3"

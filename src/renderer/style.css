@@ -442,23 +442,56 @@ button.print-preview:hover .print-photo { border-color: var(--primary); }
 .empty-state svg { width: 26px; height: 26px; }
 .enrollment { overflow: auto; scrollbar-gutter: stable; padding: 3px; }
 .enrollment-tools { display: grid; gap: 12px; }
-.enrollment-student { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.enrollment .results-card { min-height: min(140px, 25vh); }
+.enrollment-student { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; min-width: 0; flex: 1; }
+.enrollment-student .sub { font-weight: 400; overflow-wrap: anywhere; }
+.enrollment .results-card { flex: 1 0 min(180px, 30vh); padding-block: 0; }
+.enrollment-section h2, .sample-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.enrollment-section h2 {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  padding: 9px 5px;
+  background: var(--card);
+  color: var(--primary-hover);
+  border-block-end: 1px solid var(--border);
+  font-size: 14px;
+}
+.enrollment-section + .enrollment-section { margin-block-start: 12px; }
+.enrollment-section .student-row { scroll-margin-block-start: 48px; }
+.enrollment-section .directional { color: var(--muted); inline-size: 16px; }
+.enrollment-section .print-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 500;
+}
+.enrollment-section .print-count svg { inline-size: 15px; }
 .sample-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
-  gap: 10px 16px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding-block: 10px;
 }
 .sample-card > .actions {
   grid-column: 2;
-  grid-row: 1 / span 2;
-  align-self: center;
-  flex-direction: column;
-  align-items: stretch;
+  grid-row: 1;
 }
 .sample-images, .prints { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-.sample-images { justify-content: start; }
-.sample-images .finger { width: 84px; height: 105px; }
+.sample-images {
+  grid-column: 1 / -1;
+  justify-content: start;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  min-inline-size: 0;
+}
+.sample-images .finger { flex: none; width: 52px; height: 65px; }
 .prints {
   margin-block-start: 14px;
   padding-block-start: 14px;

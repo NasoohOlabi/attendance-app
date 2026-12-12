@@ -57,6 +57,31 @@ export function createAshbalAccountStore(file, encryption, issuer = ASHBAL_ISSUE
   };
 }
 
+// Match Ashbal's five previous session dates. Local "absent" rows are undos,
+// so they are not evidence of a recorded absence.
+export function attendancePriors(records, owner, courseId, now = new Date()) {
+  const today = outboxDay(now);
+  const sessions = new Map();
+  for (const record of records) {
+    if (record.owner !== owner || record.courseId !== courseId || record.kind !== "present") continue;
+    const date = outboxDay(record.at);
+    if (!date || date === today || new Date(record.at) >= now) continue;
+    const [day, month, year] = date.split("/").map(Number);
+    const stamp = Date.UTC(year, month - 1, day);
+    if (!sessions.has(stamp)) sessions.set(stamp, new Set());
+    sessions.get(stamp).add(record.studentId);
+  }
+  const recent = [...sessions.keys()].sort((a, b) => b - a).slice(0, 5);
+  const counts = new Map();
+  for (const date of recent) {
+    for (const id of sessions.get(date)) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return id => {
+    const present = counts.get(id) || 0;
+    return (present + 1) / (present + 2);
+  };
+}
+
 export function createAttendanceStore(file) {
   async function read() {
     const raw = await readIfPresent(file);
