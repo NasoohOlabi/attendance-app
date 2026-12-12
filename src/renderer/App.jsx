@@ -73,6 +73,7 @@ function App() {
   const { attendance: state, lang, font, error, confirmation } = useAppState();
   const t = useTranslation();
   const [dashboard, setDashboard] = useState(false);
+  const [historyView, setHistoryView] = useState(null);
   const [dismissedUpdate, setDismissedUpdate] = useState(null);
   const [updating, setUpdating] = useState(false);
   const [selectingCourse, setSelectingCourse] = useState(false);
@@ -104,6 +105,7 @@ function App() {
   useShortcutKeys(screen === "ready" ? null : screen);
 
   async function navigate(target) {
+    setHistoryView(null);
     setDashboard(target === "dashboard");
     const leaving = target === "ready" || target === "dashboard";
     if (leaving && mode === "config" && state.canCloseSettings) {
@@ -127,6 +129,8 @@ function App() {
 
   const message = error || state.error;
   const courses = state.ashbal?.courses || [];
+  const history = screen === "dashboard" ? historyView : null;
+  const courseId = history ?? state.ashbal?.courseId;
   return (<>
     <div className="window-caption" aria-hidden="true" />
     <div className="app">
@@ -142,18 +146,26 @@ function App() {
             <label htmlFor="ashbal-course"><Text>Course</Text></label>
             <span className="course-field" data-hint="K">
               <select id="ashbal-course" aria-keyshortcuts="Control+K" className="input"
-                value={state.ashbal.courseId} disabled={selectingCourse || Boolean(state.enroll)}
+                value={courseId} disabled={selectingCourse || Boolean(state.enroll)}
                 onChange={async (event) => {
                   const id = event.target.value;
+                  if (screen === "dashboard" && (id === "" || id === "legacy")) {
+                    setHistoryView(id);
+                    return;
+                  }
+                  setHistoryView(null);
+                  if (id === state.ashbal.courseId) return;
                   setSelectingCourse(true);
                   try { await runAction(() => window.attendance.selectAshbalCourse(id), "Could not save the selected course."); }
                   finally { setSelectingCourse(false); }
                 }}>
-                <option value="">{t("Local attendance")}</option>
+                {screen === "dashboard" && <option value="">{t("Local attendance")}</option>}
+                {screen === "dashboard" && state.legacyDashboard?.length > 0 &&
+                  <option value="legacy">{t("Before course sync")}</option>}
                 {courses.map(({ id, name }) => <option key={id} dir="auto" value={id}>{name}</option>)}
               </select>
             </span>
-            {state.ashbal.canOpenAshbalCourse && <Button id="open-ashbal-course" shortcut={screen === "ready" ? "O" : undefined} variant="ghost" disabled={selectingCourse}
+            {history === null && state.ashbal.canOpenAshbalCourse && <Button id="open-ashbal-course" shortcut={screen === "ready" ? "O" : undefined} variant="ghost" disabled={selectingCourse}
               aria-label={t("Open course attendance in Ashbal")} title={t("Open course attendance in Ashbal")}
               onClick={() => runAction(() => window.attendance.openAshbalCourse(state.ashbal.courseId, state.ashbal.attendanceContext))}>
               <ExternalLink aria-hidden="true" />
@@ -162,9 +174,14 @@ function App() {
         {screen === "ready" && needsSync && <p className="detail" role="status">
           <Text>{state.ashbal.signingIn ? "Approve attendance sync in your browser." : "Reconnect Ashbal in Settings to enable sync."}</Text>
         </p>}
+        {screen === "ready" && state.localEnvironment !== "dev" && state.ashbal?.name && !courses.length &&
+          <p className="detail" role="status">
+            <Text>{state.ashbal.syncEnabled ? "No courses are available to this Ashbal account." : "Reconnect Ashbal in Settings to enable sync."}</Text>
+          </p>}
         {screen === "ready" && <AttendanceScreen state={state} />}
         {screen === "dashboard" && <DashboardScreen key={state.ashbal?.attendanceContext}
-          localDays={state.dashboard} courseId={state.ashbal?.courseId} context={state.ashbal?.attendanceContext}
+          localDays={history === "legacy" ? state.legacyDashboard : state.dashboard}
+          courseId={history === null ? state.ashbal?.courseId : undefined} context={state.ashbal?.attendanceContext}
           onClose={() => setDashboard(false)} />}
         {screen === "pending" && <EnrollmentScreen state={state} />}
         {screen === "prints" && <FingerprintsScreen detail={state.detail} canLink={Boolean(state.ashbal?.name)} />}

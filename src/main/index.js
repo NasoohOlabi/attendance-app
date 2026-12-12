@@ -166,7 +166,7 @@ function startCourseSync() {
     updateCourses: (courses, signal) => exclusive(async () => {
       signal.throwIfAborted();
       if (JSON.stringify(ashbalAccount.courses) === JSON.stringify(courses)) return;
-      const courseId = courses.some(({ id }) => id === ashbalAccount.courseId) ? ashbalAccount.courseId : undefined;
+      const courseId = selectedCourse(courses, ashbalAccount.courseId);
       const account = { ...ashbalAccount, courses, courseId };
       await accountStore.save(account, signal);
       signal.throwIfAborted();
@@ -195,15 +195,19 @@ async function recoverCourseMarks(store, owner, signal, resolveStudent) {
   if (!marks.length || signal.aborted) return;
   const config = currentConfig;
   const roster = await localStudents(config);
+  let lookupUnavailable = false;
   for (const mark of marks) {
     if (signal.aborted || switchingEnvironment || config !== currentConfig) return;
     const { id, name } = checkInIdentity(mark, roster);
     if (!id && mark.ashbalSync === "review") continue;
     let resolved = id;
     if (!id && name) {
-      if (!ashbalAccount.studentProfiles) continue;
-      resolved = await resolveStudent(mark.courseId, name);
-      if (resolved === undefined) return;
+      if (!ashbalAccount.studentProfiles || lookupUnavailable) continue;
+      resolved = await resolveStudent(mark.courseId, name).catch(() => undefined);
+      if (resolved === undefined) {
+        lookupUnavailable = true;
+        continue;
+      }
     }
     await exclusive(async () => {
       if (signal.aborted || switchingEnvironment || config !== currentConfig || owner !== accountOwner) return;
@@ -219,13 +223,18 @@ async function recoverCourseMarks(store, owner, signal, resolveStudent) {
   }
 }
 
+function selectedCourse(courses, preferred) {
+  return courses.find(({ id }) => id === preferred)?.id ?? courses[0]?.id;
+}
+
 async function setAccount(identity) {
   clearProfileLookup();
   attendanceContext += 1;
-  ashbalAccount = identity;
+  ashbalAccount = identity?.courses
+    ? { ...identity, courseId: selectedCourse(identity.courses, identity.courseId) } : identity;
   accountOwner = identity ? attendanceOwner(identity) : null;
   cached = {};
-  publish({ lastMatch: null, present: [], dashboard: [], scanFeedback: null });
+  publish({ lastMatch: null, present: [], dashboard: [], legacyDashboard: [], scanFeedback: null });
   await publishAttendance().catch(() => publish({ error: "Could not read local attendance." }));
 }
 
@@ -517,6 +526,8 @@ async function publishAttendance(now) {
   present = summary.present;
   publish({
     ...summary,
+    legacyDashboard: courseId
+      ? summarizeAttendance(records.filter(entry => !entry.courseId), owner, now).dashboard : [],
     ashbalUndoIssue: courseRecords.some((entry) =>
       entry.owner === owner && entry.kind === "absent" && entry.ashbalSync === "problem" && outboxDay(entry.at) === today),
   });
@@ -534,6 +545,8 @@ async function acceptPresent(student, at = new Date().toISOString()) {
   const id = canonicalPrintStudentId(student?.studentId);
   if (!id) return { op: "missing-id" };
   if (!accountOwner) throw new Error("Sign in with Ashbal to record attendance.");
+  if (!ashbalAccount.courseId) throw new Error(hasAshbalSync()
+    ? "No courses are available to this Ashbal account." : "Reconnect Ashbal in Settings to enable sync.");
   const syncCourse = ashbalAccount?.attendanceSync && ashbalAccount.courseId;
   const checkInStudentId = syncCourse && (canonicalAshbalStudentId(id) || canonicalAshbalStudentId(student.ashbalStudentId));
   await publishAttendance(new Date(at));
@@ -541,9 +554,9 @@ async function acceptPresent(student, at = new Date().toISOString()) {
   if (existing && !(checkInStudentId && !["pending", "synced", "unchanged"].includes(existing.ashbalSync))) {
     return { op: "already-present" };
   }
-  await recordAttendance(id, "present", at, student.studentName, ashbalAccount?.courseId ? {
+  await recordAttendance(id, "present", at, student.studentName, {
     checkInStudentId, needsAshbalLink: !checkInStudentId,
-  } : undefined);
+  });
   return { op: "update" };
 }
 
@@ -559,7 +572,7 @@ async function acceptAbsent(input) {
 }
 
 function markDetail(plan) {
-  if (plan.op === "update") return "Attendance saved on this device.";
+  if (plan.op === "update") return "Attendance recorded.";
   if (plan.op === "already-present") return "Already here today.";
   if (plan.op === "missing-id") return "This student has no ID.";
   return plan.error || "";
@@ -1574,9 +1587,7 @@ function registerIpc() {
           throw new Error("Choose the same Ashbal account you use in this app.");
         }
         const selected = ashbalAccount?.courseId;
-        const keepLocal = ashbalAccount?.courses?.length && !selected;
-        const courseId = keepLocal ? undefined :
-          identity.courses.find(({ id }) => id === selected)?.id ?? identity.courses[0]?.id;
+        const courseId = selectedCourse(identity.courses, selected);
         const account = courseId ? { ...identity, courseId } : identity;
         try { await accountStore.save(account, attempt.signal); }
         catch { throw new Error("Could not save the Ashbal account on this device."); }
@@ -1602,10 +1613,10 @@ function registerIpc() {
         if (!ashbalAccount || state.phase !== "ready" || pending || collecting) {
           return { ok: false, error: "Finish the current scan before changing courses." };
         }
-        if (courseId && !ashbalAccount.courses?.some(({ id }) => id === courseId)) {
+        if (!ashbalAccount.courses?.some(({ id }) => id === courseId)) {
           return { ok: false, error: "Choose an Ashbal course." };
         }
-        const account = { ...ashbalAccount, courseId: courseId || undefined };
+        const account = { ...ashbalAccount, courseId };
         await accountStore.save(account);
         await setAccount(account);
         publishAccount();
