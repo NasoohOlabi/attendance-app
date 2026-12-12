@@ -1,4 +1,5 @@
 import { Check, Circle, CircleAlert, Fingerprint, Image, Radio, RotateCw } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import { Button, Card, Text } from "../ui.tsx";
 import { askConfirm, runAction, useTranslation } from "../state.js";
 import { presentTrace } from "../view.ts";
@@ -31,7 +32,12 @@ export function Today({ names, context, undoIssue }) {
   const t = useTranslation();
   const people = (Array.isArray(names) ? names : [])
     .map((item) => typeof item === "string" ? { name: item, studentId: "" } : item)
-    .filter((item) => item?.name || item?.studentId);
+    .filter((item) => item?.name || item?.studentId)
+    .reverse();
+  const list = useRef(null);
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+  }, [people[0]?.studentId]);
 
   return (
     <Card as="aside" id="today" className="today" aria-label={t("Here today")}>
@@ -42,14 +48,14 @@ export function Today({ names, context, undoIssue }) {
       {undoIssue && <p className="detail" role="status"><Text>Ashbal did not accept an undo.</Text></p>}
       {people.length === 0 ? <p id="today-empty" className="empty">
         {t(Array.isArray(names) ? "No one yet" : "Loading attendance")}
-      </p> : <ol id="today-list" className="today-list" aria-keyshortcuts={people.length > 1 ? "Control+T" : undefined}>
+      </p> : <ol ref={list} id="today-list" className="today-list" aria-keyshortcuts={people.length > 1 ? "Control+T" : undefined}>
         {people.map((person, index) => (
           <li key={person.studentId || person.rowNumber || index}>
-            <span className="today-name" dir="auto">{person.name || t("Student")}</span>
+            <span className="today-name"><bdi dir="auto">{person.name || t("Student")}</bdi></span>
             <span className="today-time" dir="ltr">{person.time}</span>
             {syncLabels[person.ashbalSync] &&
               <span className="today-sync detail">{t(syncLabels[person.ashbalSync])}</span>}
-            <Button variant="ghost" className="today-undo" shortcut={index === people.length - 1 ? "Z" : undefined}
+            <Button variant="ghost" className="today-undo" shortcut={index === 0 ? "Z" : undefined}
               onClick={() => undo(person, context)}><Text>Undo</Text></Button>
           </li>
         ))}

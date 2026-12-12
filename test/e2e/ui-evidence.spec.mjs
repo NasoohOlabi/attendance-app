@@ -8,11 +8,14 @@ test.describe("long attendance lists", () => {
   const owner = attendanceOwner({ issuer: ASHBAL_ISSUER, sub: "test-account" });
   const courseId = "acedf504-8b5a-4546-b683-9e2955a4decd";
   const roster = Array.from({ length: 25 }, (_, i) => ({
-    studentId: `bouty:${i + 1}`, studentName: `Student ${i + 1}`,
+    studentId: `bouty:${i + 1}`, studentName: i === 24 ? "أحمد عبد الرحمن مثال" : `Student ${i + 1}`,
   }));
   test.use({ fixtureOptions: { courses: [{ id: courseId, name: "Dawn" }], seed: {
     students: Object.fromEntries(roster.map(student => [student.studentId, student])),
-    attendance: roster.map(student => ({ ...student, owner, courseId, kind: "present", at: "2026-10-12T12:00:00.000Z" })),
+    attendance: roster.map((student, i) => ({
+      ...student, owner, courseId, kind: "present", ashbalSync: "synced",
+      at: `2026-10-12T12:${String(i).padStart(2, "0")}:00.000Z`,
+    })),
     templates: {},
   } } });
 
@@ -32,6 +35,24 @@ test.describe("long attendance lists", () => {
         await page.screenshot({ path: testInfo.outputPath(`${lang}-scrollbars-${width}.png`), animations: "disabled" });
         const results = page.locator("#manual-list");
         const today = page.locator("#today-list");
+        const latest = today.locator("li").first();
+        await expect(latest.locator(".today-name")).toHaveText("أحمد عبد الرحمن مثال");
+        await expect(latest.locator(".today-time")).toHaveText("15:24");
+        const layout = await latest.evaluate(row => {
+          const time = row.querySelector(".today-time");
+          const text = document.createRange();
+          text.selectNodeContents(time);
+          const clock = time.getBoundingClientRect();
+          const name = row.querySelector(".today-name").getBoundingClientRect();
+          const undo = row.querySelector(".today-undo").getBoundingClientRect();
+          return {
+            timeFits: Math.abs(clock.width - text.getBoundingClientRect().width) < 1,
+            timeRight: clock.left > name.right,
+            sameRow: Math.abs(clock.y + clock.height / 2 - (name.y + name.height / 2)) < 1,
+            undoLeft: undo.right < name.left,
+          };
+        });
+        expect(layout).toEqual({ timeFits: true, timeRight: true, sameRow: true, undoLeft: lang === "ar" });
         for (const list of [results, today]) {
           expect(await list.evaluate(el => el.scrollHeight > el.clientHeight && el.clientHeight >= 80)).toBe(true);
         }
@@ -44,6 +65,15 @@ test.describe("long attendance lists", () => {
         await results.locator("button").first().focus();
       }
     }
+
+    const today = page.locator("#today-list");
+    await today.evaluate(list => { list.scrollTop = list.scrollHeight; });
+    expect(await today.evaluate(list => list.scrollTop)).toBeGreaterThan(0);
+    await app.seedPrint("bouty:26", "New Arrival");
+    app.enqueue({ matchSid: "s-bouty-26", score: 18 });
+    await expect(today.locator(".today-name").first()).toHaveText("New Arrival");
+    await expect(today.locator(".today-undo").first()).toHaveAttribute("aria-keyshortcuts", "Control+Z");
+    expect(await today.evaluate(list => list.scrollTop)).toBe(0);
   });
 });
 
@@ -209,6 +239,7 @@ test.describe("keyboard navigation", () => {
     }
     const undo = page.locator(".today-undo");
     await expect(undo).toHaveCount(2);
+    await expect(page.locator(".today-name")).toHaveText(["Another Student", "Website Student"]);
     for (const language of ["en", "ar"]) {
       await page.keyboard.press("Control+4");
       await page.locator("#settings-language").selectOption(language);
@@ -222,8 +253,8 @@ test.describe("keyboard navigation", () => {
       await expect.poll(() => badge(field)).toBe("none");
       await page.keyboard.down("Control");
       await expect.poll(() => badge(field)).toContain('"F"');
-      expect(await badge(undo.first())).toBe("none");
-      expect(await badge(undo.last())).toContain('"Z"');
+      expect(await badge(undo.first())).toContain('"Z"');
+      expect(await badge(undo.last())).toBe("none");
       expect(await search.boundingBox()).toEqual(bounds);
       await page.screenshot({ path: testInfo.outputPath(`shortcuts-${language}.png`), animations: "disabled" });
       await page.keyboard.up("Control");
@@ -242,8 +273,9 @@ test.describe("keyboard navigation", () => {
     await page.keyboard.press("ArrowDown");
     await expect(undo.last()).toBeFocused();
     await page.keyboard.press("ArrowUp");
+    await expect(undo.first()).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.locator("#confirm-name")).toHaveText("Website Student");
+    await expect(page.locator("#confirm-name")).toHaveText("Another Student");
     await page.keyboard.press("Escape");
     await expect(page.locator("#confirm")).toBeHidden();
     await page.keyboard.press("Control+z");
