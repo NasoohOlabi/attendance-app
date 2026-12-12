@@ -193,7 +193,7 @@ async function setAccount(identity) {
   ashbalAccount = identity;
   accountOwner = identity ? attendanceOwner(identity) : null;
   cached = {};
-  publish({ lastMatch: null, present: [], dashboard: [] });
+  publish({ lastMatch: null, present: [], dashboard: [], scanFeedback: null });
   await publishAttendance().catch(() => publish({ error: "Could not read local attendance." }));
 }
 
@@ -628,7 +628,8 @@ function pushTrace(event, gen) {
   const trace = appendScanTrace(state.trace || [], event);
   const text = trace.at(-1) || "";
   if (text && text !== (state.trace || []).at(-1)) console.log(text);
-  publish({ trace }, gen);
+  // Keep the result through the retry pause, then clear it before the next scan.
+  publish({ trace, scanFeedback: event.type === "next" ? state.scanFeedback : null }, gen);
 }
 
 function noteScannerLine(line, gen) {
@@ -678,6 +679,7 @@ async function handleCapture(config, result, body, gen, scanImage) {
         phase: onPicker ? "pending" : "ready",
         headline: onPicker ? "New fingerprint" : "Place a finger",
         detail: onPicker ? chooseDetail(count) : keptDetail(count),
+        scanFeedback: "kept",
         enroll: enrollView(),
         ...publishedImages(scanImage),
         error: "",
@@ -716,6 +718,7 @@ async function handleCapture(config, result, body, gen, scanImage) {
         scanImage,
         scanImages: [],
         error: plan.error || (plan.op === "missing-id" ? extra : ""),
+        scanFeedback: plan.op === "update" || plan.op === "already-present" ? "matched" : null,
         present,
       },
       gen,
@@ -880,6 +883,7 @@ async function startLoop() {
   const previous = loopDone;
   const gen = advanceScannerGeneration();
   const dropGallery = batchImages.length > 0;
+  publish({ trace: [], scanFeedback: null }, gen);
   batch = [];
   collecting = false;
   clearBatchImages();
@@ -1050,6 +1054,7 @@ async function rescanCapture() {
     phase: "ready",
     headline: "Place a finger",
     detail: collecting ? keptDetail(batch.length) : "Listening",
+    scanFeedback: null,
     ...publishedImages(""),
     error: "",
     enroll: enrollView(),
@@ -1072,6 +1077,7 @@ async function discardScans() {
     phase: "ready",
     headline: "Place a finger",
     detail: "Listening",
+    scanFeedback: null,
     error: "",
     enroll: null,
     scanImage: "",
@@ -1162,6 +1168,7 @@ async function assignStudent(student) {
   clearBatchImages();
   publishStudentMatch(draft, draft.capturedAt, {
     ...linked,
+    scanFeedback: "saved",
     detail,
     error: "",
     enroll: null,

@@ -36,6 +36,34 @@ public static class CaptionHitTest {
   }
 });
 
+test("reader animation follows scanner readiness, contact and successful capture", async ({ app }, testInfo) => {
+  const { page } = app;
+  await app.seedPrint();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const reader = page.locator("#place");
+  const digit = reader.locator(".digit");
+  await expect(reader).toHaveAttribute("data-cue", "now");
+  await expect(digit).toHaveCSS("animation-duration", "2.8s");
+  await expect(reader.locator("#place-label")).toHaveCSS("animation-name", "none");
+  await reader.screenshot({ path: testInfo.outputPath("reader-ready.png") });
+
+  app.enqueue({ matchSid: "s-00-00-000-005", hangMs: 1800 });
+  await expect(reader).toHaveAttribute("data-cue", "hold");
+  await expect(digit).toHaveCSS("animation-name", "none");
+  await expect(reader.locator(".contact")).toHaveCSS("opacity", "1");
+  await reader.screenshot({ path: testInfo.outputPath("reader-hold.png") });
+  await expect(reader).toHaveAttribute("data-complete", "matched");
+  await expect(reader.locator(".scan-success")).toBeVisible();
+  await reader.screenshot({ path: testInfo.outputPath("reader-match.png"), animations: "disabled" });
+
+  await expect(reader).toHaveAttribute("data-cue", "now");
+  app.enqueue({ exitCode: 2, error: "timeout", events: [] });
+  await expect(reader).toHaveAttribute("data-cue", "wait");
+  await expect(reader.locator(".contact")).toHaveCSS("opacity", "0");
+  await expect(reader.locator(".scan-success")).toHaveCount(0);
+  await reader.screenshot({ path: testInfo.outputPath("reader-wait.png") });
+});
+
 test("reduced motion parks the ready finger cue", async ({ app }) => {
   await expect(app.page.locator("#place")).toHaveAttribute("data-cue", "now");
   await app.page.emulateMedia({ reducedMotion: "reduce" });
@@ -44,5 +72,6 @@ test("reduced motion parks the ready finger cue", async ({ app }) => {
     transform: getComputedStyle(digit).transform,
   }));
   expect(cue.animation).toBe("none");
-  expect(cue.transform).not.toBe("none");
+  expect(cue.transform).toBe("matrix(1, 0, 0, 1, 0, 0)");
+  await expect(app.page.locator("#place .contact")).toHaveCSS("opacity", "1");
 });

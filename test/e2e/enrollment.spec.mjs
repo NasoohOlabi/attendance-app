@@ -109,10 +109,34 @@ test("a second assignment adds a print and keeps the first", async ({ app }) => 
   expect((await app.index()).students[studentId].templateFile).toBe("s-00-00-000-005.txt");
 });
 
+test("the reader keeps five checked samples in one row in both languages", async ({ app }, testInfo) => {
+  const { page } = app;
+  await captureUnknown(app);
+  await addScans(app, ["second", "third", "fourth", "fifth"]);
+  await expect(page.locator("#place")).toHaveAttribute("data-cue", "now");
+  for (const language of ["en", "ar"]) {
+    if (language === "ar") {
+      await page.locator("#settings").click();
+      await page.locator("#settings-language").selectOption(language);
+      await page.locator("#cancel").click();
+      await app.electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 680));
+      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(900);
+    }
+    const samples = page.locator("#prints-ready .scan-sample");
+    await expect(samples.locator("svg")).toHaveCount(5);
+    const tops = await samples.evaluateAll((items) => items.map((item) => item.offsetTop));
+    expect(new Set(tops).size).toBe(1);
+    await expect(page.locator("#enroll-done")).toBeInViewport({ ratio: 1 });
+    await page.locator(".scanner-card").screenshot({ path: testInfo.outputPath(`reader-five-${language}.png`) });
+  }
+});
+
 test("Done saves three kept scans as separate files locally", async ({ app }) => {
   await app.ready();
   await captureUnknown(app, "primary");
   await addScans(app, ["extra-one", "extra-two"]);
+  await expect(app.page.locator("#prints-ready .scan-sample svg")).toHaveCount(3);
+  await expect(app.page.locator("#place")).toHaveAttribute("data-complete", "kept");
   await app.page.locator("#enroll-done").click();
   await expect(app.page.locator("#pending")).toBeVisible();
   await chooseStudent(app);
