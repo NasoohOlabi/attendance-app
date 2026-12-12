@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { currentLang, currentFont, setLang, setFont, translate } from "./i18n.js";
+import { currentLang, currentFont, setLang, setFont, translate } from "./i18n.ts";
 
 const listeners = new Set();
 let snapshot = {

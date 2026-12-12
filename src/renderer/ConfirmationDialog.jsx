@@ -1,7 +1,7 @@
 import { Fragment, useRef } from "react";
-import { profileFieldLabel, profileFieldValue } from "./i18n.js";
+import { profileFieldLabel, profileFieldValue } from "./i18n.ts";
 import { closeConfirm, useTranslation } from "./state.js";
-import { AlertDialog, Button, Confirmation } from "./ui.jsx";
+import { AlertDialog, Button, Confirmation } from "./ui.tsx";
 
 export function ConfirmationDialog({ request }) {
   const t = useTranslation();

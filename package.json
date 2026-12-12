@@ -23,7 +23,8 @@
     "lint": "node scripts/security-lint.mjs",
     "lint:history": "node scripts/security-lint.mjs --history HEAD",
     "setup:hooks": "node scripts/install-hooks.mjs",
-    "test": "node --test test/core.test.mjs test/integration/*.test.mjs",
+    "typecheck": "tsc",
+    "test": "node --experimental-strip-types --test test/core.test.mjs test/integration/*.test.mjs",
     "test:e2e": "node scripts/test-e2e.mjs",
     "benchmark": "node scripts/performance/benchmark.mjs",
     "verify:release": "node scripts/verify-release.mjs",
@@ -44,6 +45,7 @@
     "@playwright/test": "1.64.0",
     "@radix-ui/react-alert-dialog": "^1.2.1",
     "@radix-ui/react-slot": "^1.5.0",
+    "@types/react": "^19",
     "@vitejs/plugin-react": "4",
     "electron": "44.9.1",
     "electron-builder": "26.18.0",
@@ -51,6 +53,7 @@
     "lucide-react": "^1.83.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "typescript": "5.9.3",
     "vite": "6.4.5"
   },
   "overrides": {

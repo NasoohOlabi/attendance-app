@@ -2,23 +2,35 @@
 // Radix registry (https://ui.shadcn.com), styled with the desktop app's CSS tokens.
 import { Slot } from "@radix-ui/react-slot";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
+import type { ComponentProps, MouseEventHandler, ReactNode } from "react";
 import { useTranslation } from "./state.js";
 
-export function Button({ asChild = false, variant = "secondary", className = "", ...props }) {
+type ButtonProps = ComponentProps<"button"> & {
+  asChild?: boolean;
+  variant?: "primary" | "secondary" | "danger" | "ghost";
+};
+
+export function Button({ asChild = false, variant = "secondary", className = "", ...props }: ButtonProps) {
   const Component = asChild ? Slot : "button";
   return <Component data-slot="button" className={`button ${variant} ${className}`}
     {...(!asChild && { type: "button" })} {...props} />;
 }
 
-export function Input({ className = "", ...props }) {
+export function Input({ className = "", ...props }: ComponentProps<"input">) {
   return <input data-slot="input" className={`input ${className}`} {...props} />;
 }
 
-export function Card({ as: Component = "div", className = "", ...props }) {
+type CardProps = ComponentProps<"div"> & { as?: "article" | "aside" | "div" | "section" };
+
+export function Card({ as: Component = "div", className = "", ...props }: CardProps) {
   return <Component data-slot="card" className={`card ${className}`} {...props} />;
 }
 
-export function Confirmation({ children, onDismiss, ...props }) {
+type ConfirmationProps = ComponentProps<typeof AlertDialog.Root> & {
+  onDismiss?: MouseEventHandler<HTMLDivElement>;
+};
+
+export function Confirmation({ children, onDismiss, ...props }: ConfirmationProps) {
   return <AlertDialog.Root {...props}>
     <AlertDialog.Portal>
       <AlertDialog.Overlay className="confirm-overlay" onClick={onDismiss} />
@@ -29,12 +41,19 @@ export function Confirmation({ children, onDismiss, ...props }) {
 
 export { AlertDialog };
 
-export function Text({ children }) {
+export function Text({ children }: { children: string }) {
   const t = useTranslation();
   return <span data-i18n={children}>{t(children)}</span>;
 }
 
-export function PageHeading({ title, detail, action, children }) {
+type PageHeadingProps = {
+  title: string;
+  detail?: string;
+  action?: ReactNode;
+  children?: ReactNode;
+};
+
+export function PageHeading({ title, detail, action, children }: PageHeadingProps) {
   const t = useTranslation();
   return <div className="page-heading">
     <div>
@@ -46,13 +65,18 @@ export function PageHeading({ title, detail, action, children }) {
   </div>;
 }
 
-export function SearchInput({ id, ...props }) {
+export function SearchInput({ id, ...props }: ComponentProps<"input"> & { id: string }) {
   const t = useTranslation();
   return <Input id={id} type="search" aria-keyshortcuts="Control+F"
     placeholder={t("Type a name")} autoComplete="off" {...props} />;
 }
 
-export function StudentLabel({ student, count = 0 }) {
+type StudentLabelProps = {
+  student: { studentName?: string | null };
+  count?: number;
+};
+
+export function StudentLabel({ student, count = 0 }: StudentLabelProps) {
   const t = useTranslation();
   return <span className="student-label">
     <span dir="auto">{student.studentName || t("Student")}</span>

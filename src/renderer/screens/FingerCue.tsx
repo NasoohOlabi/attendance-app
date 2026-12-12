@@ -1,5 +1,11 @@
-import { Text } from "../ui.jsx";
-import { fingerCue } from "../view.js";
+import { Text } from "../ui.tsx";
+import { fingerCue } from "../view.ts";
+
+type ScanFeedback = "kept" | "matched" | "saved";
+type FingerCueProps = {
+  trace: unknown;
+  feedback?: ScanFeedback | null;
+};
 
 const prompts = {
   wait: ["Waiting", "One moment"],
@@ -8,7 +14,7 @@ const prompts = {
   kept: ["Complete", "Scan kept"],
   matched: ["Complete", "Matched"],
   saved: ["Complete", "Fingerprint saved"],
-};
+} satisfies Record<ReturnType<typeof fingerCue> | ScanFeedback, [status: string, instruction: string]>;
 
 function Reader() {
   return (
@@ -86,7 +92,7 @@ function Success() {
   </svg>;
 }
 
-export function FingerCue({ trace, feedback }) {
+export function FingerCue({ trace, feedback }: FingerCueProps) {
   const cue = fingerCue(trace);
   const completed = cue === "wait" ? feedback : undefined;
   const [status, prompt] = prompts[completed || cue];

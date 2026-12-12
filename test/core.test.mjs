@@ -9,8 +9,8 @@ import { appendAppLog, appLogFile, appLogLine } from "../src/log.mjs";
 import { updaterErrorDetails, updaterInfoDetails, updaterShouldOffer } from "../src/update.mjs";
 import { attendanceTrend } from "../src/trend.mjs";
 import { attendanceCellUpdate, createGoogle, describeApiFailure, explainApiFailure, isOfflineError, sheetOfflineNote } from "../src/google.mjs";
-import { translate } from "../src/renderer/i18n.js";
-import { fingerCue, presentTrace, screenForPhase } from "../src/renderer/view.js";
+import { translate } from "../src/renderer/i18n.ts";
+import { fingerCue, presentTrace, screenForPhase } from "../src/renderer/view.ts";
 import { appendScanTrace, beginScanAttempt, captureKillDelay, formatCommand, identifyArgs, interpretIdentify, interpretScan, mergeCapturedFiles, nextCapture, planScanRetry, scanArgs, SCAN_OUTAGE_MESSAGE, SCAN_RETRY_PAUSE_MS } from "../src/scan.mjs";
 import {
   buildRoster,
