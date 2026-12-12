@@ -42,7 +42,7 @@ export function DashboardScreen({ localDays = [], courseId, context, onClose }) 
     <section id="dashboard-view" className="screen">
       <PageHeading title="Attendance trends" detail={courseId ? "Attendance from Ashbal" : "Recorded on this device"}
         action={<div className="actions">
-          {courseId && <Button id="open-ashbal-reports"
+          {courseId && <Button id="open-ashbal-reports" shortcut="O"
             onClick={() => runAction(() => window.attendance.openAshbalReports(courseId, context))}>
             <ExternalLink aria-hidden="true" /><Text>Reports in Ashbal</Text>
           </Button>}
@@ -50,7 +50,7 @@ export function DashboardScreen({ localDays = [], courseId, context, onClose }) 
         </div>} />
       {unavailable && <div className="actions">
         {days.length > 0 && <p className="detail" role="status"><Text>Showing the last Ashbal totals.</Text></p>}
-        <Button id="reload-ashbal-dashboard" onClick={() => {
+        <Button id="reload-ashbal-dashboard" shortcut="R" onClick={() => {
           setSite((current) => ({ ...current, status: "loading" }));
           setAttempt((current) => current + 1);
         }}><Text>Try again</Text></Button>

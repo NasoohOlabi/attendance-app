@@ -135,6 +135,88 @@ test("fingerprint rows scroll at the minimum desktop width", async ({ app }, tes
 test.describe("keyboard navigation", () => {
   test.use({ fixtureOptions: { signedIn: false } });
 
+  test("holding Ctrl reveals available shortcuts and protects editing and confirmations", async ({ app }, testInfo) => {
+    const { page } = app;
+    const search = page.locator("#manual-search");
+    const badge = (locator) => locator.evaluate(el => getComputedStyle(el, "::after").content);
+    const field = page.locator('[data-hint="F"]');
+    await page.keyboard.press("Control+4");
+    await expect(page.locator("#config")).toBeVisible();
+    await page.keyboard.press("Control+l");
+    await expect(page.locator("#ashbal-name")).toHaveText("Ashbal Example");
+    await page.keyboard.press("Control+1");
+    await expect(page.locator("#ashbal-course")).toHaveValue("dawn");
+    await page.keyboard.press("Control+k");
+    await expect(page.locator("#ashbal-course")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#ashbal-course")).toHaveValue("evening");
+    for (const name of ["Website Student", "Another Student"]) {
+      await page.keyboard.press("Control+f");
+      await search.fill(name);
+      const choice = page.locator("#manual-list").getByRole("button", { name });
+      await expect(choice).toBeVisible();
+      await page.keyboard.press("ArrowDown");
+      await expect(choice).toBeFocused();
+      await page.keyboard.press("Enter");
+      await page.locator("#confirm-ok").click();
+      await expect(page.locator("#today-list")).toContainText(name);
+    }
+    const undo = page.locator(".today-undo");
+    await expect(undo).toHaveCount(2);
+    for (const language of ["en", "ar"]) {
+      await page.keyboard.press("Control+4");
+      await page.locator("#settings-language").selectOption(language);
+      await page.keyboard.press("Control+1");
+      await expect(search).toBeVisible();
+      if (language === "ar") {
+        await app.electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 680));
+        await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(900);
+      }
+      const bounds = await search.boundingBox();
+      await expect.poll(() => badge(field)).toBe("none");
+      await page.keyboard.down("Control");
+      await expect.poll(() => badge(field)).toContain('"F"');
+      expect(await badge(undo.first())).toBe("none");
+      expect(await badge(undo.last())).toContain('"Z"');
+      expect(await search.boundingBox()).toEqual(bounds);
+      await page.screenshot({ path: testInfo.outputPath(`shortcuts-${language}.png`), animations: "disabled" });
+      await page.keyboard.up("Control");
+      await expect.poll(() => badge(field)).toBe("none");
+    }
+    await page.keyboard.press("Control+f");
+    await page.keyboard.type("abc");
+    await page.keyboard.press("Control+z");
+    await expect(search).toHaveValue("");
+    await expect(page.locator("#confirm")).toBeHidden();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+t");
+    await expect(undo.first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(undo.last()).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#confirm-name")).toHaveText("Website Student");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#confirm")).toBeHidden();
+    await page.keyboard.press("Control+z");
+    await expect(page.locator("#confirm-name")).toHaveText("Another Student");
+    await page.keyboard.press("Control+2");
+    await expect(page.locator("#confirm")).toBeVisible();
+    await page.locator("#confirm-ok").click();
+    await expect(undo).toHaveCount(1);
+    await expect(page.locator("#today-list")).toContainText("Website Student");
+    await page.keyboard.press("Control+2");
+    await expect(page.locator("#dashboard-view")).toBeVisible();
+    await page.keyboard.press("Control+3");
+    await expect(page.locator("#prints-search")).toBeVisible();
+    await page.keyboard.down("Control");
+    await expect.poll(() => badge(field)).toContain('"F"');
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await expect.poll(() => badge(field)).toBe("none");
+    await page.keyboard.up("Control");
+  });
+
   test("keyboard shortcuts open settings and focus the current search", async ({ app }, testInfo) => {
     const page = app.page;
     await page.locator("#attendance").focus();

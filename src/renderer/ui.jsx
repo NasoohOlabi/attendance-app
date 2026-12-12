@@ -4,9 +4,11 @@ import { Slot } from "@radix-ui/react-slot";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import { useTranslation } from "./state.js";
 
-export function Button({ asChild = false, variant = "secondary", className = "", ...props }) {
+export function Button({ asChild = false, variant = "secondary", className = "", shortcut, shortcutAlias, ...props }) {
   const Component = asChild ? Slot : "button";
+  const keys = shortcut && [shortcut, shortcutAlias].filter(Boolean).map(key => `Control+${key}`).join(" ");
   return <Component data-slot="button" className={`button ${variant} ${className}`}
+    data-hint={shortcut} aria-keyshortcuts={keys}
     {...(!asChild && { type: "button" })} {...props} />;
 }
 
@@ -48,8 +50,10 @@ export function PageHeading({ title, detail, action, children }) {
 
 export function SearchInput({ id, ...props }) {
   const t = useTranslation();
-  return <Input id={id} type="search" aria-keyshortcuts="Control+F"
-    placeholder={t("Type a name")} autoComplete="off" {...props} />;
+  return <span data-hint="F">
+    <Input id={id} type="search" aria-keyshortcuts="Control+F"
+      placeholder={t("Type a name")} autoComplete="off" {...props} />
+  </span>;
 }
 
 export function StudentLabel({ student, count = 0 }) {

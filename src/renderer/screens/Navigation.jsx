@@ -3,18 +3,19 @@ import { Button, Text } from "../ui.jsx";
 
 export function Navigation({ screen, linking, dashboardDisabled, onNavigate, update, onUpdate }) {
   const items = [
-    ["ready", "attendance", "Attendance", ScanLine],
-    ["dashboard", "dashboard", "Dashboard", ChartNoAxesColumn],
-    ["prints", "prints-nav", "Fingerprints", Fingerprint],
-    ["config", "settings", "Settings", Settings],
+    ["ready", "attendance", "Attendance", ScanLine, "1"],
+    ["dashboard", "dashboard", "Dashboard", ChartNoAxesColumn, "2"],
+    ["prints", "prints-nav", "Fingerprints", Fingerprint, "3"],
+    ["config", "settings", "Settings", Settings, "4"],
   ];
   return <header className="sidebar">
     <div className="brand"><img src="./icon.svg" alt="" /><Text>Masjid Attendance</Text></div>
     <nav className="navigation">
-      {items.map(([target, id, name, Icon]) => <Button key={id} id={id} variant="ghost" className="nav-link"
+      {items.map(([target, id, name, Icon, key]) => <Button key={id} id={id} variant="ghost" className="nav-link"
         disabled={(target === "config" && linking) || (target === "dashboard" && dashboardDisabled)}
         aria-current={screen === target || (screen === "pending" && target === "ready") ? "page" : undefined}
-        aria-keyshortcuts={target === "config" ? "Control+," : undefined} onClick={() => onNavigate(target)}>
+        shortcut={target === "ready" && dashboardDisabled ? undefined : key} shortcutAlias={target === "config" ? "," : undefined}
+        onClick={() => onNavigate(target)}>
         <Icon aria-hidden="true" />
         <Text>{name}</Text>
       </Button>)}

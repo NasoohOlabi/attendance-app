@@ -30,6 +30,7 @@
     "fingerprints back up after a Sheets outage without duplicating on restart",
     "fragmented UTF-8 scanner output still identifies an Arabic roster name",
     "keyboard shortcuts open settings and focus the current search",
+    "holding Ctrl reveals available shortcuts and protects editing and confirmations",
     "language direction and choice survive switching and restart",
     "local attendance stays with the Ashbal account that recorded it",
     "populated screens show a matched student and local attendance",

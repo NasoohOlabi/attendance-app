@@ -33,27 +33,59 @@ export async function discardScans() {
   })) await runAction(() => window.attendance.discardScans(), "Close the app and open it again, then cancel.");
 }
 
+function moveBetweenRows(event) {
+  const active = event.target;
+  const inToday = active.matches(".today-undo");
+  if (!inToday && !active.matches('input[type="search"], button.student-row')) return;
+  const selector = inToday ? ".today-undo" : 'input[type="search"], button.student-row:enabled';
+  const items = Array.from(active.closest(".screen").querySelectorAll(selector));
+  const next = items[items.indexOf(active) + (event.key === "ArrowDown" ? 1 : -1)];
+  if (!next) return;
+  event.preventDefault();
+  next.focus();
+}
+
 export function useShortcutKeys(screen, cancelManual) {
   useEffect(() => {
     if (!screen) return;
+    let timer;
+    function hideHints() {
+      clearTimeout(timer);
+      delete document.documentElement.dataset.showHints;
+    }
+    function onKeyUp(event) {
+      if (!event.ctrlKey || event.key === "Control") hideHints();
+    }
     function onKey(event) {
-      if (event.defaultPrevented || event.isComposing || event.repeat ||
+      if (event.repeat) return;
+      hideHints();
+      if (event.defaultPrevented || event.isComposing ||
           document.querySelector("#confirm, dialog[open], #update-dialog")) return;
       if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
-        const id = { pending: "search", prints: "prints-search", ready: "manual-search" }[screen];
-        const input = id && document.getElementById(id);
-        if ((event.code === "KeyF" || event.key.toLowerCase() === "f") && input && !input.disabled) {
-          event.preventDefault();
-          input.focus();
-          input.select();
-        } else if (event.code === "Comma" || event.key === ",") {
-          const settings = document.getElementById("settings");
-          if (!settings.disabled) {
-            event.preventDefault();
-            settings.click();
-          }
+        if (event.key === "Control") {
+          // Avoid flashing hints during quick chords like copy and paste.
+          timer = setTimeout(() => { document.documentElement.dataset.showHints = ""; }, 160);
+          return;
         }
-      } else if (event.key === "Escape" && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+        // Physical keys keep the same shortcuts on an Arabic keyboard layout.
+        const key = event.code === "Comma" ? "," : event.code.replace(/^(Key|Digit)/, "") || event.key.toUpperCase();
+        if (key === "Z" && document.activeElement.matches("input, textarea, [contenteditable]")) return;
+        const target = Array.from(document.querySelectorAll("[aria-keyshortcuts]")).find((element) =>
+          element.ariaKeyShortcuts.split(" ").includes(`Control+${key}`) &&
+          !element.matches(":disabled, [aria-current]") && element.checkVisibility());
+        if (!target) return;
+        event.preventDefault();
+        if (target instanceof HTMLOListElement) {
+          target.querySelector("button")?.focus();
+          return;
+        }
+        target.focus();
+        if (target instanceof HTMLInputElement) target.select();
+        else if (target instanceof HTMLSelectElement) target.showPicker();
+        else if (target instanceof HTMLButtonElement) target.click();
+      } else if (!event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") moveBetweenRows(event);
+        if (event.key !== "Escape") return;
         if (screen === "ready" && cancelManual?.()) {
           event.preventDefault();
           document.getElementById("manual-search").focus();
@@ -68,6 +100,15 @@ export function useShortcutKeys(screen, cancelManual) {
       }
     }
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", hideHints);
+    document.addEventListener("visibilitychange", hideHints);
+    return () => {
+      hideHints();
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", hideHints);
+      document.removeEventListener("visibilitychange", hideHints);
+    };
   }, [screen, cancelManual]);
 }

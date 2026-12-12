@@ -32,13 +32,32 @@ Use one live `bun dev` session at a time. It binds port `5174`, shares the insta
 - Keep the finger cue, scan activity, and today's marks together on Attendance. Show the student's name and time when a scan matches. Use a generic student label when a name is missing. Keep student identifiers internal across screens and dialogs. The log stacks under the cue at narrow widths. Center the enrollment, Fingerprints, and Settings columns at up to 760px, with Browse next to its path field.
 - Keep the current navigation item selected. Selecting Attendance returns to the finger screen. Preserve visible keyboard focus and check English and Arabic layouts at the default and minimum window widths. Verify the target control is in view before taking a screenshot.
 
+## Keyboard shortcuts
+
+Hold Ctrl briefly to reveal available keys. Release Ctrl to hide them. A quick chord works immediately. Use the same physical keys with Arabic and English keyboards.
+
+| With Ctrl | Action |
+| --- | --- |
+| 1, 2, 3, 4 | Attendance, Dashboard, Fingerprints, Settings. Ctrl+, also opens Settings. |
+| F | Focus and select the current name search, including fingerprint linking. |
+| K | Open the course picker. Use arrows and Enter to choose, or Escape to cancel. |
+| O | Open course attendance from Attendance or open reports from Dashboard. |
+| T | When several students are present, focus the first Undo button. Use ↑ or ↓ to pick a student and Enter to review the removal. |
+| Z | Ask to undo the latest check-in for this course. In a text field this keeps its normal text undo behavior. |
+| M, Enter | Add more scans or finish collecting samples. |
+| G | Search Ashbal from enrollment. |
+| R | Retry an unavailable dashboard. |
+| L, B, S | Sign in or reconnect, browse for the scanner program, or save settings. |
+
+Use Tab and Shift+Tab to move through controls. Enter runs a name search on Attendance. Use ↓ and ↑ to move between the search field and student choices, then Enter to choose. Escape dismisses confirmations and backs out of Settings, Dashboard, Fingerprints, or the attendance search.
+
+Use `<Button shortcut="S">` for an action. For a field, put `aria-keyshortcuts="Control+F"` on the focusable control and `data-hint="F"` on its wrapper. The shared handler uses the enabled control on the current screen. Prefer native keys for routine form actions. Keep a single hint for repeated actions and preserve confirmation for sensitive changes.
+
 ## Verify
 
 Use the [Windows benchmark](benchmarks.md) to measure resource use, latency and offline workflows.
 
 Use the isolated Electron suite for routine UI verification. In a live dev session, press F12 to inspect the renderer and restart `bun dev` after a main or preload change. When a live scan or IPC call fails, check `~/Masjid/logs/attendance-YYYY-MM-DD.log` and the dev terminal.
-
-Use Tab and Shift+Tab to move through controls. Ctrl+F focuses the current search, Enter runs attendance search, and Ctrl+, opens Settings. Escape dismisses confirmations and backs out of Settings, Dashboard, Fingerprints, or the attendance search.
 
 ```powershell
 bun run lint

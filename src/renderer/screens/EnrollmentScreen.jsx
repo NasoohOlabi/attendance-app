@@ -108,7 +108,7 @@ export function EnrollmentScreen({ state }) {
             <Button id="rescan" disabled={locked} onClick={() => enroll(() => window.attendance.rescan())}>
               <RotateCw aria-hidden="true" /><Text>Rescan</Text>
             </Button>
-            <Button id="more-scans" disabled={locked} onClick={() => enroll(() => window.attendance.addMoreScans())}>
+            <Button id="more-scans" shortcut="M" disabled={locked} onClick={() => enroll(() => window.attendance.addMoreScans())}>
               <Plus aria-hidden="true" /><Text>Add more scans</Text>
             </Button>
           </div>
@@ -121,9 +121,9 @@ export function EnrollmentScreen({ state }) {
               setDelay(350);
               setQuery(event.target.value);
             }} onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing && students[0]) choose(students[0]);
+              if (event.key === "Enter" && !event.ctrlKey && !event.nativeEvent.isComposing && students[0]) choose(students[0]);
             }} />
-            {state.ashbal?.name && <Button disabled={locked || query.trim().length < 2} onClick={searchAshbal}>
+            {state.ashbal?.name && <Button shortcut="G" disabled={locked || query.trim().length < 2} onClick={searchAshbal}>
               <Search aria-hidden="true" /><Text>Search Ashbal</Text>
             </Button>}
           </div>
