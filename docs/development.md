@@ -20,10 +20,12 @@ Use one live `bun dev` session at a time. It binds port `5174`, shares the insta
 
 ## Where to make a change
 
-- **Screens and shared controls.** [App.jsx](../src/renderer/App.jsx) mounts React. [screens/](../src/renderer/screens) contains Attendance, Dashboard, Enrollment, Fingerprints and Settings. Use the shadcn/ui components in [ui.jsx](../src/renderer/ui.jsx). They use Radix primitives and shared CSS tokens in [style.css](../src/renderer/style.css). Confirmations go through [ConfirmationDialog.jsx](../src/renderer/ConfirmationDialog.jsx), which manages focus and dismissal.
+Renderer TypeScript uses strict checking. JavaScript and JSX can still import the typed modules during the migration.
+
+- **Screens and shared controls.** [App.jsx](../src/renderer/App.jsx) mounts React. [screens/](../src/renderer/screens) contains Attendance, Dashboard, Enrollment, Fingerprints and Settings. Use the shadcn/ui components in [ui.tsx](../src/renderer/ui.tsx). They use Radix primitives and shared CSS tokens in [style.css](../src/renderer/style.css). Confirmations go through [ConfirmationDialog.jsx](../src/renderer/ConfirmationDialog.jsx), which manages focus and dismissal.
 - **Renderer state.** [state.js](../src/renderer/state.js) subscribes to preload snapshots and holds renderer preferences and confirmations. Screens own their forms and call the preload bridge through `runAction`. [controller.js](../src/renderer/controller.js) provides shared search, keyboard shortcuts, and scan discard behavior.
 - **IPC and persistence.** [The preload](../src/preload/index.js) exposes explicit methods under `window.attendance`. [The main process](../src/main/index.js) handles those calls, owns the scanner loop and opens the shared Windows profile. [Ashbal OAuth](../src/ashbal-oauth.mjs) handles the browser flow. [Attendance storage](../src/attendance-storage.mjs) owns local identity and marks. Update the main handler and preload together when adding a command.
-- **Copy and direction.** Add English source strings and their Arabic translations in [i18n.js](../src/renderer/i18n.js). Use `Text` for static labels and `useTranslation` for dynamic messages and accessible names. Use logical CSS properties such as `margin-inline-start` for RTL support. Use `dir="auto"` for names and `dir="ltr"` for paths and IDs.
+- **Copy and direction.** Add English source strings and their Arabic translations in [i18n.ts](../src/renderer/i18n.ts). Use `Text` for static labels and `useTranslation` for dynamic messages and accessible names. Use logical CSS properties such as `margin-inline-start` for RTL support. Use `dir="auto"` for names and `dir="ltr"` for paths and IDs.
 
 ## UI design
 
@@ -61,6 +63,7 @@ Use the isolated Electron suite for routine UI verification. In a live dev sessi
 
 ```powershell
 bun run lint
+bun run typecheck
 bun run test
 bun run test:e2e
 ```

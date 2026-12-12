@@ -3,7 +3,7 @@ import {
   Languages, LogIn, LogOut, ScanLine, Trash2, X,
 } from "lucide-react";
 import { useState } from "react";
-import { Button, Card, Input, PageHeading, Text } from "../ui.jsx";
+import { Button, Card, Input, PageHeading, Text } from "../ui.tsx";
 import { askConfirm, chooseFont, chooseLanguage, runAction, useTranslation } from "../state.js";
 
 const fonts = {

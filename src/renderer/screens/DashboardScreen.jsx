@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
-import { Button, Card, PageHeading, Text } from "../ui.jsx";
+import { Button, Card, PageHeading, Text } from "../ui.tsx";
 import { runAction } from "../state.js";
 
 export function DashboardScreen({ localDays = [], courseId, context, onClose }) {

@@ -1,6 +1,6 @@
 import { Fingerprint, Images } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Button, Card, PageHeading, SearchInput, StudentLabel, Text } from "../ui.jsx";
+import { Button, Card, PageHeading, SearchInput, StudentLabel, Text } from "../ui.tsx";
 import { askConfirm, runAction, useTranslation } from "../state.js";
 import { useStudentSearch } from "../controller.js";
 

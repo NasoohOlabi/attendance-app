@@ -1,12 +1,15 @@
-export function screenForPhase(phase) {
+export function screenForPhase(phase: unknown) {
   if (phase === "config") return "config";
   if (phase === "prints") return "prints";
   if (phase === "pending" || phase === "linking") return "pending";
   return "ready";
 }
 
+type TraceTone = "wait" | "listen" | "ready" | "again" | "down" | "saved" | "picture" |
+  "match" | "miss" | "idle" | "trouble" | "quiet";
+
 /** Turns a scanner log line into a short step. `past` is the wording once a newer step exists. */
-export function presentTraceLine(text) {
+export function presentTraceLine(text: unknown) {
   const line = String(text || "");
   const seconds = line.match(/(\d+)s\s*$/)?.[1];
   const meta = seconds ? `${seconds}s` : "";
@@ -30,7 +33,7 @@ export function presentTraceLine(text) {
   return step("quiet", line);
 }
 
-function step(tone, title, meta = "", past = "") {
+function step(tone: TraceTone, title: string, meta = "", past = "") {
   return { tone, title, meta, past: past || title };
 }
 
@@ -39,7 +42,7 @@ function step(tone, title, meta = "", past = "") {
  * hold: a finger is already down.
  * wait: the sensor is between captures or not ready yet.
  */
-export function fingerCue(lines) {
+export function fingerCue(lines: unknown) {
   const steps = presentTrace(lines);
   const live = steps.at(-1);
   if (!live) return "wait";
@@ -54,8 +57,8 @@ export function fingerCue(lines) {
 }
 
 /** Newest step keeps the live title. Earlier steps use the shorter past wording. */
-export function presentTrace(lines) {
-  const steps = (Array.isArray(lines) ? lines : []).map(presentTraceLine).filter(Boolean);
+export function presentTrace(lines: unknown) {
+  const steps = (Array.isArray(lines) ? lines : []).map(presentTraceLine).filter((item) => item !== null);
   return steps.map((item, index) => ({
     tone: item.tone,
     title: index === steps.length - 1 ? item.title : item.past,
@@ -65,8 +68,9 @@ export function presentTrace(lines) {
 }
 
 /** Clock only. The name is already the card title, so it is not repeated here. */
-export function matchTime(iso) {
+export function matchTime(iso?: string | null) {
+  if (!iso) return "";
   const date = new Date(iso);
-  if (!iso || Number.isNaN(date.getTime())) return "";
+  if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
