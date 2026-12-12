@@ -109,6 +109,14 @@ export function mockAshbal(net, shell) {
       // Exercise check-ins while course refresh is unavailable. No live socket.
       return new Response(null, { status: 503 });
     }
+    if (String(url).startsWith(issuer + "/oauth2/attendance-roster?")) {
+      assert.equal(options.headers.Authorization, "Bearer synthetic-checkin-token");
+      assert.equal(options.cache, "no-store");
+      assert.equal(options.credentials, "omit");
+      const courseId = new URL(url).searchParams.get("courseId");
+      const students = globalThis.ashbalTestRosters?.[courseId];
+      return students ? Response.json({ courseId, students }) : new Response(null, { status: 503 });
+    }
     if (url === issuer + "/oauth2/attendance-resolve") {
       assert.equal(options.method, "POST");
       assert.equal(options.headers.Authorization, "Bearer synthetic-checkin-token");
@@ -147,15 +155,6 @@ export function mockAshbal(net, shell) {
       globalThis.ashbalTestDashboardRequests.push(courseId);
       if (globalThis.ashbalTestUnavailableCourse === courseId) return new Response(null, { status: 503 });
       return Response.json({ days: globalThis.ashbalTestDashboardDays?.[courseId] || [] });
-    }
-    if (String(url).startsWith(issuer + "/oauth2/attendance-students/search?")) {
-      assert.equal(authorization.get("scope"), "identity attendance:students");
-      assert.equal(options.headers.Authorization, "Bearer synthetic-identity-token");
-      assert.equal(options.method, "GET");
-      assert.equal(options.credentials, "omit");
-      const query = new URL(url).searchParams.get("query");
-      const students = [outsideCourseStudent, deviceAshbalStudent].filter(({ name }) => name.includes(query));
-      return Response.json({ students });
     }
     if (url === issuer + "/oauth2/attendance-students") {
       assert.equal(authorization.get("scope"), "identity attendance:students");

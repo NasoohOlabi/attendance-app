@@ -235,7 +235,11 @@ test("a new fingerprint check-in syncs to Ashbal after restart and undo targets 
   await page.locator("#prints-nav").click();
   await page.getByRole("button", { name: "Link to Ashbal" }).click();
   await page.locator("#print-link-search").fill(deviceAshbalStudent.name);
-  await page.getByRole("button", { name: "Search Ashbal", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Search Ashbal" })).toHaveCount(0);
+  await app.electron.evaluate(({ BrowserWindow }, student) => {
+    globalThis.ashbalTestRosters = { dawn: [{ ...student, enrolled: true }] };
+    BrowserWindow.getAllWindows()[0].emit("focus");
+  }, deviceAshbalStudent);
   await page.getByRole("button", { name: deviceAshbalStudent.name }).click();
   await page.locator("#confirm-ok").click();
   await expect(page.getByRole("button", { name: "Change Ashbal link" })).toBeVisible();

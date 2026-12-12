@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createStudentSearch } from "../../src/student-search.mjs";
 import { createEnrollmentSearch } from "../../src/renderer/enrollment-search.mjs";
+import { readCourseRoster, searchRoster } from "../../src/course-roster.mjs";
 import { attendancePriors } from "../../src/attendance-storage.mjs";
 
 const row = (studentId, studentName, extra = {}) => ({ studentId, key: studentId, studentName, ...extra });
@@ -32,20 +33,27 @@ test("exact names outrank past choices, qualifiers and numeric terms distinguish
 });
 
 test("offline groups retain legacy keys, avoid duplicate linked students and scope learned choices", () => {
-  const local = [
-    row("legacy", "Mira Ali", { printCount: 2, ashbalStudentId: "a" }),
-    row("b", "Mira Ziad", { printCount: 1 }),
-    row("c", "Mira"),
-  ];
-  const remote = [row("a", "Mira Ali", { nameQualifier: "Sami" }), row("d", "Mira Jamil")];
-  const search = createEnrollmentSearch(local, remote, "en", 1);
+  const a = "446008a3-4f52-4306-9d06-b9ff6b7191fd";
+  const b = "ba484dec-0e0a-43f8-918e-d9afe2da86a9";
+  const c = "6a4ef641-f8e1-4e16-a3ec-e27aae61ff3e";
+  const local = [row("legacy", "Old Name", { printCount: 2, ashbalStudentId: a }), row(a, "Mira Ali")];
+  const alice = { id: a, name: "Mira Ali", nameQualifier: "Sami", enrolled: true };
+  const students = [alice, alice, { id: b, name: "Mira Ziad", enrolled: true }, { id: c, name: "Mira", enrolled: false }];
+  const snapshot = readCourseRoster({ courseId: "one", students }, "one");
+  assert.equal(snapshot.length, 3);
+  assert.equal(readCourseRoster({ courseId: "two", students }, "one"), undefined);
+  assert.equal(readCourseRoster({ courseId: "one", students: [...students, { ...alice, enrolled: false }] }, "one"), undefined);
+  const rows = searchRoster(snapshot, local, student => student.printCount ?? 0, () => 0.5);
+  const data = { students: rows.map(row => row.choice), scope: "one", courseRoster: true };
+  const search = createEnrollmentSearch(data, "en");
   const first = search("mira");
-  assert.deepEqual(ids(first.enrolled), ["legacy", "b"]);
-  assert.deepEqual(ids(first.remaining), ["c", "d"]);
+  assert.deepEqual(ids(first.enrolled), [a, b]);
+  assert.deepEqual(ids(first.remaining), [c]);
   assert.equal(search("sami").enrolled[0].key, "legacy");
-  first.select("b");
-  assert.deepEqual(ids(search("MIRA").enrolled), ["b", "legacy"]);
-  assert.deepEqual(ids(createEnrollmentSearch(local, remote, "en", 2)("mira").enrolled), ["legacy", "b"]);
+  assert.equal(first.enrolled[0].printCount, 2);
+  first.select(b);
+  assert.deepEqual(ids(search("MIRA").enrolled), [b, a]);
+  assert.deepEqual(ids(createEnrollmentSearch({ ...data, scope: "two" }, "en")("mira").enrolled), [a, b]);
 });
 
 test("attendance weights use five previous local session days for the same owner and course", () => {

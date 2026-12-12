@@ -1,12 +1,11 @@
 import { io } from "socket.io-client";
 import { ASHBAL_CLIENT_ID, ASHBAL_ISSUER, readAshbalCourses } from "./ashbal-oauth.mjs";
 import { canonicalAshbalStudentId } from "./store.mjs";
+import { createWorkspaceRefresh, startWorkspaceRepair } from "./.generated/workspaceSync.mjs";
 
-const REPAIR_MS = 60_000;
-const COALESCE_MS = 40;
 const TOKEN_MARGIN_MS = 15_000;
 
-export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch, saveRefreshToken, updateCourses, endAccess, syncCheckIns, connect = io }) {
+export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch, saveRefreshToken, updateCourses, endAccess, syncCheckIns, refreshRoster, connect = io }) {
   const stopped = new AbortController();
   let accessToken;
   let pendingGrant;
@@ -14,14 +13,15 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
   let denial;
   let expiresAt = 0;
   let socket;
-  let timer;
-  let reading = false;
-  let trailing = false;
+  const courses = createWorkspaceRefresh(read);
+  const roster = createWorkspaceRefresh(() => refreshRoster?.(readCourseResource, stopped.signal));
+  const repair = startWorkspaceRepair(() => socket?.connected, refresh);
 
   function stop() {
     stopped.abort();
-    clearTimeout(timer);
-    clearInterval(repair);
+    courses.stop();
+    roster.stop();
+    repair.stop();
     socket?.removeAllListeners().disconnect();
     accessToken = pendingGrant = refreshToken = undefined;
   }
@@ -193,31 +193,11 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
   }
 
   function refresh() {
-    if (stopped.signal.aborted) return;
-    if (reading) {
-      trailing = true;
-      return;
-    }
-    if (timer) return;
-    timer = setTimeout(async () => {
-      timer = undefined;
-      reading = true;
-      try {
-        await read();
-      } catch {
-        // Keep the last authorized course list during a connection failure.
-      } finally {
-        reading = false;
-        if (trailing) {
-          trailing = false;
-          refresh();
-        }
-      }
-    }, COALESCE_MS);
-    timer.unref();
+    repair.requested();
+    courses.schedule();
+    if (refreshRoster) roster.schedule();
   }
 
-  const repair = setInterval(refresh, REPAIR_MS).unref();
   refresh();
   return { refresh, stop, loadStudentProfile, loadCourseDashboard };
 }

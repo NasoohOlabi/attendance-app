@@ -1,11 +1,29 @@
-import { useEffect, useState } from "react";
-import { askConfirm, runAction } from "./state.js";
+import { useEffect, useMemo, useState } from "react";
+import { askConfirm, runAction, useAppState } from "./state.js";
+import { createEnrollmentSearch } from "./enrollment-search.mjs";
+
+const students = () => window.attendance.studentRoster();
+const enrollment = () => window.attendance.enrollmentRoster();
+
+export function useRosterSearch(query, { enroll = false, revision = 0, open = true } = {}) {
+  const { attendance, lang } = useAppState();
+  const context = attendance.ashbal?.attendanceContext;
+  const version = `${context}:${attendance.ashbal?.rosterRevision}:${revision}`;
+  const result = useStudentSearch(enroll ? enrollment : students, open ? "" : null, 1, 0, version);
+  const rank = useMemo(() => result && createEnrollmentSearch(result, lang, !enroll), [result, lang, enroll]);
+  const matches = useMemo(() => rank?.(query), [rank, query]);
+  useEffect(() => matches?.observe(), [matches]);
+  return { context, result, matches };
+}
 
 export function useStudentSearch(load, query, page = 1, delay = 0, revision) {
   const [response, setResponse] = useState(null);
 
   useEffect(() => {
-    if (query === null) return;
+    if (query === null) {
+      setResponse(null);
+      return;
+    }
     let active = true;
     const timer = setTimeout(async () => {
       try {

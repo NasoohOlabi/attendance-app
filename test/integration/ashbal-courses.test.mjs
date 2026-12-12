@@ -52,9 +52,6 @@ test("Ashbal refresh persists the rotated grant and coalesces live course change
     },
   });
   t.after(() => sync.stop());
-  // Keep the test process alive while the application's unref'ed timer runs.
-  const keepAlive = setInterval(() => {}, 1000);
-  t.after(() => clearInterval(keepAlive));
   assert.deepEqual(await once(events, "update"), [first]);
   assert.deepEqual(await once(events, "update"), [first]); // Reconcile on socket connect.
 
@@ -77,9 +74,51 @@ test("Ashbal refresh persists the rotated grant and coalesces live course change
   assert.equal(socket.listenerCount("workspace:changed"), 0);
 });
 
+test("roster refresh catches changes during an offline read and reconnects without a search", { timeout: 3000 }, async t => {
+  const socket = new CourseSocket();
+  const events = new EventEmitter();
+  const paused = Promise.withResolvers();
+  let requests = 0;
+  let revision = 1;
+  const sync = syncAshbalCourses({
+    refreshToken: "synthetic-roster",
+    saveRefreshToken() {},
+    updateCourses() {},
+    connect: () => socket,
+    fetch: async (url, request) => {
+      if (url.endsWith("/token")) return Response.json({
+        access_token: "synthetic-bearer", refresh_token: "synthetic-next", expires_in: 300,
+      });
+      if (url.endsWith("/attendance-courses")) return Response.json({ courses: first });
+      assert.equal(new URL(url).pathname, "/api/auth/oauth2/attendance-roster");
+      assert.equal(new URL(url).searchParams.get("courseId"), "course-a");
+      assert.equal(request.headers.Authorization, "Bearer synthetic-bearer");
+      assert.equal(request.cache, "no-store");
+      if (++requests === 1) {
+        events.emit("reading");
+        await paused.promise;
+        throw new Error("Offline");
+      }
+      return Response.json({ revision });
+    },
+    refreshRoster: async (read, signal) => {
+      const row = await read("attendance-roster", "courseId", "course-a", signal);
+      events.emit("snapshot", row.revision);
+    },
+  });
+  t.after(() => sync.stop());
+  await once(events, "reading");
+  socket.emit("workspace:changed");
+  revision++;
+  socket.emit("workspace:changed");
+  paused.resolve();
+  assert.deepEqual(await once(events, "snapshot"), [2]);
+  revision++;
+  socket.emit("connect");
+  assert.deepEqual(await once(events, "snapshot"), [3]);
+});
+
 test("a revoked Ashbal grant ends access without starting a socket", { timeout: 1500 }, async (t) => {
-  const keepAlive = setInterval(() => {}, 1000);
-  t.after(() => clearInterval(keepAlive));
   const ended = Promise.withResolvers();
   const sync = syncAshbalCourses({
     refreshToken: "synthetic-revoked-refresh",

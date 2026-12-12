@@ -75,9 +75,13 @@ test("enrollment ranks additional Ashbal matches last and marks the selected cou
   await page.locator("#search").fill(outsideCourseStudent.name);
   const choices = page.locator("#list").getByRole("button");
   await expect(choices).toHaveText([/Ashbal Student Example/]);
-  await page.getByRole("button", { name: "Search Ashbal" }).click();
-  await expect(choices).toHaveText([/Ashbal Student Example/, /Ashbal Student.*Parent name/]);
-  const student = page.locator("#list").getByRole("button", { name: /Ashbal Student.*Parent name/ });
+  await expect(page.getByRole("button", { name: "Search Ashbal" })).toHaveCount(0);
+  await app.electron.evaluate(({ BrowserWindow }, rows) => {
+    globalThis.ashbalTestRosters = { dawn: rows };
+    BrowserWindow.getAllWindows()[0].emit("focus");
+  }, [{ ...deviceAshbalStudent, enrolled: true }, { ...outsideCourseStudent, enrolled: false }]);
+  await expect(choices).toHaveText([/Ashbal Student Example/, /Ashbal Parent name Student/]);
+  const student = page.locator("#list").getByRole("button", { name: /Ashbal Parent name Student/ });
   await expect(student).toBeVisible();
   await expect(student).not.toContainText(outsideCourseStudent.id);
   await student.click();

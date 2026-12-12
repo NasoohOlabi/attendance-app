@@ -1,6 +1,6 @@
 {
   "name": "attendance-app",
-  "version": "0.1.40",
+  "version": "0.1.41",
   "private": true,
   "description": "Bilingual Windows attendance app for mosques with ZK4500 fingerprint scanning",
   "repository": {
@@ -12,6 +12,7 @@
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
+    "postinstall": "bun scripts/prepare-ashbal.mjs",
     "start": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1",
     "dev": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1",
     "build": "electron-vite build",
@@ -55,7 +56,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "5.9.3",
-    "vite": "6.4.5"
+    "vite": "6.4.5",
+    "zod": "4.6.7"
   },
   "overrides": {
     "cross-spawn@>=7.0.0 <7.1.1": "7.1.2",

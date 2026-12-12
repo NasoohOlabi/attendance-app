@@ -277,6 +277,10 @@ body:has(:is(input, textarea, [contenteditable]):focus) .today-undo[data-hint]::
 .cue:not(:has(#prints-ready, #enroll-actions)) .manual-search, #manual-pick { min-block-size: 0; }
 #manual-pick { gap: 8px; margin-block-start: 12px; }
 #manual-list { min-block-size: 40px; overflow: auto; }
+#manual-list .enrollment-section h2 { padding-block: 4px; font-size: 13px; }
+#manual-list .count { padding: 1px 5px; font-size: 12px; }
+#manual-list .student-row { min-block-size: 32px; padding-block: 5px; }
+#manual-list .enrollment-section + .enrollment-section { margin-block-start: 5px; }
 #roster-actions:not(:has(button:enabled)) { display: none; }
 #roster-actions .button { flex: 1; }
 #last { border-inline-start: 3px solid var(--primary); }
