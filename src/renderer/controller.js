@@ -10,7 +10,9 @@ export function useRosterSearch(query, { enroll = false, revision = 0, open = tr
   const context = attendance.ashbal?.attendanceContext;
   const version = `${context}:${attendance.ashbal?.rosterRevision}:${revision}`;
   const result = useStudentSearch(enroll ? enrollment : students, open ? "" : null, 1, 0, version);
-  const rank = useMemo(() => result && createEnrollmentSearch(result, lang, !enroll), [result, lang, enroll]);
+  // Signed-out, failed and stale roster reads have no account to learn from.
+  const rank = useMemo(() => result?.scope ? createEnrollmentSearch(result, lang, !enroll) : null,
+    [result, lang, enroll]);
   const matches = useMemo(() => rank?.(query), [rank, query]);
   useEffect(() => matches?.observe(), [matches]);
   return { context, result, matches };

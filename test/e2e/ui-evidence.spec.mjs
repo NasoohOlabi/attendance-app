@@ -272,7 +272,10 @@ test.describe("keyboard navigation", () => {
     await page.keyboard.press("Control+f");
     await expect(page.locator("#manual-search")).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.locator("#manual-pick")).toBeVisible();
+    await expect(page.locator("#manual-empty")).toHaveText("Sign in with Ashbal to look up students.");
+    await page.keyboard.type("abc");
+    await expect(page.locator("#manual-search")).toHaveValue("abc");
+    await expect(page.locator("#manual-empty")).toHaveText("Sign in with Ashbal to look up students.");
     await page.keyboard.press("Escape");
     await expect(page.locator("#manual-pick")).toBeHidden();
     await page.keyboard.press("Control+,");
