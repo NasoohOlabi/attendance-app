@@ -17,7 +17,22 @@
   --caption: 48px;
   --sidebar: 192px;
 }
-* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #aebcb6 transparent; }
+* { box-sizing: border-box; }
+@media (forced-colors: none) {
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-button { display: none; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  /* Keep the drag target wider than the visible thumb. */
+  ::-webkit-scrollbar-thumb {
+    min-width: 32px;
+    min-height: 32px;
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background: rgb(63 100 85 / 30%) padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover { border-width: 2px; background-color: rgb(23 97 71 / 60%); }
+  ::-webkit-scrollbar-thumb:active { background-color: var(--primary); }
+}
 [hidden] { display: none !important; }
 html, body, #app { height: 100%; margin: 0; overflow: hidden; }
 body { font: 15px/1.5 "Segoe UI", sans-serif; background: var(--background); color: var(--foreground); }
@@ -192,10 +207,10 @@ body:has(:is(input, textarea, [contenteditable]):focus) .today-undo[data-hint]::
   min-height: 0;
   min-width: 0;
   max-height: 100%;
-  display: grid;
   gap: var(--space);
   overflow: auto;
 }
+.result { display: grid; }
 .scanner-card { text-align: center; border-radius: 14px; padding: 14px; }
 .scanner-card .actions { margin-block-start: 16px; }
 .scanner-card .actions .primary { flex: 1; }
@@ -220,7 +235,7 @@ body:has(:is(input, textarea, [contenteditable]):focus) .today-undo[data-hint]::
 .reader-stage {
   display: grid;
   place-items: center;
-  block-size: clamp(135px, 22vh, 171px);
+  block-size: clamp(112px, 50vh - 228px, 171px);
   margin-block-start: 5px;
 }
 .scene { display: block; width: 100%; height: 100%; min-height: 0; }
@@ -257,8 +272,12 @@ body:has(:is(input, textarea, [contenteditable]):focus) .today-undo[data-hint]::
   margin-block-start: 8px;
 }
 .manual-search-controls .button { min-block-size: 40px; }
-#manual-pick { display: grid; gap: 8px; margin-block-start: 12px; }
-#manual-list { max-block-size: 230px; overflow: auto; }
+.cue, .manual-search, #manual-pick { display: flex; flex-direction: column; }
+.scanner-card, .manual-search form, #roster-actions { flex: none; }
+.cue:not(:has(#prints-ready, #enroll-actions)) .manual-search, #manual-pick { min-block-size: 0; }
+#manual-pick { gap: 8px; margin-block-start: 12px; }
+#manual-list { min-block-size: 40px; overflow: auto; }
+#roster-actions:not(:has(button:enabled)) { display: none; }
 #roster-actions .button { flex: 1; }
 #last { border-inline-start: 3px solid var(--primary); }
 #last-name { display: block; margin-block-start: 4px; font-size: 19px; overflow-wrap: anywhere; }
@@ -646,7 +665,6 @@ html[lang="ar"][data-font="naskh"] body { font-family: "Noto Naskh Arabic", "Seg
     inset-block-start: 7px;
   }
   .workspace { --workspace-inset: 16px; }
-  .manual-search-controls { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
@@ -655,7 +673,6 @@ html[lang="ar"][data-font="naskh"] body { font-family: "Noto Naskh Arabic", "Seg
   .nav-link span { position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
   .attendance-grid { grid-template-columns: minmax(0, 1fr); overflow: auto; }
   .cue, .result, .today { max-height: none; }
-  .manual-search-controls { grid-template-columns: minmax(0, 1fr) auto; }
   .workspace { padding: 12px; }
 }
 @media (max-width: 475px) {
