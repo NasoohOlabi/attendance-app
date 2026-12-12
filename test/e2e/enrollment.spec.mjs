@@ -76,14 +76,29 @@ test("enrollment ranks additional Ashbal matches last and marks the selected cou
   const choices = page.locator("#list").getByRole("button");
   await expect(choices).toHaveText([/Ashbal Student Example/]);
   await expect(page.getByRole("button", { name: "Search Ashbal" })).toHaveCount(0);
-  await app.electron.evaluate(({ BrowserWindow }, rows) => {
-    globalThis.ashbalTestRosters = { dawn: rows };
+  const refresh = (rows) => app.electron.evaluate(({ BrowserWindow }, students) => {
+    globalThis.ashbalTestRosters = { dawn: students };
     BrowserWindow.getAllWindows()[0].emit("focus");
-  }, [{ ...deviceAshbalStudent, enrolled: true }, { ...outsideCourseStudent, enrolled: false }]);
+  }, rows);
+  const roster = [{ ...deviceAshbalStudent, enrolled: true }, { ...outsideCourseStudent, enrolled: false }];
+  await refresh(roster);
   await expect(choices).toHaveText([/Ashbal Student Example/, /Ashbal Parent name Student/]);
   const student = page.locator("#list").getByRole("button", { name: /Ashbal Parent name Student/ });
   await expect(student).toBeVisible();
   await expect(student).not.toContainText(outsideCourseStudent.id);
+  // A background sync must update results in place, even while choosing a student.
+  const extra = Array.from({ length: 25 }, (_, i) => ({
+    id: crypto.randomUUID(), name: `Ashbal Student Test ${i}`, enrolled: true,
+  }));
+  await refresh([...roster, ...extra]);
+  await expect(choices).toHaveCount(roster.length + extra.length);
+  const card = page.locator("#pending .results-card");
+  await student.focus();
+  expect(await card.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await refresh([...roster, ...extra.slice(1)]);
+  await expect(choices).toHaveCount(roster.length + extra.length - 1);
+  await expect(student).toBeFocused();
+  expect(await card.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
   await student.click();
   await expect(page.locator("#today-list")).toContainText(outsideCourseStudent.name);
   await expect(page.locator("#today-count")).toHaveText("1");
@@ -296,19 +311,36 @@ test("unassigned scans collected after More are dropped when the app restarts", 
   expect((await app.index()).pending).toBeNull();
 });
 
-test("cancel confirmation drops pending scans and keeps prints already enrolled", async ({ app }) => {
+test("cancel confirmation drops pending scans and keeps prints already enrolled", async ({ app }, testInfo) => {
   await app.ready();
   await app.seedPrint(id1, "\u0623\u062d\u0645\u062f \u0637\u0627\u0644\u0628");
   await captureUnknown(app, "waiting-to-assign");
   const priorFiles = await app.files();
 
-  await app.page.locator("#discard-scans").click();
-  await expect(app.page.locator("#confirm")).toBeVisible();
-  await app.page.locator("#confirm-cancel").click();
-  await expect(app.page.locator("#pending")).toBeVisible();
-  expect(await app.files()).toEqual(priorFiles);
+  const { page } = app;
+  const cancel = page.locator("#discard-scans");
+  for (const language of ["en", "ar"]) {
+    if (language === "ar") {
+      await page.locator("#settings").click();
+      await page.locator("#settings-language").selectOption(language);
+      await page.locator("#cancel").click();
+    }
+    await expect(page.locator("#search")).toBeFocused();
+    await page.keyboard.down("Control");
+    await expect.poll(() => cancel.evaluate(el => getComputedStyle(el, "::after").content)).toContain('"D"');
+    await page.screenshot({ path: testInfo.outputPath(`cancel-${language}.png`), animations: "disabled" });
+    await page.keyboard.press("d");
+    await page.keyboard.up("Control");
+    await expect(page.locator("#confirm")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#confirm")).toBeHidden();
+    await expect(cancel).toBeFocused();
+    expect(await app.files()).toEqual(priorFiles);
+  }
 
-  await app.page.locator("#discard-scans").click();
+  await page.keyboard.press("Control+m");
+  await expect(page.locator("#enroll-cancel")).toBeVisible();
+  await page.keyboard.press("Control+d");
   await app.page.locator("#confirm-ok").click();
   await expect(app.page.locator("#ready")).toBeVisible();
   expect(await app.files()).toEqual(priorFiles);

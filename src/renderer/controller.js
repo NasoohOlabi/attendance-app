@@ -8,8 +8,8 @@ const enrollment = () => window.attendance.enrollmentRoster();
 export function useRosterSearch(query, { enroll = false, revision = 0, open = true } = {}) {
   const { attendance, lang } = useAppState();
   const context = attendance.ashbal?.attendanceContext;
-  const version = `${context}:${attendance.ashbal?.rosterRevision}:${revision}`;
-  const result = useStudentSearch(enroll ? enrollment : students, open ? "" : null, 1, 0, version);
+  const refresh = `${attendance.ashbal?.rosterRevision}:${revision}`;
+  const result = useStudentSearch(enroll ? enrollment : students, open ? "" : null, context, refresh);
   // Signed-out, failed and stale roster reads have no account to learn from.
   const rank = useMemo(() => result?.scope ? createEnrollmentSearch(result, lang, !enroll) : null,
     [result, lang, enroll]);
@@ -18,7 +18,9 @@ export function useRosterSearch(query, { enroll = false, revision = 0, open = tr
   return { context, result, matches };
 }
 
-export function useStudentSearch(load, query, page = 1, delay = 0, revision) {
+// Refresh in place. Only a different query or scope (account, course or inventory)
+// invalidates the displayed results while the next local read is in flight.
+export function useStudentSearch(load, query, scope, refresh) {
   const [response, setResponse] = useState(null);
 
   useEffect(() => {
@@ -27,21 +29,19 @@ export function useStudentSearch(load, query, page = 1, delay = 0, revision) {
       return;
     }
     let active = true;
-    const timer = setTimeout(async () => {
+    async function read() {
       try {
-        const result = await load(query, page);
-        if (active) setResponse({ query, page, revision, result });
+        const result = await load(query);
+        if (active) setResponse({ query, scope, result });
       } catch {
-        if (active) setResponse({ query, page, revision, result: { error: "Try again" } });
+        if (active) setResponse({ query, scope, result: { error: "Try again" } });
       }
-    }, delay);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [load, query, page, delay, revision]);
+    }
+    void read();
+    return () => { active = false; };
+  }, [load, query, scope, refresh]);
 
-  if (query === null || response?.query !== query || response?.page !== page || response?.revision !== revision) return null;
+  if (query === null || response?.query !== query || response?.scope !== scope) return null;
   return response.result;
 }
 

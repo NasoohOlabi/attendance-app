@@ -54,7 +54,7 @@ export function EnrollmentScreen({ state }) {
   const [working, setWorking] = useState(false);
   const [revision, setRevision] = useState(0);
   const search = useRef(null);
-  const { result, matches } = useRosterSearch(query, { enroll: true, revision });
+  const { context, result, matches } = useRosterSearch(query, { enroll: true, revision });
   const first = matches?.enrolled[0] ?? matches?.remaining[0];
   const results = useRef(null);
   const images = scanImages(state);
@@ -62,7 +62,7 @@ export function EnrollmentScreen({ state }) {
   const loading = !result || String(state.detail || "").startsWith("Loading");
 
   useLayoutEffect(() => search.current.focus(), []);
-  useLayoutEffect(() => { if (results.current) results.current.scrollTop = 0; }, [query, result]);
+  useLayoutEffect(() => { if (results.current) results.current.scrollTop = 0; }, [query, context]);
 
   async function enroll(action) {
     if (locked) return;
@@ -88,7 +88,7 @@ export function EnrollmentScreen({ state }) {
       <PageHeading title="New fingerprint" detail={state.detail || "Choose who this print belongs to."}
         action={state.creatingStudent
           ? <Button onClick={() => runAction(() => window.attendance.cancelStudentCreation())}><Text>Cancel Ashbal approval</Text></Button>
-          : <Button id="discard-scans" disabled={locked} onClick={discardScans}><Text>Cancel</Text></Button>} />
+          : <Button id="discard-scans" shortcut="D" disabled={locked} onClick={discardScans}><Text>Cancel</Text></Button>} />
       <div className="enrollment-tools">
         {images.length > 0 && <Card id="prints-pending" className="sample-card">
           <h2><Text>Scanned finger</Text> <span className="count">{images.length}</span></h2>
