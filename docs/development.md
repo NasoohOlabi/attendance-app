@@ -16,7 +16,7 @@ Each run builds its own worktree and starts Electron with a temporary profile, s
 
 For bilingual screenshots, run `bun run test:e2e ui-evidence.spec.mjs`. Playwright captures the rendered page directly, so another window can cover Electron without appearing in the PNG. By default, screenshots go to `test-results` in the current worktree. If exporting via `ATTENDANCE_UI_EVIDENCE`, assign a different directory to each run because screenshot filenames repeat.
 
-Use one live `bun dev` session at a time. It binds port `5174`, shares the installed app's profile, and can access the physical scanner. Wait for the active capture to finish before switching worktrees or running scanner diagnostics. Close the dev window when done.
+Use one live `bun dev` session at a time. It binds port `5174`, shares the installed app's profile, and can access the physical scanner. Close the dev window to cancel capture and let the worker exit before switching worktrees or running scanner diagnostics.
 
 ## Where to make a change
 

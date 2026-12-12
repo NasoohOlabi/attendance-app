@@ -1,6 +1,5 @@
 using System;
 using System.Text;
-using System.Text.Json;
 using System.Threading;
 
 internal static class ScannerEngine
@@ -13,19 +12,8 @@ internal static class ScannerEngine
         try
         {
             ScannerDesktop.RequirePrivateDesktop();
-            if (args.Length == 1 && args[0] == "serve")
-            {
-                string line;
-                while ((line = Console.ReadLine()) != null)
-                {
-                    int code = 1;
-                    try { code = Run(JsonSerializer.Deserialize<string[]>(line)); }
-                    catch (Exception error) { Console.WriteLine("error=" + error.Message); }
-                    Console.WriteLine("worker_done=" + code);
-                }
-                return 0;
-            }
-            return Run(args);
+            if (args is ["serve"]) return ScannerServer.Serve(Run);
+            return Run(args, CancellationToken.None);
         }
         catch (Exception error)
         {
@@ -34,7 +22,7 @@ internal static class ScannerEngine
         }
     }
 
-    private static int Run(string[] args)
+    private static int Run(string[] args, CancellationToken cancellation)
     {
         var options = ScannerOptions.Parse(args);
         if (options.ShowHelp)
@@ -62,7 +50,7 @@ internal static class ScannerEngine
         try
         {
             using var session = new ScannerSession(options);
-            return session.Run();
+            return session.Run(cancellation);
         }
         finally { owner.ReleaseMutex(); }
     }

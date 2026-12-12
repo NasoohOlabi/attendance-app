@@ -21,7 +21,6 @@ test("settings save keeps Production selected without requiring Sheets", async (
   await openSettings(app.page);
   await expect(app.page.locator("#local-prod")).toHaveAttribute("aria-pressed", "true");
   await expect(app.page.locator("#update-track-label")).toHaveCount(0);
-  app.enqueue({ exitCode: 2, error: "timeout", events: [] });
   await app.page.getByRole("region", { name: "Scanner" }).getByRole("button", { name: "Save", exact: true }).click();
   await expect(app.page.locator("#ready")).toBeVisible();
   await app.restart();

@@ -7,7 +7,6 @@ async function pickEnvironment(app, mode) {
   const { page } = app;
   await page.locator("#settings").click();
   await page.locator("#local-" + mode).click();
-  app.enqueue({ exitCode: 2, error: "timeout", events: [] });
   await expect(page.locator("#ready")).toBeVisible();
   expect((await app.state()).localEnvironment).toBe(mode);
 }
@@ -19,7 +18,9 @@ test("Dev keeps a separate roster and attendance across switches and restarts", 
   const devStudent = { studentId: "123", studentName: "Dev Student" };
   const { page, electron } = app;
   await electron.evaluate(() => { globalThis.ashbalTestLocalOffline = true; });
+  await expect(page.locator("#place")).toHaveAttribute("data-cue", "now");
   await pickEnvironment(app, "dev");
+  expect(app.captures[1]).toMatchObject({ type: "exited", pid: app.captures[0].pid });
   const connection = page.getByRole("status").filter({ hasText: "Local Ashbal" });
   await expect(connection).toContainText("Local Ashbal is offline");
   await expect(connection).toContainText("127.0.0.1:5173");

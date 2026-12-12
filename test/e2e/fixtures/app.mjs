@@ -138,6 +138,7 @@ export const test = base.extend({
       ZK4500_CLI: config.zk4500Cli,
       ATTENDANCE_E2E_ROOT: root,
       ATTENDANCE_E2E_ENDPOINT: endpoint,
+      ATTENDANCE_E2E_UPDATE: fixtureOptions.update ? "1" : "0",
       ATTENDANCE_E2E_CLOCK: fixtureOptions.clock || "2026-10-12T13:55:03.000Z",
     };
     let electron;

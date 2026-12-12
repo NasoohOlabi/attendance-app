@@ -58,7 +58,7 @@ let savedScreen = null;
 let generation = 0;
 let scannerDelay = new AbortController();
 let nextScanAt = 0;
-let identifyPromise = null;
+let activeScan = null;
 let loopDone = Promise.resolve();
 let appRunning = true;
 let quitRequested = false;
@@ -347,6 +347,7 @@ function configOptions() {
 }
 
 function advanceScannerGeneration() {
+  activeScan?.controller.abort();
   scannerDelay.abort();
   scannerDelay = new AbortController();
   return ++generation;
@@ -737,7 +738,7 @@ async function handleCapture(config, result, body, gen, scanImage) {
   showPending(gen, decision.reason);
 }
 
-async function oneScan(config, gen) {
+async function oneScan(config, gen, signal) {
   const epoch = printsEpoch;
   const owner = accountOwner;
   const courseId = ashbalAccount?.courseId;
@@ -757,7 +758,8 @@ async function oneScan(config, gen) {
     pushTrace({ type: "waiting", elapsedSeconds, fingerDown }, gen);
   }, 1000);
   try {
-    identifyPromise = runIdentify({
+    result = await runIdentify({
+      signal,
       exe: config.zk4500Cli,
       launcher: config.scannerLauncher,
       timeoutSeconds: config.scanTimeoutSeconds,
@@ -769,7 +771,7 @@ async function oneScan(config, gen) {
         noteScannerLine(line, gen);
       },
     });
-    result = await identifyPromise;
+    if (signal.aborted) return;
     let names = [];
     try {
       names = await readdir(outDir);
@@ -789,10 +791,9 @@ async function oneScan(config, gen) {
     result = { ok: false, timedOut: false, exitCode: 1, error: err.message };
   } finally {
     clearInterval(waiting);
-    identifyPromise = null;
     await rm(outDir, { recursive: true, force: true });
   }
-  if (gen !== generation || !appRunning) return;
+  if (signal.aborted || gen !== generation || !appRunning) return;
   const elapsedSeconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
   if (result.killed) pushTrace({ type: "killed", elapsedSeconds }, gen);
   else if (!result.ok) pushTrace({ type: "exited", exitCode: result.exitCode, timedOut: Boolean(result.timedOut), elapsedSeconds }, gen);
@@ -817,7 +818,12 @@ async function runLoop(config, gen) {
       // Changing generations can wake the old loop, but still honors the reader's retry deadline.
       const remaining = nextScanAt - performance.now();
       if (remaining > 0) await waitForScanner(Math.ceil(remaining), signal);
-      else await oneScan(config, gen);
+      else {
+        const controller = new AbortController();
+        activeScan = { controller, done: oneScan(config, gen, controller.signal) };
+        try { await activeScan.done; }
+        finally { activeScan = null; }
+      }
     } catch (err) {
       publish({ error: err.message }, gen);
       if (gen === generation) nextScanAt = performance.now() + SCAN_RETRY_PAUSE_MS;
@@ -861,13 +867,11 @@ async function syncPrintBackup() {
 
 async function startLoop() {
   const previous = loopDone;
-  const inflight = identifyPromise;
   const gen = advanceScannerGeneration();
   const dropGallery = batchImages.length > 0;
   batch = [];
   collecting = false;
   clearBatchImages();
-  if (inflight) await inflight.catch(() => {});
   await previous.catch(() => {});
   if (gen !== generation) return;
 
@@ -1371,7 +1375,8 @@ async function changeLocalEnvironment(environment) {
 
   switchingEnvironment = true;
   try {
-    await Promise.allSettled([...activeRequests, identifyPromise]);
+    activeScan?.controller.abort();
+    await Promise.allSettled([...activeRequests, activeScan?.done]);
     await lock;
     if (pending || collecting) return { ok: false, error: "Finish or discard the current enrollment before changing environments." };
 
@@ -1485,7 +1490,9 @@ function registerIpc() {
   });
   function handle(channel, handler) {
     ipcMain.handle(channel, (...args) => {
-      if (switchingEnvironment || quitRequested) return { ok: false, error: environmentBusy };
+      // Restart is idempotent and before-quit already waits for any environment change.
+      const restart = channel === "updateAction" && updateState.status === "downloaded";
+      if (!restart && (switchingEnvironment || quitRequested)) return { ok: false, error: environmentBusy };
       const request = Promise.resolve().then(() => handler(...args));
       activeRequests.add(request);
       return request.finally(() => activeRequests.delete(request));
@@ -1873,7 +1880,7 @@ function registerIpc() {
 app.setPath("userData", legacyUserDataPath(app.getPath("appData")));
 
 if (!app.requestSingleInstanceLock()) {
-  if (!app.isPackaged) console.error("Close the open Masjid Attendance window, wait for its scan to finish, then run bun dev again.");
+  if (!app.isPackaged) console.error("Close the open Masjid Attendance window, then run bun dev again.");
   app.quit();
 } else {
   let switchingToInstalled = false;
@@ -1959,13 +1966,13 @@ if (!app.requestSingleInstanceLock()) {
     event.preventDefault();
     quitRequested = true;
     appRunning = false;
-  advanceScannerGeneration();
+    advanceScannerGeneration();
     signInAttempt?.abort();
     studentCreationAttempt?.abort();
     clearProfileLookup();
     cancelPrintLink();
     stopCourseSync();
-    Promise.allSettled([identifyPromise, loopDone, lock, ...activeRequests, environmentRequest]).then(async () => {
+    Promise.allSettled([loopDone, lock, ...activeRequests, environmentRequest]).then(async () => {
       await stopScannerWorker();
     }).catch((error) => console.error(error.message)).finally(() => {
       if (installUpdateOnQuit) autoUpdater.quitAndInstall();

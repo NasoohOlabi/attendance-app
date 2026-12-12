@@ -16,7 +16,7 @@ bun run setup:hooks
 bun dev
 ```
 
-Use the latest installed Masjid Attendance build from `master` for live work. Use `bun dev` for source debugging. It closes the installed app and waits for the scanner to finish. Close the dev window when done and reopen Masjid Attendance from Start.
+Use the latest installed Masjid Attendance build from `master` for live work. Use `bun dev` for source debugging. It closes the installed app and waits for the scanner to release the device. Close the dev window when done and reopen Masjid Attendance from Start.
 
 Install dependencies in each checkout and use [isolated Electron tests](docs/development.md#parallel-worktrees) when working in parallel. Use one live dev session for hardware testing.
 

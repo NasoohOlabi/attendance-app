@@ -8,5 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../../scanner/engine/ScannerDesktop.cs" />
+    <Compile Include="../../../../scanner/engine/ScannerMessages.cs" />
+    <Compile Include="../../../../scanner/engine/ScannerServer.cs" />
   </ItemGroup>
 </Project>

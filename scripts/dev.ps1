@@ -5,7 +5,7 @@ $owners = Get-CimInstance Win32_Process -Filter "Name = 'Masjid Attendance.exe'"
 foreach ($owner in $owners) {
     $process = Get-Process -Id $owner.ProcessId -ErrorAction SilentlyContinue
     if (!$process) { continue }
-    Write-Host 'Closing Masjid Attendance and waiting for the current scan to finish...'
+    Write-Host 'Closing Masjid Attendance and releasing the scanner...'
     $deadline = [DateTime]::UtcNow.AddSeconds(90)
     while (!$process.HasExited -and [DateTime]::UtcNow -lt $deadline) {
         $process.Refresh()

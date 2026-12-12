@@ -1,5 +1,34 @@
 import { test, expect } from "./fixtures/app.mjs";
 
+test.describe("downloaded update", () => {
+  test.use({ fixtureOptions: { update: true } });
+  test("Restart to update interrupts an idle scan before handing off to the installer", async ({ app }) => {
+    await expect(app.page.locator("#place")).toHaveAttribute("data-cue", "now");
+    await app.electron.evaluate(() => globalThis.updateDownloaded());
+    const restart = app.page.locator("#update-dialog-action");
+    await expect(restart).toHaveText("Restart to update");
+    await restart.click();
+    await expect.poll(() => app.electron.evaluate(() => globalThis.installCalls), { timeout: 5_000 }).toBe(1);
+    expect(app.captures[1]).toMatchObject({ type: "exited", pid: app.captures[0].pid });
+    await restart.click();
+    await expect(app.page.locator("#error")).toBeHidden();
+    expect(await app.electron.evaluate(() => globalThis.installCalls)).toBe(1);
+  });
+});
+
+test("quitting interrupts a finger-down capture and releases the reader for restart", async ({ app }) => {
+  app.enqueue({ hangMs: 30_000 });
+  await expect(app.page.locator("#place")).toHaveAttribute("data-cue", "hold");
+  const started = Date.now();
+  await app.restart();
+  const release = app.captures.find((event) => event.type === "exited");
+  expect(release.pid).toBe(app.captures[0].pid);
+  expect(release.at - started).toBeLessThan(5_000);
+  await app.ready();
+  app.enqueue();
+  await expect(app.page.locator("#pending")).toBeVisible();
+});
+
 test("score seven opens enrollment, while score eight matches even when the scanner exits one", async ({ app }) => {
   await app.ready();
   await app.seedPrint("00 00 000 005", "Ahmed Student");

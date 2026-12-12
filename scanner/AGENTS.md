@@ -16,7 +16,7 @@ Stay on ZKFPEngX. Switch to libzkfp only if asked.
 
 1. One process owns the scanner. A second process that calls `InitEngine` (`info`, `scan`, or `identify`) while another holds the device fails or fights it. `info` takes the device too.
 2. Open, capture, match and release the SDK on the worker STA. Release the device after each request, including failed or timed-out attempts.
-3. Electron sends one UTF-8 JSON argument array per line to `zk4500-host.exe serve`. Each request streams the CLI event lines and ends with `worker_done=<exit code>`. Requests are serialized. Closing stdin ends the worker after the active request.
+3. Electron sends one UTF-8 JSON argument array per line to `zk4500-host.exe serve`. Each completed request streams the CLI event lines and ends with `worker_done=<exit code>`. Requests are serialized. Closing stdin interrupts the active capture. The worker calls `CancelCapture` and `EndEngine` on the STA before exiting. Wait for exit before starting another worker.
 4. Terminal callers can still run a single command with `zk4500.exe`. The launcher preserves its output and exit code.
 
 ## Commands
