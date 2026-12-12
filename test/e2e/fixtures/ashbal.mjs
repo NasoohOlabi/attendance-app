@@ -24,6 +24,7 @@ export function mockAshbal(net, shell) {
   globalThis.ashbalTestSubject = "test-account";
   globalThis.ashbalTestStudentRequests = [];
   globalThis.ashbalTestCheckIns = [];
+  globalThis.ashbalTestResolutions = [];
   globalThis.ashbalTestProfileRequests = [];
   globalThis.ashbalTestBrowserLinks = [];
   globalThis.ashbalTestDashboardRequests = [];
@@ -107,6 +108,16 @@ export function mockAshbal(net, shell) {
     if (url === issuer + "/oauth2/attendance-courses") {
       // Exercise check-ins while course refresh is unavailable. No live socket.
       return new Response(null, { status: 503 });
+    }
+    if (url === issuer + "/oauth2/attendance-resolve") {
+      assert.equal(options.method, "POST");
+      assert.equal(options.headers.Authorization, "Bearer synthetic-checkin-token");
+      assert.equal(options.credentials, "omit");
+      assert.equal(options.cache, "no-store");
+      const request = JSON.parse(options.body);
+      globalThis.ashbalTestResolutions.push(request);
+      if (globalThis.ashbalTestResolveOffline) return new Response(null, { status: 503 });
+      return Response.json({ studentId: request.name === "Legacy Student" ? deviceAshbalStudent.id : null });
     }
     if (url === issuer + "/oauth2/attendance-checkins") {
       assert.equal(options.method, "POST");

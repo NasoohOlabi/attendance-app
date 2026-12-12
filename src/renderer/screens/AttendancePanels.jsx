@@ -8,6 +8,8 @@ const icons = {
   ready: Check, saved: Check, picture: Image, match: Check, trouble: CircleAlert,
 };
 const syncLabels = {
+  resolving: "Waiting to sync with Ashbal",
+  review: "Link this fingerprint in Fingerprints",
   pending: "Waiting to sync with Ashbal",
   synced: "Synced to Ashbal",
   unchanged: "Ashbal kept the existing mark",

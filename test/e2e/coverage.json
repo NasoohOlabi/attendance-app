@@ -3,6 +3,8 @@
     "the matched student card shows the authorized WhatsApp number and roster details",
     "a legacy ID stored as a name displays a generic student label",
     "a new fingerprint check-in syncs to Ashbal after restart and undo targets the same mark",
+    "legacy course attendance reconnects once and syncs today's missed marks automatically",
+    "an offline legacy scan resolves on restart without a second scan or manual link",
     "a hung fake capture respects both timeout windows before the host stops it",
     "an unfinished enrollment prevents switching to Local dev",
     "a saved pending print is offered for assignment after restart",

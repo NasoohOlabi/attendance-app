@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ASHBAL_ISSUER, isAshbalIdentity } from "./ashbal-oauth.mjs";
-import { attendanceStamp, clockFromStamp, outboxDay, studentDisplayName } from "./store.mjs";
+import { attendanceStamp, canonicalAshbalStudentId, clockFromStamp, outboxDay, studentDisplayName } from "./store.mjs";
 
 const LEGACY_ASHBAL_ISSUER = "https://ashbal.up.railway.app/api/auth";
 
@@ -82,6 +82,29 @@ export function attendancePriors(records, owner, courseId, now = new Date()) {
   };
 }
 
+function enqueue(record, studentId, undoOf) {
+  const operation = {
+    id: randomUUID(), courseId: record.courseId, studentId,
+    date: outboxDay(record.at).split("/").reverse().join("-"), at: record.at,
+    ...(undoOf && { undoOf }),
+  };
+  (record.ashbalQueue ??= []).push(operation);
+  record.ashbalSync = "pending";
+  if (!undoOf) record.ashbalCheckIn = { id: operation.id, studentId };
+}
+
+// Only exact, unique full names can be resolved without an explicit link.
+export function checkInIdentity(mark, roster) {
+  const student = roster.find(row => row.studentId === mark.studentId);
+  const id = canonicalAshbalStudentId(mark.studentId) || canonicalAshbalStudentId(student?.ashbalStudentId);
+  if (id) return { id };
+  const fullName = row => studentDisplayName(row).replace(/\s+/gu, " ");
+  const name = fullName(mark);
+  if (!student || !name.includes(" ") || name.length > 256 || fullName(student) !== name ||
+      roster.some(row => row.studentId !== mark.studentId && fullName(row) === name)) return {};
+  return { name };
+}
+
 export function createAttendanceStore(file) {
   async function read() {
     const raw = await readIfPresent(file);
@@ -102,28 +125,32 @@ export function createAttendanceStore(file) {
         if (sameMark) previous = entry;
         return !sameMark;
       });
-      const queue = previous?.ashbalQueue || [];
+      record = { ...record };
+      if (previous?.ashbalQueue?.length) record.ashbalQueue = previous.ashbalQueue;
       const target = undoCheckIn ? previous?.ashbalCheckIn : undefined;
-      if (checkInStudentId || target) {
-        const operation = {
-          id: randomUUID(),
-          courseId: record.courseId,
-          studentId: target?.studentId || checkInStudentId,
-          date: date.split("/").reverse().join("-"),
-          at: record.at,
-          ...(target && { undoOf: target.id }),
-        };
-        record = {
-          ...record,
-          ashbalQueue: [...queue, operation],
-          ashbalSync: "pending",
-          ...(checkInStudentId && { ashbalCheckIn: { id: operation.id, studentId: operation.studentId } }),
-        };
-      } else {
-        if (queue.length) record = { ...record, ashbalQueue: queue };
-        if (needsAshbalLink) record = { ...record, ashbalSync: "unlinked" };
-      }
+      if (checkInStudentId || target) enqueue(record, target?.studentId || checkInStudentId, target?.id);
+      else if (needsAshbalLink) record.ashbalSync = "resolving";
       await atomicWrite(file, JSON.stringify([...records, record]));
+    },
+    async unresolvedCheckIns(owner, courses, now = new Date()) {
+      const today = outboxDay(now);
+      return (await read()).filter(row => row.owner === owner && row.kind === "present" &&
+        row.courseId && courses.some(course => course.id === row.courseId) && !row.ashbalCheckIn &&
+        (row.ashbalSync === "resolving" ||
+          ((!row.ashbalSync || ["unlinked", "review"].includes(row.ashbalSync)) && outboxDay(row.at) === today)));
+    },
+    async resolveCheckIn(mark, studentId) {
+      // Re-read under the attendance lock. An undo or a new scan may have
+      // replaced the mark while the name lookup was in flight.
+      const records = await read();
+      const row = records.find(entry => entry.owner === mark.owner && entry.courseId === mark.courseId &&
+        entry.studentId === mark.studentId && entry.at === mark.at && entry.kind === "present" &&
+        entry.ashbalSync === mark.ashbalSync && !entry.ashbalCheckIn);
+      if (!row) return false;
+      if (studentId) enqueue(row, studentId);
+      else row.ashbalSync = "review";
+      await atomicWrite(file, JSON.stringify(records));
+      return true;
     },
     async pendingCheckIns(owner) {
       return (await read()).filter((entry) => entry.owner === owner).flatMap((entry) => entry.ashbalQueue || []);
@@ -168,6 +195,7 @@ export function summarizeAttendance(records, owner, now = new Date()) {
         studentId: record.studentId,
         name: studentDisplayName(record),
         time,
+        ...(record.ashbalCheckIn && { ashbalStudentId: record.ashbalCheckIn.studentId }),
         ...(record.ashbalSync && { ashbalSync: record.ashbalSync }),
       });
     }

@@ -118,6 +118,70 @@ test("the matched student card shows the authorized WhatsApp number and roster d
   await expect(page.locator("#matched-student-profile")).toHaveCount(0);
 });
 
+test("legacy course attendance reconnects once and syncs today's missed marks automatically", async ({ app }, testInfo) => {
+  const saved = {
+    issuer: "https://albouti.up.railway.app/api/auth", sub: "test-account", name: "Ashbal Example",
+    courseId: "evening", courses: [{ id: "evening", name: "Evening" }],
+    courseRefreshToken: "synthetic-course-grant:identity attendance:courses attendance:profiles",
+    studentProfiles: true,
+  };
+  await app.seedPrint("bouty:9", "Legacy Student");
+  const configDir = path.join(app.home, "Masjid/v1/config");
+  await mkdir(configDir, { recursive: true });
+  const encrypted = await app.electron.evaluate(
+    async ({ safeStorage }, account) => [...await safeStorage.encryptStringAsync(JSON.stringify(account))], saved,
+  );
+  await writeFile(path.join(configDir, "ashbal-account.enc"), Buffer.from(encrypted));
+  const mark = {
+    owner: createHash("sha256").update(JSON.stringify([legacyIssuer, saved.sub])).digest("hex"),
+    courseId: "evening", studentId: "bouty:9", studentName: "Legacy Student",
+    kind: "present", at: "2026-10-12T05:30:01.000Z",
+  };
+  const backlog = Array.from({ length: 22 }, (_, i) => ({
+    ...mark, studentName: `Example ${i}`, studentId: `dc1ea214-f4b3-4ad0-9388-${String(i).padStart(12, "0")}`,
+  }));
+  await writeFile(path.join(configDir, "local-attendance.json"), JSON.stringify([...backlog, mark]));
+  await app.restart();
+  await expect(app.page.locator(".today-sync")).toHaveText(Array(23).fill("Synced to Ashbal"));
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestLaunches)).toBe(1);
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestResolutions)).toEqual([
+    { courseId: "evening", name: "Legacy Student" },
+  ]);
+  const requests = await app.electron.evaluate(() => globalThis.ashbalTestCheckIns);
+  expect(new Set(requests.map(request => request.id)).size).toBe(23);
+  expect(requests).toHaveLength(23);
+  const legacy = requests.find(request => request.studentId === deviceAshbalStudent.id);
+  expect(legacy).toEqual({ id: expect.any(String), courseId: "evening", studentId: deviceAshbalStudent.id, date: "2026-10-12", at: mark.at });
+  await app.page.screenshot({ path: testInfo.outputPath("automatic-sync-en.png") });
+  await app.page.locator("#settings").click();
+  await app.page.locator("#settings-language").selectOption("ar");
+  await app.page.locator("#cancel").click();
+  await app.page.screenshot({ path: testInfo.outputPath("automatic-sync-ar.png") });
+  await app.restart();
+  await expect(app.page.locator(".today-sync")).toHaveCount(23);
+  await app.page.locator("#today-list li").filter({ hasText: "Legacy Student" }).locator(".today-undo").click();
+  await app.page.locator("#confirm-ok").click();
+  await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalTestCheckIns.length)).toBe(1);
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestCheckIns[0].undoOf)).toBe(legacy.id);
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestLaunches)).toBe(0);
+});
+
+test("an offline legacy scan resolves on restart without a second scan or manual link", async ({ app }) => {
+  await app.seedPrint("bouty:9", "Legacy Student");
+  await app.page.locator("#settings").click();
+  await app.page.locator("#sign-in-ashbal").click();
+  await expect(app.page.locator("#ashbal-sync-enabled")).toBeVisible();
+  await app.page.locator("#cancel").click();
+  await app.electron.evaluate(() => { globalThis.ashbalTestResolveOffline = true; });
+  app.enqueue({ matchSid: "s-bouty-9" });
+  await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalTestResolutions.length)).toBeGreaterThan(0);
+  await expect(app.page.locator(".today-sync")).toHaveText("Waiting to sync with Ashbal");
+  await app.restart();
+  await expect(app.page.locator(".today-sync")).toHaveText("Synced to Ashbal");
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestLaunches)).toBe(0);
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestCheckIns)).toHaveLength(1);
+});
+
 test("a new fingerprint check-in syncs to Ashbal after restart and undo targets the same mark", async ({ app }, testInfo) => {
   await app.seedPrint("bouty:9");
   let { page } = app;
@@ -131,6 +195,8 @@ test("a new fingerprint check-in syncs to Ashbal after restart and undo targets 
   await page.locator("#confirm-ok").click();
   await expect(page.locator("#today-count")).toHaveText("1");
 
+  await expect(page.locator(".today-sync")).toHaveText("Link this fingerprint in Fingerprints");
+  await app.electron.evaluate(() => { globalThis.ashbalTestCheckInsOffline = true; });
   await page.locator("#prints-nav").click();
   await page.getByRole("button", { name: "Link to Ashbal" }).click();
   await page.locator("#print-link-search").fill(deviceAshbalStudent.name);
@@ -140,13 +206,7 @@ test("a new fingerprint check-in syncs to Ashbal after restart and undo targets 
   await expect(page.getByRole("button", { name: "Change Ashbal link" })).toBeVisible();
   const linked = (await app.index()).students["bouty:9"];
   expect(linked).toMatchObject({ studentId: "bouty:9", ashbalStudentId: deviceAshbalStudent.id, templateFile: "s-bouty-9.txt" });
-  expect(await app.electron.evaluate(() => globalThis.ashbalTestCheckIns)).toEqual([]);
-  await app.restart();
-  page = app.page;
-  await expect(page.locator("#today-count")).toHaveText("1");
-
-  await app.electron.evaluate(() => { globalThis.ashbalTestCheckInsOffline = true; });
-  app.enqueue({ matchSid: "s-bouty-9" });
+  await page.locator("#attendance").click();
   await expect(page.locator(".today-sync")).toHaveText("Waiting to sync with Ashbal");
   const requests = () => app.electron.evaluate(() => globalThis.ashbalTestCheckIns);
   await expect.poll(async () => (await requests()).length).toBeGreaterThan(0);

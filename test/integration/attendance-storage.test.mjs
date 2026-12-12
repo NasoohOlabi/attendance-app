@@ -3,7 +3,50 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createAttendanceStore, summarizeAttendance } from "../../src/attendance-storage.mjs";
+import { checkInIdentity, createAttendanceStore, summarizeAttendance } from "../../src/attendance-storage.mjs";
+
+test("legacy lookup needs a unique unchanged full name or an explicit link", () => {
+  const mark = { studentId: "bouty:1", studentName: "حسن  علي" };
+  const same = { ...mark, studentName: "حسن علي" };
+  const duplicate = { ...same, studentId: "00 00 001" };
+  assert.deepEqual(checkInIdentity(mark, [same]), { name: same.studentName });
+  assert.deepEqual(checkInIdentity(mark, [same, duplicate]), {});
+  assert.deepEqual(checkInIdentity(mark, [duplicate]), {});
+  assert.deepEqual(checkInIdentity(mark, [{ ...mark, studentName: "حسن عليان" }]), {});
+  assert.deepEqual(checkInIdentity({ ...mark, studentName: "حسن" }, [{ ...mark, studentName: "حسن" }]), {});
+  const id = "259bf2c9-250f-4f2c-9e45-c7799af56bc8";
+  assert.deepEqual(checkInIdentity(mark, [{ ...same, ashbalStudentId: id }, duplicate]), { id });
+  assert.deepEqual(checkInIdentity({ ...mark, studentId: id }, []), { id });
+});
+
+test("recovery respects course, account, Damascus day, pending retries and an undo during lookup", async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), "attendance-recovery-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = createAttendanceStore(path.join(dir, "attendance.json"));
+  const row = { owner: "owner", studentId: "bouty:9", courseId: "one", kind: "present", at: "2026-10-12T21:00:00Z" };
+  const prior = { ...row, at: "2026-10-12T20:59:59Z" };
+  const eligible = () => store.unresolvedCheckIns("owner", [{ id: "one" }], new Date(row.at));
+  await store.mark({ ...row, owner: "other" });
+  await store.mark({ ...row, courseId: undefined });
+  await store.mark({ ...row, courseId: "two" });
+  await store.mark(prior);
+  await store.mark(row);
+  assert.deepEqual(await eligible(), [row]);
+  await store.mark({ ...row, kind: "absent" }, { undoCheckIn: true });
+  assert.equal(await store.resolveCheckIn(row, "remote"), false);
+  assert.deepEqual(await store.pendingCheckIns("owner"), []);
+  await store.mark(prior, { needsAshbalLink: true });
+  const [delayed] = await eligible();
+  assert.equal(delayed.at, prior.at);
+  assert.equal(await store.resolveCheckIn(delayed, "remote"), true);
+  assert.equal(await store.resolveCheckIn(delayed, "remote"), false);
+  assert.deepEqual(await eligible(), []);
+  const [op] = await store.pendingCheckIns("owner");
+  assert.equal(op.date, "2026-10-12");
+  assert.equal(op.at, prior.at);
+  await store.settleCheckIn("owner", op.id, "unchanged");
+  assert.deepEqual(await eligible(), []);
+});
 
 test("attendance history counts corrections separately from today's clock times", () => {
   const beforeMidnight = "2026-10-12T20:59:00Z";

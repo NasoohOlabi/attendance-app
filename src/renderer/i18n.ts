@@ -35,6 +35,7 @@ const AR = {
   "Attendance is saved on this device.": "يُحفظ الحضور على هذا الجهاز.",
   "Attendance saved on this device.": "حُفظ الحضور على هذا الجهاز.",
   "Waiting to sync with Ashbal": "بانتظار المزامنة مع أشبال",
+  "Approve attendance sync in your browser.": "وافق على مزامنة الحضور في المتصفح.",
   "Synced to Ashbal": "تمت المزامنة مع أشبال",
   "Ashbal kept the existing mark": "احتفظ أشبال بسجل الحضور الحالي",
   "Link this fingerprint in Fingerprints": "اربط هذه البصمة من صفحة البصمات",
