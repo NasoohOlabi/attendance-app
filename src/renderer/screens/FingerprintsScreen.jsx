@@ -2,7 +2,9 @@ import { Fingerprint, Images } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button, Card, PageHeading, SearchInput, StudentLabel, Text } from "../ui.tsx";
 import { askConfirm, runAction, useTranslation } from "../state.js";
-import { useStudentSearch } from "../controller.js";
+import { useRosterSearch, useStudentSearch } from "../controller.js";
+import { attendanceStudentName } from "../../student-search.mjs";
+import { SearchSection } from "./StudentResults.jsx";
 
 const searchPrints = (query) => window.attendance.listPrints(query, document.documentElement.lang);
 
@@ -31,51 +33,38 @@ function PrintGallery({ student, onClose }) {
 
 function LinkFingerprint({ student, onClose }) {
   const [query, setQuery] = useState(student.studentName);
-  const [matches, setMatches] = useState(null);
-  const [busy, setBusy] = useState(false);
-
-  async function search(event) {
-    event.preventDefault();
-    setBusy(true);
-    setMatches(null);
-    try {
-      const result = await runAction(() => window.attendance.searchPrintLink(student.key, query));
-      if (result?.ok) setMatches(result.students);
-    } finally { setBusy(false); }
-  }
+  const { result, matches, context } = useRosterSearch(query);
 
   async function link(match) {
     if (!await askConfirm({
       title: "Link this fingerprint to Ashbal?",
-      name: match.name,
+      name: attendanceStudentName(match),
       detail: "Future check-ins for this fingerprint will use the selected Ashbal student.",
       confirmLabel: "Link fingerprint",
       tone: "primary",
     })) return;
-    const result = await runAction(() => window.attendance.linkPrintToAshbal(student.key, match.id));
-    if (result?.ok) onClose();
+    const saved = await runAction(() => window.attendance.linkPrintToAshbal(student.key, match.studentId, context));
+    if (saved?.ok) {
+      matches.select(match.studentId);
+      onClose();
+    }
   }
 
   return <Card className="results-card">
     <h2 dir="auto">{student.name}</h2>
-    <form onSubmit={search}>
-      <label className="field" htmlFor="print-link-search"><Text>Search Ashbal students</Text>
-        <SearchInput id="print-link-search" value={query} minLength={2} maxLength={120} disabled={busy}
-          onChange={(event) => { setQuery(event.target.value); setMatches(null); }} />
-      </label>
-      <div className="actions">
-        <Button type="submit" disabled={busy || query.trim().length < 2}><Text>Search Ashbal</Text></Button>
-        <Button onClick={() => { void runAction(() => window.attendance.cancelPrintLink()); onClose(); }}><Text>Cancel</Text></Button>
+    <div className="field">
+      <label htmlFor="print-link-search"><Text>Search students</Text></label>
+      <div className="file-row">
+        <SearchInput id="print-link-search" value={query} maxLength={120} autoFocus
+          onChange={(event) => setQuery(event.target.value)} />
+        <Button onClick={onClose}><Text>Cancel</Text></Button>
       </div>
-    </form>
-    {busy && <p className="detail" role="status"><Text>Approve roster search in your browser.</Text></p>}
-    {matches?.length ? <ul className="student-list">
-      {matches.map((match) => <li key={match.id}>
-        <Button variant="ghost" className="student-row" onClick={() => link(match)}>
-          <bdi>{match.name}{match.nameQualifier && <> · {match.nameQualifier}</>}</bdi>
-        </Button>
-      </li>)}
-    </ul> : matches && <p className="empty" role="status"><Text>No matching students</Text></p>}
+    </div>
+    {result?.courseRoster && (matches.enrolled.length || matches.remaining.length) ? <>
+      <SearchSection title="Enrolled" students={matches.enrolled} choose={link} />
+      <SearchSection title="Not enrolled" students={matches.remaining} choose={link} />
+    </> : <p className="empty" role="status"><Text>{!result ? "Searching students…" :
+      result.courseRoster ? "No matching students" : "Connect to Ashbal to load the course roster."}</Text></p>}
   </Card>;
 }
 

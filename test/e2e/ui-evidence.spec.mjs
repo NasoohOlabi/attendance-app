@@ -230,7 +230,9 @@ test.describe("keyboard navigation", () => {
       await expect.poll(() => badge(field)).toBe("none");
     }
     await page.keyboard.press("Control+f");
-    await page.keyboard.type("abc");
+    // Chromium can split individual keystrokes into different undo groups.
+    await page.keyboard.insertText("abc");
+    await expect(search).toHaveValue("abc");
     await page.keyboard.press("Control+z");
     await expect(search).toHaveValue("");
     await expect(page.locator("#confirm")).toBeHidden();
@@ -270,7 +272,10 @@ test.describe("keyboard navigation", () => {
     await page.keyboard.press("Control+f");
     await expect(page.locator("#manual-search")).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.locator("#manual-pick")).toBeVisible();
+    await expect(page.locator("#manual-empty")).toHaveText("Sign in with Ashbal to look up students.");
+    await page.keyboard.type("abc");
+    await expect(page.locator("#manual-search")).toHaveValue("abc");
+    await expect(page.locator("#manual-empty")).toHaveText("Sign in with Ashbal to look up students.");
     await page.keyboard.press("Escape");
     await expect(page.locator("#manual-pick")).toBeHidden();
     await page.keyboard.press("Control+,");

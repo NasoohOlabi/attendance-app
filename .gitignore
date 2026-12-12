@@ -36,3 +36,4 @@ _ildasm.bat
 test-results*/
 playwright-report/
 /benchmark-results/
+/src/.generated/

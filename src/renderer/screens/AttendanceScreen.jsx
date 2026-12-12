@@ -2,12 +2,14 @@ import { Check } from "lucide-react";
 import { Fragment, useCallback, useRef, useState } from "react";
 import { FingerCue } from "./FingerCue.tsx";
 import { ScanTrace, Today } from "./AttendancePanels.jsx";
-import { Button, Card, SearchInput, StudentLabel, Text } from "../ui.tsx";
+import { Button, Card, SearchInput, Text } from "../ui.tsx";
 import { askConfirm, runAction, useTranslation } from "../state.js";
-import { discardScans, useShortcutKeys, useStudentSearch } from "../controller.js";
+import { attendanceStudentName } from "../../student-search.mjs";
+import { discardScans, useShortcutKeys, useRosterSearch } from "../controller.js";
+import { SearchSection } from "./StudentResults.jsx";
 import { matchTime } from "../view.ts";
 
-const roster = (query, page) => window.attendance.studentRoster({ query, page, language: document.documentElement.lang });
+const pageSize = 15;
 const studentProfileNotices = {
   resolving: "Waiting to sync with Ashbal",
   loading: "Loading student details…",
@@ -43,10 +45,12 @@ export function AttendanceScreen({ state }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(1);
-  const [delay, setDelay] = useState(0);
-  const [request, setRequest] = useState(0);
   const input = useRef(null);
-  const result = useStudentSearch(roster, open ? query : null, page, delay, request);
+  const { context, result, matches } = useRosterSearch(query, { open });
+  const total = matches ? matches.enrolled.length + matches.remaining.length : 0;
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(total / pageSize)));
+  const start = (currentPage - 1) * pageSize;
+  const end = start + pageSize;
   const cancelManual = useCallback(() => {
     if (!open) return false;
     setOpen(false);
@@ -56,25 +60,30 @@ export function AttendanceScreen({ state }) {
   }, [open]);
   useShortcutKeys("ready", cancelManual);
 
-  function search(value, wait) {
+  function search(value) {
     setQuery(value);
-    setDelay(wait);
     setPage(1);
-    setRequest((current) => current + 1);
     setOpen(true);
   }
 
   async function confirmManual(student) {
     if (await askConfirm({
       title: "Student details",
-      name: student.studentName || t("Student"),
+      name: attendanceStudentName(student) || t("Student"),
       canConfirm: Boolean(student.studentId),
       confirmLabel: "Mark present",
       tone: "primary",
     })) {
       cancelManual();
-      await runAction(() => window.attendance.markPresent(student.studentId, state.ashbal?.attendanceContext));
+      const saved = await runAction(() => window.attendance.markPresent(student.studentId, context));
+      if (saved?.ok) matches.select(student.studentId);
     }
+  }
+
+  function section(students, title, offset = 0) {
+    const rows = students.slice(Math.max(0, start - offset), Math.max(0, end - offset));
+    return <SearchSection manual title={result.courseRoster && title} students={rows}
+      count={students.length} choose={confirmManual} />;
   }
 
   const images = scanImages(state);
@@ -108,32 +117,29 @@ export function AttendanceScreen({ state }) {
             <form onSubmit={(event) => {
               event.preventDefault();
               input.current.focus();
-              search(query, 0);
+              search(query);
             }}>
               <label htmlFor="manual-search"><Text>Mark without a finger</Text></label>
               <div className="manual-search-controls">
-                <SearchInput ref={input} id="manual-search" value={query} onChange={(event) => search(event.target.value, 350)} />
+                <SearchInput ref={input} id="manual-search" maxLength={120} value={query} onChange={(event) => search(event.target.value)} />
                 <Button id="mark-manual" type="submit"><Text>Search</Text></Button>
               </div>
             </form>
             {open && <div id="manual-pick">
-              {result?.students?.length && !result.error ? <ul id="manual-list" className="student-list">
-                {result.students.map((student) => <li key={student.key || student.studentId}>
-                  <Button variant="ghost" className="student-row" onClick={() => confirmManual(student)}>
-                    <StudentLabel student={student} />
-                  </Button>
-                </li>)}
-              </ul> : <p id="manual-empty" className="empty" role="status">
+              {total > 0 && !result.error ? <div id="manual-list" key={`${page}:${query}`}>
+                {section(matches.enrolled, "Enrolled")}
+                {section(matches.remaining, "Not enrolled", matches.enrolled.length)}
+              </div> : <p id="manual-empty" className="empty" role="status">
                 {t(result ? result.error || "No matching students" : "Searching students…")}
               </p>}
-              <div id="roster-actions" className="actions">
-                <Button id="roster-prev" disabled={!result || page <= 1} onClick={() => { setDelay(0); setPage(page - 1); }}>
+              {total > pageSize && <div id="roster-actions" className="actions">
+                <Button id="roster-prev" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
                   <Text>Previous</Text>
                 </Button>
-                <Button id="roster-next" disabled={!result?.hasNext} onClick={() => { setDelay(0); setPage(page + 1); }}>
+                <Button id="roster-next" disabled={end >= total} onClick={() => setPage(currentPage + 1)}>
                   <Text>Next</Text>
                 </Button>
-              </div>
+              </div>}
             </div>}
           </Card>
         </div>

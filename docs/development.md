@@ -34,6 +34,10 @@ Renderer TypeScript uses strict checking. JavaScript and JSX can still import th
 - Keep the finger cue, scan activity, and today's marks together on Attendance. Show the student's name and time when a scan matches. Use a generic student label when a name is missing. Keep student identifiers internal across screens and dialogs. The log stacks under the cue at narrow widths. Center the enrollment, Fingerprints, and Settings columns at up to 760px, with Browse next to its path field.
 - Keep the current navigation item selected. Selecting Attendance returns to the finger screen. Preserve visible keyboard focus and check English and Arabic layouts at the default and minimum window widths. Verify the target control is in view before taking a screenshot.
 
+## Offline roster
+
+Bun install verifies and compiles the pinned Ashbal website sources in `scripts/prepare-ashbal.mjs`. Update the Git revision and SHA-256 digest of the listed files together. Keep the generated modules out of Git. Use the same search, name formatting, local learning, and workspace refresh code in the three student pickers. Desktop OAuth and the encrypted course snapshots stay in the main process. Do not send search text to the network.
+
 ## Keyboard shortcuts
 
 Hold Ctrl briefly to reveal available keys. Release Ctrl to hide them. A quick chord works immediately. Use the same physical keys with Arabic and English keyboards.
@@ -47,7 +51,6 @@ Hold Ctrl briefly to reveal available keys. Release Ctrl to hide them. A quick c
 | T | When several students are present, focus the first Undo button. Use ↑ or ↓ to pick a student and Enter to review the removal. |
 | Z | Ask to undo the latest check-in for this course. In a text field this keeps its normal text undo behavior. |
 | M, Enter | Add more scans or finish collecting samples. |
-| G | Search Ashbal from enrollment. |
 | R | Retry an unavailable dashboard. |
 | L, B, S | Sign in or reconnect, browse for the scanner program, or save settings. |
 

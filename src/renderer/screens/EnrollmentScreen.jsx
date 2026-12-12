@@ -1,34 +1,10 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Fingerprint, Plus, RotateCw, Search } from "lucide-react";
-import { Button, Card, Input, PageHeading, SearchInput, StudentLabel, Text } from "../ui.tsx";
-import { runAction, useAppState, useTranslation } from "../state.js";
-import { createEnrollmentSearch } from "../enrollment-search.mjs";
-import { discardScans, useStudentSearch } from "../controller.js";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Plus, RotateCw } from "lucide-react";
+import { Button, Card, Input, PageHeading, SearchInput, Text } from "../ui.tsx";
+import { runAction, useTranslation } from "../state.js";
+import { SearchSection } from "./StudentResults.jsx";
+import { discardScans, useRosterSearch } from "../controller.js";
 import { scanImages } from "./AttendanceScreen.jsx";
-
-const loadStudents = () => window.attendance.enrollmentRoster();
-
-function SearchSection({ title, students, locked, choose }) {
-  if (!students.length) return null;
-  return <section className="enrollment-section">
-    <h2><Text>{title}</Text><span className="count">{students.length}</span></h2>
-    <ul className="student-list">
-      {students.map(student => <li key={student.key}>
-        <Button variant="ghost" className="student-row" disabled={locked} onClick={() => choose(student)}>
-          <span className="enrollment-student">
-            <StudentLabel student={student} />
-            {student.nameQualifier && <span className="sub" dir="auto">{student.nameQualifier}</span>}
-          </span>
-          {student.printCount > 0 && <span className="print-count">
-            <Fingerprint aria-hidden="true" />
-            <Text>{student.printCount === 1 ? "1 print" : `${student.printCount} prints`}</Text>
-          </span>}
-          <ChevronRight className="directional" aria-hidden="true" />
-        </Button>
-      </li>)}
-    </ul>
-  </section>;
-}
 
 function NewStudentForm({ locked, enroll }) {
   const t = useTranslation();
@@ -74,17 +50,11 @@ function NewStudentForm({ locked, enroll }) {
 
 export function EnrollmentScreen({ state }) {
   const t = useTranslation();
-  const { lang } = useAppState();
   const [query, setQuery] = useState("");
   const [working, setWorking] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [ashbalResults, setAshbalResults] = useState(null);
   const search = useRef(null);
-  const context = state.ashbal?.attendanceContext;
-  const result = useStudentSearch(loadStudents, "", 1, 0, `${context}:${revision}`);
-  const rank = useMemo(() => result && createEnrollmentSearch(result.students ?? [], ashbalResults ?? [], lang, context),
-    [result, ashbalResults, lang, context]);
-  const matches = useMemo(() => rank?.(query), [rank, query]);
+  const { result, matches } = useRosterSearch(query, { enroll: true, revision });
   const first = matches?.enrolled[0] ?? matches?.remaining[0];
   const results = useRef(null);
   const images = scanImages(state);
@@ -92,7 +62,7 @@ export function EnrollmentScreen({ state }) {
   const loading = !result || String(state.detail || "").startsWith("Loading");
 
   useLayoutEffect(() => search.current.focus(), []);
-  useLayoutEffect(() => { if (results.current) results.current.scrollTop = 0; }, [query, rank]);
+  useLayoutEffect(() => { if (results.current) results.current.scrollTop = 0; }, [query, result]);
 
   async function enroll(action) {
     if (locked) return;
@@ -110,14 +80,6 @@ export function EnrollmentScreen({ state }) {
       const saved = await window.attendance.assign(student.key);
       if (saved?.ok) matches.select(student.studentId);
       return saved;
-    });
-  }
-
-  function searchAshbal() {
-    void enroll(async () => {
-      const response = await window.attendance.searchAshbalStudents(query);
-      if (response.ok) setAshbalResults(response.students);
-      return response;
     });
   }
 
@@ -144,25 +106,20 @@ export function EnrollmentScreen({ state }) {
         </Card>}
         <div className="field">
           <label htmlFor="search"><Text>Search students</Text></label>
-          <div className="file-row">
-            <SearchInput id="search" ref={search} value={query} disabled={locked} maxLength={120} onChange={(event) => {
-              setAshbalResults(null);
-              setQuery(event.target.value);
-            }} onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.ctrlKey && !event.nativeEvent.isComposing && first) choose(first);
+          <SearchInput id="search" ref={search} value={query} disabled={locked} maxLength={120}
+            onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.ctrlKey && !event.nativeEvent.isComposing && first && !first.ambiguous) choose(first);
             }} />
-            {state.ashbal?.name && <Button shortcut="G" disabled={locked || query.trim().length < 2} onClick={searchAshbal}>
-              <Search aria-hidden="true" /><Text>Search Ashbal</Text>
-            </Button>}
-          </div>
         </div>
       </div>
       <Card ref={results} className="results-card">
         {first ? <div id="list">
-          <SearchSection title="With fingerprints" students={matches.enrolled} locked={locked} choose={choose} />
-          <SearchSection title="Without fingerprints" students={matches.remaining} locked={locked} choose={choose} />
+          <SearchSection title={result.courseRoster ? "Enrolled" : "With fingerprints"}
+            students={matches.enrolled} locked={locked} choose={choose} />
+          <SearchSection title={result.courseRoster ? "Not enrolled" : "Without fingerprints"}
+            students={matches.remaining} locked={locked} choose={choose} />
         </div> : <p id="empty" className="empty" role="status">
-          {t(loading ? "Searching students…" : ashbalResults ? "No matching students in Ashbal" : result?.error || "No matching students")}
+          {t(loading ? "Searching students…" : result?.error || "No matching students")}
         </p>}
       </Card>
       {state.ashbal?.name && <NewStudentForm locked={locked} enroll={enroll} />}
