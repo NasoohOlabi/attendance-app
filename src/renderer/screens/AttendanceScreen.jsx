@@ -7,7 +7,7 @@ import { askConfirm, runAction, useTranslation } from "../state.js";
 import { discardScans, useShortcutKeys, useStudentSearch } from "../controller.js";
 import { matchTime } from "../view.ts";
 
-const roster = (query, page) => window.attendance.studentRoster({ query, page });
+const roster = (query, page) => window.attendance.studentRoster({ query, page, language: document.documentElement.lang });
 const studentProfileNotices = {
   loading: "Loading student details…",
   unlinked: "Link this fingerprint in Fingerprints",

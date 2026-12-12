@@ -9,7 +9,7 @@ import {
   ASHBAL_ISSUER, LOCAL_ASHBAL_ISSUER, createStudentWithAshbal, listAshbalEnrollmentTeachers, searchAshbalStudents, signInWithAshbal,
 } from "../ashbal-oauth.mjs";
 import { syncAshbalCourses } from "../ashbal-courses.mjs";
-import { attendanceOwner, createAshbalAccountStore, createAttendanceStore, summarizeAttendance } from "../attendance-storage.mjs";
+import { attendanceOwner, attendancePriors, createAshbalAccountStore, createAttendanceStore, summarizeAttendance } from "../attendance-storage.mjs";
 import { developmentConfigOptions, legacyUserDataPath, loadConfig, scannerExeInResources } from "../config.mjs";
 import { createCredentialStore, credentialFile } from "../credentials.mjs";
 import { createGoogle } from "../google.mjs";
@@ -1589,13 +1589,13 @@ function registerIpc() {
     }
   }));
   handle("updateAction", () => updateAction());
-  handle("studentRoster", async (_event, { query, page = 1 } = {}) => {
+  handle("studentRoster", async (_event, { query, page = 1, language } = {}) => {
     const config = currentConfig;
     const owner = accountOwner;
     if (!config || !owner) return { error: "Sign in with Ashbal to look up students." };
     const roster = await localStudents(config).catch(() => null);
     if (!roster) return { error: "Could not read the local student list." };
-    const students = fuzzyStudents(roster, String(query || "").trim().slice(0, 120));
+    const students = fuzzyStudents(roster, String(query || "").trim().slice(0, 120), language);
     if (owner !== accountOwner || config !== currentConfig) return { students: [] };
     const number = Number.isSafeInteger(page) && page > 0 ? page : 1;
     return {
@@ -1605,21 +1605,28 @@ function registerIpc() {
       hasNext: students.length > number * 15,
     };
   });
-  handle("filter", async (_event, query) => {
+  handle("enrollmentRoster", async () => {
     const config = currentConfig;
     const owner = accountOwner;
     if (!config || !owner) return { students: [], error: "Sign in with Ashbal to look up students." };
-    const choices = await localStudents(config).catch(() => null);
+    const context = attendanceContext;
+    const [choices, names, records] = await Promise.all([
+      localStudents(config).catch(() => null),
+      listTemplateNames(config),
+      attendanceStore.read().catch(() => []),
+    ]);
     if (!choices) return { students: [], error: "Could not read the local student list." };
-    const names = await listTemplateNames(config);
-    if (owner !== accountOwner || config !== currentConfig) return { students: [] };
-    const matches = fuzzyStudents(choices, String(query || "").trim().slice(0, 120));
+    if (context !== attendanceContext || config !== currentConfig) return { students: [] };
+    const prior = attendancePriors(records, owner, ashbalAccount?.courseId);
     const templates = indexStudentTemplates(names);
-    return { students: matches.map((student) => {
+    return { students: choices.map((student) => {
       const key = studentKey(student);
       cached[key] = student;
       const printCount = templates.filesFor(student).length;
-      return { key, studentId: student.studentId, studentName: studentDisplayName(student), printCount };
+      return {
+        key, studentId: student.studentId, studentName: studentDisplayName(student), printCount,
+        ashbalStudentId: canonicalAshbalStudentId(student.ashbalStudentId), attendance: prior(student.studentId),
+      };
     }) };
   });
   handle("loadEnrollmentTeachers", () => withStudentApproval("Approve teacher lookup in your browser.", async (options) => ({
@@ -1782,7 +1789,7 @@ function registerIpc() {
       error: "",
     });
   });
-  handle("listPrints", async (_event, query) => {
+  handle("listPrints", async (_event, query, language) => {
     const config = currentConfig;
     if (!config?.fingerprintDir || state.phase !== "prints") return [];
     try {
@@ -1803,7 +1810,7 @@ function registerIpc() {
         return [`print://gallery${slot}`];
       })]));
       galleryPhotos = nextGallery;
-      return fuzzyStudents(roster.students, query).map((student) => ({
+      return fuzzyStudents(roster.students, query, language).map((student) => ({
         key: student.key,
         studentName: studentDisplayName(student),
         count: student.count,

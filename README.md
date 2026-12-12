@@ -32,7 +32,9 @@ Under **Settings → Data environment**, choose **Production** to connect to Rai
 
 Open **Settings → Sign in with Ashbal** and approve course access, attendance sync and student details together in your browser. This requires an Ashbal account with desktop attendance write access. If an earlier sign-in lacks permissions, select **Reconnect Ashbal** once using the same account. Windows encryption protects the saved account and rotating grant. **Sign out** clears both. See the [Ashbal desktop OAuth guide](https://github.com/NasoohOlabi/Ashbal/blob/main/docs/attendance-app-oauth.md).
 
-**Attendance → Search students** searches this device's roster. Select a student to mark them present, or scan a linked finger. On an unknown scan, select the student to link the fingerprint and mark attendance on this device. Administrators can enter a name and select **Search Ashbal** to see additional roster matches after the device matches.
+**Attendance → Search students** searches this device's roster. Select a student to mark them present, or scan a linked finger. On an unknown scan, select the student to link the fingerprint and mark attendance on this device.
+
+The fingerprint picker searches a local snapshot as you type, even offline. It groups students by whether a fingerprint is saved on this device. The desktop API does not provide course membership. Names support Arabic diacritics, partial and reordered words, and Arabic typed on an English keyboard. Recent local attendance and selections in the current session help rank similar names. Use ↑ and ↓ to move between matches and Enter to choose. Administrators can select **Search Ashbal** online to include additional roster matches after browser approval.
 
 The first available course is selected on sign-in. Check the course picker before recording attendance. New check-ins for linked students sync automatically. The app saves each check-in first and retries when connectivity returns. **Undo** removes the local mark and reverses the app's corresponding Ashbal check-in when it is still active. The **Local attendance** option keeps marks on this device.
 
