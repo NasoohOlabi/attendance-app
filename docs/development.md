@@ -51,6 +51,7 @@ Hold Ctrl briefly to reveal available keys. Release Ctrl to hide them. A quick c
 | T | When several students are present, focus the first Undo button. Use ↑ or ↓ to pick a student and Enter to review the removal. |
 | Z | Ask to undo the latest check-in for this course. In a text field this keeps its normal text undo behavior. |
 | M, Enter | Add more scans or finish collecting samples. |
+| D | Open the confirmation to discard pending scans, including while collecting more samples. |
 | R | Retry an unavailable dashboard. |
 | L, B, S | Sign in or reconnect, browse for the scanner program, or save settings. |
 

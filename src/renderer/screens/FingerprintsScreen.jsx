@@ -75,7 +75,7 @@ export function FingerprintsScreen({ detail, canLink }) {
   const [revision, setRevision] = useState(0);
   const [linking, setLinking] = useState(null);
   const [gallery, setGallery] = useState(null);
-  const result = useStudentSearch(searchPrints, query, 1, 0, revision);
+  const result = useStudentSearch(searchPrints, query, revision);
   const students = Array.isArray(result) ? result : [];
   async function remove(key, name) {
     if (deleting) return;

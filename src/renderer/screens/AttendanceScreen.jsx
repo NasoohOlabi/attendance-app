@@ -110,7 +110,7 @@ export function AttendanceScreen({ state }) {
               <Button id="enroll-done" shortcut="Enter" variant="primary" onClick={() => runAction(() => window.attendance.finishEnroll())}>
                 {t(`Done · ${state.enroll.count} scan${state.enroll.count === 1 ? "" : "s"}`)}
               </Button>
-              <Button id="enroll-cancel" onClick={discardScans}><Text>Cancel</Text></Button>
+              <Button id="enroll-cancel" shortcut="D" onClick={discardScans}><Text>Cancel</Text></Button>
             </div>}
           </Card>
           <Card className="manual-search">
