@@ -227,7 +227,8 @@ function publishUpdate(patch) {
 function configureAutoUpdater() {
   autoUpdater.allowPrerelease = false;
   autoUpdater.allowDowngrade = false;
-  autoUpdater.disableDifferentialDownload = true;
+  // Reuse the cached NSIS installer. electron-updater verifies the result and falls back to a full download.
+  autoUpdater.disableDifferentialDownload = false;
   console.info("updater configured", {
     currentVersion: app.getVersion(),
     feedFile: "latest.yml",
@@ -261,7 +262,7 @@ function setupAutoUpdater() {
     const percent = Math.round(progress.percent || 0);
     if (percent === 0 || percent >= 100 || percent >= updateProgressLog + 25) {
       updateProgressLog = percent;
-      console.info("updater download progress", { percent });
+      console.info("updater download progress", { percent, transferred: progress.transferred, total: progress.total });
     }
     publishUpdate({ status: "downloading", progress: percent, error: "" });
   });

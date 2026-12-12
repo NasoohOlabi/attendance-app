@@ -70,6 +70,8 @@ Protect `v*` tags and require reviewer approval for the `release` environment. T
 
 Select **Check for updates** in the installed app's navigation, then **Download update** and **Restart to update** when an update is available. Both data environments use the same installer and update feed.
 
+Starting with 0.1.36, the updater reuses unchanged parts of the cached Windows installer and downloads changed parts from GitHub. Keep the installer blockmaps on previous releases available. If the cache or blockmaps are unavailable, or the rebuilt installer fails verification, the updater downloads the full installer. Earlier versions still download the full installer when upgrading to 0.1.36.
+
 Only one app and one scanner process may own the device. Close capture normally before scanner diagnostics or prerequisite changes. Force-killing `zk4500.exe` can lock the USB driver. See [AGENTS.md](AGENTS.md) and [scanner/AGENTS.md](scanner/AGENTS.md) for the capture contract.
 
 ## Prepare a public source copy

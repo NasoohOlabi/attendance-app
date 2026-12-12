@@ -1,14 +1,42 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { verifyRelease } from '../../scripts/verify-release.mjs';
 
 const sourceCommit = '0123456789abcdef0123456789abcdef01234567';
 const version = '1.2.3';
 const hash = (value) => createHash('sha256').update(value).digest('hex');
+
+test('update verification rejects incomplete blockmaps even when the installer hash matches', async (t) => {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), 'attendance-update-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const release = path.join(cwd, 'release');
+  await mkdir(release);
+  const installer = Buffer.from('abcd');
+  const sha512 = createHash('sha512').update(installer).digest('base64');
+  await writeFile(path.join(release, 'setup.exe'), installer);
+  await writeFile(path.join(release, 'latest.yml'), `path: setup.exe\nsha512: ${sha512}\nsize: 4\n`);
+
+  const script = fileURLToPath(new URL('../../scripts/verify-update-artifacts.mjs', import.meta.url));
+  async function verify(sizes) {
+    const files = [{ name: 'file', offset: 0, sizes, checksums: ['first', 'second'] }];
+    await writeFile(path.join(release, 'setup.exe.blockmap'), gzipSync(JSON.stringify({ version: '2', files })));
+    return spawnSync(process.execPath, [script], { cwd, encoding: 'utf8' });
+  }
+  const complete = await verify([2, 2]);
+  assert.equal(complete.status, 0, complete.stderr);
+  for (const sizes of [[2, 1], [4], [-1, 5]]) {
+    const invalid = await verify(sizes);
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stderr, /blockmap does not cover/);
+  }
+});
 
 async function fixture() {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'attendance-release-'));
