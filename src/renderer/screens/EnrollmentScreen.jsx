@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronRight, Plus, RotateCw, Search } from "lucide-react";
-import { Button, Card, Input, PageHeading, SearchInput, StudentLabel, Text } from "../ui.jsx";
+import { Button, Card, Input, PageHeading, SearchInput, StudentLabel, Text } from "../ui.tsx";
 import { runAction, useTranslation } from "../state.js";
 import { discardScans, useStudentSearch } from "../controller.js";
 import { scanImages } from "./AttendanceScreen.jsx";

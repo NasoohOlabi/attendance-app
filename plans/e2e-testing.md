@@ -419,7 +419,7 @@ The following inventory comes from direct inspection of the analyzed checkout. T
 | Fingerprint sheet append and restore | `fingerprintSheetRow`, `fingerprintFiles`; main `appendFingerprints`, `syncStoredPrints` | E2E-3 multiple rows per id, empty-sheet headers, local save retention, missing-only restore |
 | Delete all fingerprints | main `clearFingerprints` IPC, `printsEpoch`; store `clearFingerprints`; Google `clearSheetBelowHeader` | E2E-3 remote-first failure/success and stale capture suppression |
 | Settings and native file picker | main `saveConfig`, `writeConfigFile`, `pickFile`, `startLoop`; renderer Settings handlers | E2E-4 validation, cancel, persistence; E2E-5 native dialog |
-| Language and four Arabic fonts | `src/renderer/i18n.js` `setLang`, `setFont`, `applyDom`; localStorage | E2E-4 English, Arabic RTL, fonts, persistence, invalid saved preference fallback |
+| Language and four Arabic fonts | `src/renderer/i18n.ts` `setLang`, `setFont`, `applyDom`; localStorage | E2E-4 English, Arabic RTL, fonts, persistence, invalid saved preference fallback |
 | Contained scrolling and responsive breakpoint | `src/renderer/style.css`; `index.html` ready, today, pending, config | E2E-4 native-window geometry, large content, separate sub-760 renderer test |
 | Scan images and private print protocol | main `keepScanImage`, `rememberBatchImage`, `printFile`, `protocol.handle` | E2E-3 single/gallery images; E2E-4 allowed slot loads, unknown file 404, no arbitrary file access |
 | Diagnostics and crash visibility | `src/log.mjs` `startAppLog`; main `watchWindow` | E2E-1 isolated log; E2E-4 renderer/main failures and no secrets in reports |

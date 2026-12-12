@@ -1,7 +1,7 @@
 import { Check, Circle, CircleAlert, Fingerprint, Image, Radio, RotateCw } from "lucide-react";
-import { Button, Card, Text } from "../ui.jsx";
+import { Button, Card, Text } from "../ui.tsx";
 import { askConfirm, runAction, useTranslation } from "../state.js";
-import { presentTrace } from "../view.js";
+import { presentTrace } from "../view.ts";
 
 const icons = {
   wait: Fingerprint, down: Fingerprint, listen: Radio, again: RotateCw,

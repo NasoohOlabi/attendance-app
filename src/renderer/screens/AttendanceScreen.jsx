@@ -1,11 +1,11 @@
 import { Check } from "lucide-react";
 import { Fragment, useCallback, useRef, useState } from "react";
-import { FingerCue } from "./FingerCue.jsx";
+import { FingerCue } from "./FingerCue.tsx";
 import { ScanTrace, Today } from "./AttendancePanels.jsx";
-import { Button, Card, SearchInput, StudentLabel, Text } from "../ui.jsx";
+import { Button, Card, SearchInput, StudentLabel, Text } from "../ui.tsx";
 import { askConfirm, runAction, useTranslation } from "../state.js";
 import { discardScans, useShortcutKeys, useStudentSearch } from "../controller.js";
-import { matchTime } from "../view.js";
+import { matchTime } from "../view.ts";
 
 const roster = (query, page) => window.attendance.studentRoster({ query, page });
 const studentProfileNotices = {

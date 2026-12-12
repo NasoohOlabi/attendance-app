@@ -1,6 +1,11 @@
 const LANG_KEY = "attendance.lang";
 const FONT_KEY = "attendance.font";
-const FONTS = ["cairo", "tajawal", "plex", "naskh"];
+const FONTS = { cairo: true, tajawal: true, plex: true, naskh: true };
+
+type Language = "en" | "ar";
+type Font = keyof typeof FONTS;
+type ProfileField = { label: string; value: string; kind?: string };
+type Labels = Readonly<Record<string, string | undefined>>;
 
 /** English source strings. Arabic is the only other language. Names are never keys. */
 const AR = {
@@ -250,7 +255,6 @@ const AR = {
   "Already here today.": "حاضر اليوم.",
   "Today's cell is cleared. The time logged for today is removed. Other days stay.":
     "تُمسح خلية اليوم، ويُحذف وقت اليوم من السجل. بقية الأيام تبقى.",
-  Remove: "إزالة",
   "Delete all fingerprints?": "حذف كل البصمات؟",
   "Prints on this computer and on the fingerprints sheet are removed. The attendance sheet is not changed.":
     "تُحذف البصمات من هذا الجهاز ومن ورقة البصمات. كشف الحضور لا يتغير.",
@@ -325,17 +329,25 @@ const AR = {
   "Scanner did not run.": "لم يعمل الماسح.",
   "That cell is in a protected range, so the sheet was not changed.": "هذه الخلية في نطاق محمي، فلم يتغير الكشف.",
   "Sheet permission denied.": "لا إذن على الكشف.",
-};
+} satisfies Labels;
 
-const MATCH_TAILS = Object.keys(AR)
-  .filter((key) => key.length > 12)
-  .sort((a, b) => b.length - a.length);
+const MATCH_TAILS = Object.entries(AR)
+  .filter(([key]) => key.length > 12)
+  .sort(([a], [b]) => b.length - a.length);
 
-function ltr(value) {
+function lookup(labels: Labels, key: string) {
+  return Object.hasOwn(labels, key) ? labels[key] : undefined;
+}
+
+function isFont(value: unknown): value is Font {
+  return typeof value === "string" && Object.hasOwn(FONTS, value);
+}
+
+function ltr(value: string) {
   return `\u2066${value}\u2069`;
 }
 
-function prints(n) {
+function prints(n: string) {
   const count = Number(n);
   if (count === 1) return "بصمة واحدة";
   if (count === 2) return "بصمتان";
@@ -343,7 +355,7 @@ function prints(n) {
   return `${count} بصمة`;
 }
 
-function scans(n) {
+function scans(n: string) {
   const count = Number(n);
   if (count === 1) return "مسحة واحدة";
   if (count === 2) return "مسحتان";
@@ -351,7 +363,7 @@ function scans(n) {
   return `${count} مسحة`;
 }
 
-function pattern(value) {
+function pattern(value: string): string {
   let match = value.match(/^(\d+) scans? kept\. Place another finger\.$/);
   if (match) return `حُفظت ${scans(match[1])}. ضع إصبعاً آخر.`;
 
@@ -398,7 +410,7 @@ function pattern(value) {
 
   match = value.match(/^(.+) failed \(([^)]+)\): (.+)\.$/);
   if (match) {
-    const operation = {
+    const operation = lookup({
       "Time log append": "إضافة سجل الوقت",
       "Time log clear": "مسح سجل الوقت",
       "Time log read": "قراءة سجل الوقت",
@@ -409,13 +421,13 @@ function pattern(value) {
       "Sheet append": "إضافة صف",
       "Sheet update": "تحديث الكشف",
       "Google request": "طلب غوغل",
-    }[match[1]] || match[1];
-    const reason = {
+    }, match[1]) || match[1];
+    const reason = lookup({
       "log unavailable": "السجل غير متاح",
       "permission denied": "لا إذن",
       "protected range": "نطاق محمي",
       "the request failed": "فشل الطلب",
-    }[match[3]] || match[3];
+    }, match[3]) || match[3];
     return `${operation} فشلت (${ltr(match[2])}): ${reason}.`;
   }
 
@@ -424,10 +436,10 @@ function pattern(value) {
 
   if (value.startsWith("Matched ")) {
     const rest = value.slice("Matched ".length);
-    for (const tail of MATCH_TAILS) {
+    for (const [tail, label] of MATCH_TAILS) {
       if (rest.endsWith(tail) && rest.length > tail.length) {
         const name = rest.slice(0, rest.length - tail.length).trim();
-        if (name) return `${AR.Matched} ${name} ${AR[tail]}`;
+        if (name) return `${AR.Matched} ${name} ${label}`;
       }
     }
     return `${AR.Matched} ${rest}`;
@@ -436,7 +448,7 @@ function pattern(value) {
   return "";
 }
 
-export function currentLang() {
+export function currentLang(): Language {
   try {
     return localStorage.getItem(LANG_KEY) === "ar" ? "ar" : "en";
   } catch {
@@ -445,11 +457,10 @@ export function currentLang() {
 }
 
 /** Translate one visible string. Unknown text, including student names, is returned as given. */
-export function translate(text, lang = currentLang()) {
+export function translate(text: unknown, lang = currentLang()): string {
   const value = String(text ?? "");
   if (!value || lang !== "ar") return value;
-  if (Object.prototype.hasOwnProperty.call(AR, value)) return AR[value];
-  return pattern(value) || value;
+  return lookup(AR, value) ?? (pattern(value) || value);
 }
 
 const PROFILE_LABELS = {
@@ -473,34 +484,33 @@ const PROFILE_LABELS = {
   "تاريخ التسجيل": "Enrollment date",
 };
 
-const PROFILE_CHOICES = {
+const PROFILE_CHOICES: Readonly<Record<string, Labels | undefined>> = {
   "الجنس": { "ذكر": "Male", "أنثى": "Female" },
   "الحالة": { "نشط": "Active", "غير نشط": "Inactive", "متخرج": "Graduated", "موقوف": "Blocked" },
 };
 
-export function profileFieldLabel(label, lang = currentLang()) {
-  return lang === "en" && Object.hasOwn(PROFILE_LABELS, label) ? PROFILE_LABELS[label] : label;
+export function profileFieldLabel(label: string, lang = currentLang()) {
+  return lang === "en" ? (lookup(PROFILE_LABELS, label) ?? label) : label;
 }
 
-export function profileFieldValue(field, lang = currentLang()) {
+export function profileFieldValue(field: ProfileField, lang = currentLang()) {
   if (field.kind === "flag") return translate(field.value, lang);
-  const choices = Object.hasOwn(PROFILE_CHOICES, field.label) ? PROFILE_CHOICES[field.label] : {};
-  if (lang === "en" && Object.hasOwn(choices, field.value)) return choices[field.value];
-  return field.value;
+  const choices = lang === "en" && Object.hasOwn(PROFILE_CHOICES, field.label) ? PROFILE_CHOICES[field.label] : undefined;
+  return (choices && lookup(choices, field.value)) ?? field.value;
 }
 
-export function currentFont() {
+export function currentFont(): Font {
   try {
     const id = localStorage.getItem(FONT_KEY);
-    if (FONTS.includes(id)) return id;
+    if (isFont(id)) return id;
   } catch {
     /* keep the default */
   }
   return "cairo";
 }
 
-export function setFont(id) {
-  const next = FONTS.includes(id) ? id : "cairo";
+export function setFont(id: unknown): Font {
+  const next = isFont(id) ? id : "cairo";
   try {
     localStorage.setItem(FONT_KEY, next);
   } catch {
@@ -509,7 +519,7 @@ export function setFont(id) {
   return next;
 }
 
-export function setLang(lang) {
+export function setLang(lang: unknown): Language {
   const next = lang === "ar" ? "ar" : "en";
   try {
     localStorage.setItem(LANG_KEY, next);
