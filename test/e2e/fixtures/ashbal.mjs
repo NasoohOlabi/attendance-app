@@ -53,7 +53,7 @@ export function mockAshbal(net, shell) {
     assert.equal(authorization.get("client_id"), "ashbal-attendance-app");
     assert.equal(authorization.get("response_type"), "code");
     assert.equal(authorization.get("code_challenge_method"), "S256");
-    assert.ok(["identity", "identity attendance:students", "identity attendance:courses", ...renewableScopes].includes(authorization.get("scope")));
+    assert.ok(["identity attendance:students", combinedScope].includes(authorization.get("scope")));
     assert.equal(authorization.get("resource"), identityResource());
     globalThis.ashbalTestLaunches += 1;
     if (!globalThis.ashbalTestHold) {
@@ -62,6 +62,10 @@ export function mockAshbal(net, shell) {
     }
   };
   net.fetch = async (url, options) => {
+    // A saved account can renew in either environment before any browser launch.
+    if (options?.body?.get?.("grant_type") === "refresh_token") {
+      issuer = url === devIssuer + "/oauth2/token" ? devIssuer : prodIssuer;
+    }
     if (url === new URL("/health", devIssuer).href) {
       if (globalThis.ashbalTestLocalOffline) throw new Error("Local Ashbal is offline in this fixture.");
       return Response.json({ ok: true });
@@ -86,7 +90,7 @@ export function mockAshbal(net, shell) {
       assert.equal(createHash("sha256").update(options.body.get("code_verifier")).digest("base64url"), authorization.get("code_challenge"));
       subject = globalThis.ashbalTestSubject;
       globalThis.ashbalTestExchanges += 1;
-      const scope = authorization.get("scope");
+      const scope = globalThis.ashbalTestGrantedScope ?? authorization.get("scope");
       return Response.json({ access_token: "synthetic-identity-token",
         ...(renewableScopes.includes(scope) && { refresh_token: refreshPrefix + scope, scope, expires_in: 300 }) });
     }

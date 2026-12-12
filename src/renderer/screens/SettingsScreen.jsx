@@ -1,6 +1,6 @@
 import {
   CaseSensitive, Check, CircleUserRound, Database, Fingerprint, FolderOpen,
-  Languages, List, LogIn, LogOut, ScanLine, Trash2, X,
+  Languages, LogIn, LogOut, ScanLine, Trash2, X,
 } from "lucide-react";
 import { useState } from "react";
 import { Button, Card, Input, PageHeading, Text } from "../ui.jsx";
@@ -16,6 +16,7 @@ export function SettingsScreen({ state, lang, font }) {
   const [path, setPath] = useState(state.config?.zk4500Cli || "");
   const [busy, setBusy] = useState("");
   const { config, ashbal = {}, localEnvironment } = state;
+  const reconnect = ashbal.name && !ashbal.syncEnabled;
 
   async function perform(name, action, fallback) {
     setBusy(name);
@@ -62,36 +63,22 @@ export function SettingsScreen({ state, lang, font }) {
                 (ashbal.signingIn ? "Complete sign-in in your browser." : ashbal.name ? "Signed in to Ashbal" : "Signed out of Ashbal"))}</p>
             </div>
             <div className="actions">
-              <Button id="sign-in-ashbal" variant="primary" hidden={Boolean(ashbal.name) || ashbal.signingIn}
+              <Button id="sign-in-ashbal" variant="primary" hidden={ashbal.syncEnabled || ashbal.signingIn}
                 disabled={busy === "account"}
                 onClick={() => perform("account", () => window.attendance.signInAshbal(), signInError)}>
-                <LogIn aria-hidden="true" /><Text>Sign in with Ashbal</Text>
+                <LogIn aria-hidden="true" /><Text>{reconnect ? "Reconnect Ashbal" : "Sign in with Ashbal"}</Text>
               </Button>
               <Button id="cancel-ashbal-sign-in" hidden={!ashbal.signingIn} onClick={() => runAction(() => window.attendance.cancelAshbalSignIn(), signInError)}>
                 <X aria-hidden="true" /><Text>Cancel sign-in</Text>
               </Button>
-              <Button id="sign-out-ashbal" hidden={!ashbal.name} disabled={busy === "account"}
+              <Button id="sign-out-ashbal" hidden={!ashbal.name || ashbal.signingIn} disabled={busy === "account"}
                 onClick={() => perform("account", () => window.attendance.signOutAshbal(), signInError)}>
                 <LogOut aria-hidden="true" /><Text>Sign out</Text>
               </Button>
-              <Button id="load-ashbal-courses" hidden={!ashbal.name || ashbal.signingIn} disabled={Boolean(busy)}
-                onClick={() => perform("account", () => window.attendance.loadAshbalCourses(), signInError)}>
-                <List aria-hidden="true" /><Text>Load Ashbal courses</Text>
-              </Button>
-              <Button id="enable-ashbal-attendance-sync" hidden={!ashbal.name || ashbal.signingIn || ashbal.attendanceSync}
-                disabled={Boolean(busy)}
-                onClick={() => perform("account", () => window.attendance.enableAshbalAttendanceSync(), signInError)}>
-                <Text>Enable attendance sync</Text>
-              </Button>
-              <Button id="enable-ashbal-student-profiles" hidden={!ashbal.name || ashbal.signingIn || ashbal.studentProfiles}
-                disabled={Boolean(busy)}
-                onClick={() => perform("account", () => window.attendance.enableAshbalStudentProfiles(), signInError)}>
-                <Text>Enable student details</Text>
-              </Button>
             </div>
           </div>
-          {ashbal.attendanceSync && <p id="ashbal-sync-enabled" className="detail"><Text>New course check-ins sync to Ashbal.</Text></p>}
-          {ashbal.studentProfiles && <p id="ashbal-profiles-enabled" className="detail"><Text>Matched students show contact details from Ashbal.</Text></p>}
+          {ashbal.syncEnabled && <p id="ashbal-sync-enabled" className="detail"><Text>Course and attendance sync are enabled. Student details appear on check-in.</Text></p>}
+          {reconnect && !ashbal.signingIn && <p className="detail"><Text>Reconnect once to enable course sync, attendance sync and student details.</Text></p>}
         </Card>
         <Card className="settings-wide setting-selects">
           <label className="field" htmlFor="settings-language">

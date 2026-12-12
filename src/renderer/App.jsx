@@ -54,7 +54,7 @@ function LocalAshbalStatus({ account }) {
   let detail;
   if (offline) detail = "Start the local Ashbal server to load courses.";
   else if (connection && !account?.name) detail = "Sign in to Ashbal in Settings to load courses.";
-  else if (connection && !account?.hasCourseAccess) detail = "Select Load Ashbal courses in Settings to show the course picker.";
+  else if (connection && !account.syncEnabled) detail = "Reconnect Ashbal in Settings to enable sync.";
   else if (connection && !account?.courses?.length) detail = "No courses are available to this Ashbal account.";
 
   return <div className="ashbal-connection" data-offline={offline} role="status">

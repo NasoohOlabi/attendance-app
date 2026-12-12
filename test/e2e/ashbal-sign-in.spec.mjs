@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { access, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, expect } from "./fixtures/app.mjs";
 import { deviceAshbalStudent, outsideCourseStudent, syntheticStudentPhone } from "./fixtures/ashbal.mjs";
@@ -22,7 +22,6 @@ test("course dashboards show Ashbal totals and open the selected course reports"
   await page.locator("#settings").click();
   await page.locator("#sign-in-ashbal").click();
   await expect(page.locator("#ashbal-name")).toHaveText("Ashbal Example");
-  await page.locator("#load-ashbal-courses").click();
   await expect.poll(async () => (await app.state()).ashbal.courseId).toBe(dawn);
   await page.locator("#cancel").click();
 
@@ -74,11 +73,8 @@ test("the matched student card shows the authorized WhatsApp number and roster d
   await page.locator("#settings").click();
   await page.locator("#sign-in-ashbal").click();
   await expect(page.locator("#ashbal-name")).toHaveText("Ashbal Example");
-  await page.locator("#enable-ashbal-student-profiles").click();
-  await expect(page.locator("#ashbal-profiles-enabled")).toBeVisible();
-  await page.locator("#enable-ashbal-attendance-sync").click();
   await expect(page.locator("#ashbal-sync-enabled")).toBeVisible();
-  await expect(page.locator("#ashbal-profiles-enabled")).toBeVisible();
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestLaunches)).toBe(1);
   await app.restart();
   page = app.page;
 
@@ -128,7 +124,6 @@ test("a new fingerprint check-in syncs to Ashbal after restart and undo targets 
   await page.locator("#settings").click();
   await page.locator("#sign-in-ashbal").click();
   await expect(page.locator("#ashbal-name")).toHaveText("Ashbal Example");
-  await page.locator("#load-ashbal-courses").click();
   await expect.poll(async () => (await app.state()).ashbal.courseId).toBe("dawn");
   await page.locator("#cancel").click();
   await page.locator("#mark-manual").click();
@@ -136,9 +131,6 @@ test("a new fingerprint check-in syncs to Ashbal after restart and undo targets 
   await page.locator("#confirm-ok").click();
   await expect(page.locator("#today-count")).toHaveText("1");
 
-  await page.locator("#settings").click();
-  await page.locator("#enable-ashbal-attendance-sync").click();
-  await expect(page.locator("#ashbal-sync-enabled")).toBeVisible();
   await page.locator("#prints-nav").click();
   await page.getByRole("button", { name: "Link to Ashbal" }).click();
   await page.locator("#print-link-search").fill(deviceAshbalStudent.name);
@@ -191,7 +183,7 @@ test("Ashbal sign-in shows restart guidance when the main process lacks the hand
   await expect(signIn).toBeEnabled();
 });
 
-test("Ashbal browser sign-in validates the callback and persists only local identity", async ({ app }) => {
+test("one Ashbal sign-in validates the callback and encrypts the combined sync grant", async ({ app }) => {
   const { page } = app;
   await app.electron.evaluate(() => { globalThis.ashbalTestHold = true; });
   await page.locator("#settings").click();
@@ -205,7 +197,10 @@ test("Ashbal browser sign-in validates the callback and persists only local iden
   expect(await app.electron.evaluate(() => globalThis.ashbalTestExchanges)).toBe(0);
   expect(await app.electron.evaluate(() => globalThis.ashbalComplete())).toBe(200);
   await expect(page.locator("#ashbal-name")).toHaveText("Ashbal Example");
-  expect((await app.state()).ashbal).toMatchObject({ name: "Ashbal Example", signingIn: false, message: "" });
+  const { ashbal } = await app.state();
+  expect(ashbal).toMatchObject({ name: "Ashbal Example", signingIn: false, message: "", syncEnabled: true, courseId: "dawn" });
+  expect(JSON.stringify(ashbal)).not.toContain("synthetic-course-grant");
+  await expect(page.locator("#ashbal-fields button:visible")).toHaveText(["Sign out"]);
 
   const file = path.join(app.home, "Masjid/v1/config/ashbal-account.enc");
   const encrypted = await readFile(file);
@@ -217,15 +212,56 @@ test("Ashbal browser sign-in validates the callback and persists only local iden
     issuer: "https://albouti.up.railway.app/api/auth",
     name: "Ashbal Example",
     sub: "test-account",
+    courseId: "dawn",
+    courses: [{ id: "dawn", name: "Dawn" }, { id: "evening", name: "Evening" }],
+    courseRefreshToken: "synthetic-course-grant:identity attendance:courses attendance:checkins attendance:profiles",
+    attendanceSync: true,
+    studentProfiles: true,
   });
 
   await app.restart();
   await app.page.locator("#settings").click();
   await expect(app.page.locator("#ashbal-name")).toHaveText("Ashbal Example");
+  await expect(app.page.locator("#ashbal-sync-enabled")).toBeVisible();
   expect(await app.electron.evaluate(() => globalThis.ashbalTestLaunches)).toBe(0);
   await app.page.locator("#sign-out-ashbal").click();
   await expect(app.page.locator("#ashbal-status")).toHaveText("Signed out of Ashbal");
   await expect(access(file)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+test("reconnecting a partial Ashbal account preserves its course and requires the same account", async ({ app }) => {
+  const saved = {
+    issuer: "https://albouti.up.railway.app/api/auth", sub: "test-account", name: "Ashbal Example",
+    courseId: "evening", courses: [{ id: "evening", name: "Evening" }],
+    courseRefreshToken: "synthetic-course-grant:identity attendance:courses attendance:profiles",
+    studentProfiles: true,
+  };
+  const encrypted = await app.electron.evaluate(
+    async ({ safeStorage }, account) => [...await safeStorage.encryptStringAsync(JSON.stringify(account))], saved,
+  );
+  const configDir = path.join(app.home, "Masjid/v1/config");
+  await mkdir(configDir, { recursive: true });
+  await writeFile(path.join(configDir, "ashbal-account.enc"), Buffer.from(encrypted));
+  await app.restart();
+  const { page } = app;
+  await page.locator("#settings").click();
+  const reconnect = page.getByRole("button", { name: "Reconnect Ashbal" });
+  await app.electron.evaluate(() => { globalThis.ashbalTestSubject = "other-account"; });
+  await reconnect.click();
+  await expect(page.locator("#ashbal-status")).toHaveText("Choose the same Ashbal account you use in this app.");
+  expect((await app.state()).ashbal).toMatchObject({ name: saved.name, syncEnabled: false, courseId: "evening" });
+  await app.electron.evaluate(() => {
+    globalThis.ashbalTestSubject = "test-account";
+    globalThis.ashbalTestGrantedScope = "identity attendance:courses attendance:profiles";
+  });
+  await reconnect.click();
+  await expect(page.locator("#ashbal-status")).toHaveText("Could not sign in with Ashbal. Try again.");
+  await app.electron.evaluate(() => { delete globalThis.ashbalTestGrantedScope; });
+  await reconnect.click();
+  await expect(page.locator("#ashbal-sync-enabled")).toBeVisible();
+  await expect(reconnect).toBeHidden();
+  await page.locator("#cancel").click();
+  await expect(page.locator("#ashbal-course")).toHaveValue("evening");
 });
 
 test("Ashbal courses keep attendance and selections separate", async ({ app }) => {
@@ -233,7 +269,6 @@ test("Ashbal courses keep attendance and selections separate", async ({ app }) =
   await page.locator("#settings").click();
   await page.locator("#sign-in-ashbal").click();
   await expect(page.locator("#ashbal-name")).toHaveText("Ashbal Example");
-  await page.locator("#load-ashbal-courses").click();
   await expect.poll(async () => (await app.state()).ashbal.courseId).toBe("dawn");
   await page.locator("#cancel").click();
 
@@ -278,6 +313,7 @@ test("local attendance stays with the Ashbal account that recorded it", async ({
     await page.locator("#sign-in-ashbal").click();
     await expect(page.locator("#ashbal-name")).toHaveText(name);
     await page.locator("#cancel").click();
+    await page.locator("#ashbal-course").selectOption("");
   };
   const signOut = async () => {
     await openSettings();
