@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: ".",
-  testMatch: "attendance.spec.mjs",
+  testMatch: "*.spec.mjs",
   timeout: 180_000,
   expect: { timeout: 12_000 },
   workers: 1,
