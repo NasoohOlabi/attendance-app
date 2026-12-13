@@ -583,12 +583,13 @@ async function publishAttendance(now, savedRecords) {
     ashbalUndoIssue: courseRecords.some((entry) =>
       entry.owner === owner && entry.kind === "absent" && entry.ashbalSync === "problem" && outboxDay(entry.at) === today),
   });
+  return records;
 }
 
-async function recordAttendance(id, kind, at, name, syncOptions) {
+async function recordAttendance(id, kind, at, name, syncOptions, currentRecords) {
   const records = await attendanceStore.mark({
     studentId: id, studentName: name, kind, at, owner: accountOwner, courseId: ashbalAccount?.courseId,
-  }, syncOptions);
+  }, syncOptions, currentRecords);
   if (syncOptions) courseSync?.refresh();
   await publishAttendance(undefined, records);
 }
@@ -601,7 +602,7 @@ async function acceptPresent(student, at = new Date().toISOString()) {
     ? "No courses are available to this Ashbal account." : "Reconnect Ashbal in Settings to enable sync.");
   const syncCourse = ashbalAccount?.attendanceSync && ashbalAccount.courseId;
   const checkInStudentId = syncCourse && (canonicalAshbalStudentId(id) || canonicalAshbalStudentId(student.ashbalStudentId));
-  await publishAttendance(new Date(at));
+  const records = await publishAttendance(new Date(at));
   const existing = present.find((person) => person.studentId === id ||
     (checkInStudentId && person.ashbalStudentId === checkInStudentId));
   if (existing && !(checkInStudentId && !["pending", "synced", "unchanged"].includes(existing.ashbalSync))) {
@@ -609,7 +610,7 @@ async function acceptPresent(student, at = new Date().toISOString()) {
   }
   await recordAttendance(id, "present", at, student.studentName, {
     checkInStudentId, needsAshbalLink: !checkInStudentId,
-  });
+  }, records);
   return { op: "update" };
 }
 
@@ -617,10 +618,10 @@ async function acceptAbsent(input) {
   if (!accountOwner) return { ok: false, error: "Sign in with Ashbal to record attendance." };
   if (input?.context !== undefined && input.context !== attendanceContext) return { ok: false, error: "The attendance context changed. Try again." };
   const at = new Date().toISOString();
-  await publishAttendance(new Date(at));
+  const records = await publishAttendance(new Date(at));
   const person = personOnList(present, input);
   if (!person) return { ok: false, error: "That student is not on today's list." };
-  await recordAttendance(person.studentId, "absent", at, person.name, { undoCheckIn: true });
+  await recordAttendance(person.studentId, "absent", at, person.name, { undoCheckIn: true }, records);
   return { ok: true };
 }
 

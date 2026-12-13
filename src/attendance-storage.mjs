@@ -116,11 +116,11 @@ export function createAttendanceStore(file) {
 
   return {
     read,
-    async mark(record, { checkInStudentId, needsAshbalLink, undoCheckIn } = {}) {
+    async mark(record, { checkInStudentId, needsAshbalLink, undoCheckIn } = {}, currentRecords) {
       // The app serializes marks with its scanner and manual attendance lock.
       const date = outboxDay(record.at);
       let previous;
-      const records = (await read()).filter((entry) => {
+      const records = (currentRecords ?? await read()).filter((entry) => {
         const sameMark = entry.owner === record.owner && entry.courseId === record.courseId &&
           entry.studentId === record.studentId && outboxDay(entry.at) === date;
         if (sameMark) previous = entry;

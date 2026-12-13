@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import { currentLang, currentFont, setLang, setFont, translate } from "./i18n.ts";
 
 const listeners = new Set();
@@ -10,6 +10,7 @@ let snapshot = {
   confirmation: null,
 };
 let answer;
+export const TranslationContext = createContext(translate);
 
 function subscribe(listener) {
   listeners.add(listener);
@@ -26,8 +27,7 @@ export function useAppState() {
 }
 
 export function useTranslation() {
-  const lang = useSyncExternalStore(subscribe, () => snapshot.lang);
-  return (message) => translate(message, lang);
+  return useContext(TranslationContext);
 }
 
 export function chooseLanguage(lang) {

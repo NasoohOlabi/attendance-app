@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ExternalLink, Server, ServerOff, X } from "lucide-react";
 import { ConfirmationDialog } from "./ConfirmationDialog.jsx";
@@ -9,7 +9,8 @@ import { DashboardScreen } from "./screens/DashboardScreen.jsx";
 import { EnrollmentScreen } from "./screens/EnrollmentScreen.jsx";
 import { FingerprintsScreen } from "./screens/FingerprintsScreen.jsx";
 import { SettingsScreen } from "./screens/SettingsScreen.jsx";
-import { connectAttendance, runAction, useAppState, useTranslation } from "./state.js";
+import { connectAttendance, runAction, TranslationContext, useAppState } from "./state.js";
+import { translate } from "./i18n.ts";
 import { useShortcutKeys } from "./controller.js";
 import { screenForPhase } from "./view.ts";
 import "./fonts.css";
@@ -71,7 +72,7 @@ function LocalAshbalStatus({ account }) {
 
 function App() {
   const { attendance: state, lang, font, error, confirmation } = useAppState();
-  const t = useTranslation();
+  const t = useMemo(() => (message) => translate(message, lang), [lang]);
   const [dashboard, setDashboard] = useState(false);
   const [historyView, setHistoryView] = useState(null);
   const [dismissedUpdate, setDismissedUpdate] = useState(null);
@@ -162,7 +163,7 @@ function App() {
       </Button>}
     </div>
   );
-  return (<>
+  return (<TranslationContext.Provider value={t}>
     <div className="window-caption" aria-hidden="true" />
     <div className="app">
       <Navigation screen={screen} linking={state.phase === "linking"} onNavigate={navigate}
@@ -207,7 +208,7 @@ function App() {
       </div>}
     </Card>}
     <ConfirmationDialog request={confirmation} />
-  </>);
+  </TranslationContext.Provider>);
 }
 
 createRoot(document.getElementById("app")).render(<App />);

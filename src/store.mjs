@@ -770,11 +770,19 @@ export function queuedAttendanceStamp(item) {
   return item.exactTime ? attendanceStamp(when) : (item.time ? stampFromClock(when, item.time) : "");
 }
 
+const defaultAttendanceTimeZone = "Asia/Damascus";
+const dayFormatter = (timeZone) => new Intl.DateTimeFormat("en-US", {
+  timeZone, year: "numeric", month: "numeric", day: "numeric",
+});
+const defaultDayFormatter = dayFormatter(defaultAttendanceTimeZone);
+
 /** Damascus day for a queued mark, so a late sync still hits the day it was scanned. */
-export function outboxDay(at, timeZone = "Asia/Damascus") {
+export function outboxDay(at, timeZone = defaultAttendanceTimeZone) {
   const when = at instanceof Date ? at : new Date(at);
   if (Number.isNaN(when.getTime())) return "";
-  return attendanceStamp(when, timeZone).split(" ")[0];
+  const formatter = timeZone === defaultAttendanceTimeZone ? defaultDayFormatter : dayFormatter(timeZone);
+  const [month, day, year] = formatter.format(when).split("/");
+  return `${day}/${month}/${year}`;
 }
 
 function attendanceKey(item) {
@@ -1007,8 +1015,6 @@ export function findDateColumn(header, date) {
 export function attendanceValue(present) {
   return present ? "حاضر" : "";
 }
-
-const defaultAttendanceTimeZone = "Asia/Damascus";
 
 function createAttendanceFormatter(timeZone) {
   return new Intl.DateTimeFormat("en-GB", {
