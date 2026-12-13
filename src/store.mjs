@@ -195,18 +195,23 @@ async function replaceFingerprintFile(dest, text) {
   const temporary = `${dest}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, text, { flag: "wx" });
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await rename(temporary, dest);
-        return;
-      } catch (error) {
-        // A Windows reader can temporarily deny replacement of the existing file.
-        if (process.platform !== "win32" || attempt >= 6 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
-        await delay(25 * 2 ** attempt);
-      }
-    }
+    await replaceFile(temporary, dest);
   } finally {
     await rm(temporary, { force: true });
+  }
+}
+
+export async function replaceFile(source, destination, signal) {
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
+    try {
+      await rename(source, destination);
+      return;
+    } catch (error) {
+      // An open Windows file handle can temporarily prevent replacement.
+      if (process.platform !== "win32" || attempt >= 6 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
+      await delay(25 * 2 ** attempt, undefined, { signal });
+    }
   }
 }
 
@@ -770,11 +775,19 @@ export function queuedAttendanceStamp(item) {
   return item.exactTime ? attendanceStamp(when) : (item.time ? stampFromClock(when, item.time) : "");
 }
 
+const defaultAttendanceTimeZone = "Asia/Damascus";
+const dayFormatter = (timeZone) => new Intl.DateTimeFormat("en-US", {
+  timeZone, year: "numeric", month: "numeric", day: "numeric",
+});
+const defaultDayFormatter = dayFormatter(defaultAttendanceTimeZone);
+
 /** Damascus day for a queued mark, so a late sync still hits the day it was scanned. */
-export function outboxDay(at, timeZone = "Asia/Damascus") {
+export function outboxDay(at, timeZone = defaultAttendanceTimeZone) {
   const when = at instanceof Date ? at : new Date(at);
   if (Number.isNaN(when.getTime())) return "";
-  return attendanceStamp(when, timeZone).split(" ")[0];
+  const formatter = timeZone === defaultAttendanceTimeZone ? defaultDayFormatter : dayFormatter(timeZone);
+  const [month, day, year] = formatter.format(when).split("/");
+  return `${day}/${month}/${year}`;
 }
 
 function attendanceKey(item) {
@@ -1007,8 +1020,6 @@ export function findDateColumn(header, date) {
 export function attendanceValue(present) {
   return present ? "حاضر" : "";
 }
-
-const defaultAttendanceTimeZone = "Asia/Damascus";
 
 function createAttendanceFormatter(timeZone) {
   return new Intl.DateTimeFormat("en-GB", {
@@ -1347,17 +1358,25 @@ export function mergeStudents(index, rows) {
 }
 
 export function fuzzyStudents(students, query, language) {
+  return createFingerprintSearch(students, language)(query);
+}
+
+export function createFingerprintSearch(students, language) {
   const list = Array.isArray(students) ? students : Object.values(students || {});
   const collator = new Intl.Collator(language === "ar" ? "ar" : "en");
   const ordered = list
     .filter((student) => student && (student.studentId || student.studentName))
     .sort((a, b) => collator.compare(studentDisplayName(a), studentDisplayName(b)));
-  const term = String(query || "").trim();
-  if (!term) return ordered;
-  // Keep exact legacy number lookups, but never fuzzy-match an internal ID.
-  const exact = /^\d+$/.test(term) && ordered.find(student => student.studentId === term);
-  if (exact) return [exact];
-  return createStudentSearch(ordered.filter(studentDisplayName))(term);
+  let search;
+  return (query) => {
+    const term = String(query || "").trim();
+    if (!term) return ordered;
+    // Keep exact legacy number lookups, but never fuzzy-match an internal ID.
+    const exact = /^\d+$/.test(term) && ordered.find(student => student.studentId === term);
+    if (exact) return [exact];
+    search ??= createStudentSearch(ordered.filter(studentDisplayName));
+    return search(term);
+  };
 }
 
 export function studentByTemplateSid(students, matchSid) {

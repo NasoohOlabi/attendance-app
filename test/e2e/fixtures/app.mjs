@@ -216,6 +216,13 @@ export const test = base.extend({
         if (options?.ashbalOffline) env.ATTENDANCE_E2E_ASHBAL_OFFLINE = "1";
         await connect();
       },
+      async closeWindow() {
+        const closed = electron.waitForEvent("close");
+        await electron.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); });
+        await closed;
+        electron = null;
+        await expect.poll(liveScannerPids).toEqual([]);
+      },
       async state() { return page.evaluate(() => window.attendance.getState()); },
       async outbox() {
         try { return JSON.parse(await readFile(path.join(home, "Masjid/attendance-outbox.json"), "utf8")); }

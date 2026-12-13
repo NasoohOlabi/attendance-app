@@ -115,6 +115,11 @@ try {
   ], { ...process.env, MASJID_SCANNER_TARGET: process.execPath, ATTENDANCE_BENCHMARK_DIR: runDir });
 
   const current = readResult(runDir, "measurements.json");
+  const ashbal = readResult(runDir, "ashbal.json");
+  Object.assign(current.metrics, ashbal.metrics, { builtApp_KiB: [manifest.build.bytes / 1024] });
+  Object.assign(current.workload, { ashbalBacklog: ashbal.backlog });
+  current.checks.push(...ashbal.checks);
+  writeJson("measurements.json", current);
   const prior = baselineDir && readResult(baselineDir, "measurements.json");
   if (prior) {
     for (const key of ["workload", "desktop", "checks"]) {

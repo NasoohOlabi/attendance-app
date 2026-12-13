@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ASHBAL_ISSUER, isAshbalIdentity } from "./ashbal-oauth.mjs";
-import { attendanceStamp, canonicalAshbalStudentId, clockFromStamp, outboxDay, studentDisplayName } from "./store.mjs";
+import { attendanceStamp, canonicalAshbalStudentId, clockFromStamp, outboxDay, replaceFile, studentDisplayName } from "./store.mjs";
 
 const LEGACY_ASHBAL_ISSUER = "https://ashbal.up.railway.app/api/auth";
 
@@ -18,10 +18,10 @@ async function atomicWrite(file, bytes, signal) {
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, bytes, { flag: "wx", mode: 0o600 });
-    signal?.throwIfAborted();
-    await rename(temporary, file);
-  } finally {
+    await replaceFile(temporary, file, signal);
+  } catch (error) {
     await rm(temporary, { force: true });
+    throw error;
   }
 }
 
@@ -115,11 +115,11 @@ export function createAttendanceStore(file) {
 
   return {
     read,
-    async mark(record, { checkInStudentId, needsAshbalLink, undoCheckIn } = {}) {
+    async mark(record, { checkInStudentId, needsAshbalLink, undoCheckIn } = {}, currentRecords) {
       // The app serializes marks with its scanner and manual attendance lock.
       const date = outboxDay(record.at);
       let previous;
-      const records = (await read()).filter((entry) => {
+      const records = (currentRecords ?? await read()).filter((entry) => {
         const sameMark = entry.owner === record.owner && entry.courseId === record.courseId &&
           entry.studentId === record.studentId && outboxDay(entry.at) === date;
         if (sameMark) previous = entry;
@@ -130,7 +130,9 @@ export function createAttendanceStore(file) {
       const target = undoCheckIn ? previous?.ashbalCheckIn : undefined;
       if (checkInStudentId || target) enqueue(record, target?.studentId || checkInStudentId, target?.id);
       else if (needsAshbalLink) record.ashbalSync = "resolving";
-      await atomicWrite(file, JSON.stringify([...records, record]));
+      records.push(record);
+      await atomicWrite(file, JSON.stringify(records));
+      return records;
     },
     async unresolvedCheckIns(owner, courses, now = new Date()) {
       const today = outboxDay(now);
@@ -155,14 +157,23 @@ export function createAttendanceStore(file) {
     async pendingCheckIns(owner) {
       return (await read()).filter((entry) => entry.owner === owner).flatMap((entry) => entry.ashbalQueue || []);
     },
-    async settleCheckIn(owner, id, status) {
+    async settleCheckIns(owner, statuses) {
       const records = await read();
-      const record = records.find((entry) => entry.owner === owner && entry.ashbalQueue?.some((operation) => operation.id === id));
-      if (!record) return;
-      if (record.ashbalQueue.at(-1).id === id && record.ashbalSync === "pending") record.ashbalSync = status;
-      record.ashbalQueue = record.ashbalQueue.filter((operation) => operation.id !== id);
-      if (!record.ashbalQueue.length) delete record.ashbalQueue;
+      let changed = false;
+      for (const record of records) {
+        const queue = record.ashbalQueue;
+        if (record.owner !== owner || !queue?.length) continue;
+        const pending = queue.filter(({ id }) => !statuses.has(id));
+        if (pending.length === queue.length) continue;
+        const latest = queue.at(-1).id;
+        if (record.ashbalSync === "pending" && statuses.has(latest)) record.ashbalSync = statuses.get(latest);
+        if (pending.length) record.ashbalQueue = pending;
+        else delete record.ashbalQueue;
+        changed = true;
+      }
+      if (!changed) return;
       await atomicWrite(file, JSON.stringify(records));
+      return records;
     },
   };
 }

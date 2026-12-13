@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, readdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test, expect } from "../e2e/fixtures/app.mjs";
+import { cpuMs, ioKiB, processIo, resources, round } from "./process-resources.mjs";
 
 const clock = "2026-10-12T13:55:03.000Z";
 const owner = createHash("sha256").update(JSON.stringify([
@@ -41,7 +42,6 @@ test.use({
   },
 });
 
-const round = (value) => Number(value.toFixed(2));
 const metrics = {};
 const checks = [];
 const snapshots = {};
@@ -59,33 +59,43 @@ async function check(name, action) {
   checks.push(name);
 }
 
-async function resources(app) {
-  return app.electron.evaluate(({ app }) => app.getAppMetrics().map(({ pid, type, creationTime, cpu, memory }) => ({
-    pid, type, creationTime, cpuSeconds: cpu.cumulativeCPUUsage,
-    workingSetKiB: memory.workingSetSize, privateKiB: memory.privateBytes,
-  })));
-}
-
-function cpuMs(before, after, type) {
-  const key = ({ pid, creationTime }) => pid + ":" + creationTime;
-  const first = new Map(before.filter((entry) => !type || type === entry.type).map((entry) => [key(entry), entry]));
-  const last = after.filter((entry) => !type || type === entry.type);
-  expect(last).toHaveLength(first.size);
-  expect(last.length).toBeGreaterThan(0);
-  return round(last.reduce((sum, entry) => {
-    const prior = first.get(key(entry));
-    expect(prior).toBeDefined();
-    expect(entry.cpuSeconds).toBeGreaterThanOrEqual(prior.cpuSeconds);
-    return sum + (entry.cpuSeconds - prior.cpuSeconds) * 1000;
-  }, 0));
-}
-
 function memory(name, processes) {
   for (const field of ["workingSetKiB", "privateKiB"]) {
     expect(processes.length).toBeGreaterThan(0);
     for (const entry of processes) expect(entry[field]).toBeGreaterThanOrEqual(0);
     metrics[name + "_" + field] = [processes.reduce((sum, entry) => sum + entry[field], 0)];
   }
+}
+
+async function diskBytes(root) {
+  let bytes = 0;
+  for await (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) bytes += (await stat(path.join(entry.parentPath, entry.name))).size;
+  }
+  return bytes;
+}
+
+async function measureTab(page, button, screen, metric) {
+  await page.evaluate(({ button, screen }) => {
+    window.tabResponse = new Promise((resolve) => {
+      const target = document.querySelector(button);
+      target.addEventListener("click", () => {
+        const start = performance.now();
+        const observer = new MutationObserver(() => {
+          if (target.getAttribute("aria-current") !== "page" || !document.querySelector(screen)) return;
+          observer.disconnect();
+          resolve(performance.now() - start);
+        });
+        observer.observe(document.querySelector("#app"), { attributes: true, childList: true, subtree: true });
+        setTimeout(() => { observer.disconnect(); resolve(-1); }, 5000);
+      }, { capture: true, once: true });
+    });
+  }, { button, screen });
+  await page.locator(button).click();
+  await expect(page.locator(screen)).toBeVisible();
+  const elapsed = await page.evaluate(() => window.tabResponse);
+  expect(elapsed).toBeGreaterThanOrEqual(0);
+  (metrics[metric] ??= []).push(round(elapsed));
 }
 
 test("attendance desktop benchmark", async ({ app }) => {
@@ -260,6 +270,16 @@ test("attendance desktop benchmark", async ({ app }) => {
     });
   });
 
+  await check("Repeated navigation selects and renders each tab", async () => {
+    for (let index = 0; index < 3; index++) {
+      await measureTab(page, "#dashboard", "#dashboard-view", "clickToDashboardCommit_ms");
+      await measureTab(page, "#prints-nav", "#prints", "clickToFingerprintsCommit_ms");
+      await measureTab(page, "#settings", "#config", "clickToSettingsCommit_ms");
+      await measureTab(page, "#attendance", "#ready", "clickToAttendanceCommit_ms");
+      await expect(page.locator("#today-count")).toHaveText("6");
+    }
+  });
+
   await check("Offline relaunch retains Arabic layout, local marks and linked templates", async () => {
     await page.keyboard.press("Control+,");
     await page.locator("#settings-language").selectOption("ar");
@@ -302,6 +322,16 @@ test("attendance desktop benchmark", async ({ app }) => {
     await delay(500);
     expect(app.sheets.requests.slice(before).filter(({ method }) => method === "POST").length).toBe(0);
     expect(backedUp()).toEqual(expected);
+  });
+
+  await check("Closing the window exits Electron and releases the active scanner", async () => {
+    await expect(app.page.locator("#place")).toHaveAttribute("data-cue", "now");
+    snapshots.io = await processIo(await resources(app));
+    for (const direction of ["read", "write"]) {
+      metrics[`electronProcessIO_${direction}KiB`] = [round(ioKiB(snapshots.io, direction))];
+    }
+    await measure("closeWindowAndExit_ms", () => app.closeWindow());
+    metrics.profileFootprint_KiB = [round((await diskBytes(path.join(app.root, "appdata")) + await diskBytes(app.home)) / 1024)];
   });
 
   await writeFile(path.join(process.env.ATTENDANCE_BENCHMARK_DIR, "measurements.json"), JSON.stringify({

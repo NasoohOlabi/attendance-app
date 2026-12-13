@@ -19,6 +19,7 @@ export function mockAshbal(net, shell) {
   const fetch = net.fetch.bind(net);
   let authorization;
   let subject;
+  const appliedCheckIns = new Map();
   globalThis.ashbalTestLaunches = 0;
   globalThis.ashbalTestExchanges = 0;
   globalThis.ashbalTestSubject = "test-account";
@@ -134,6 +135,28 @@ export function mockAshbal(net, shell) {
       const request = JSON.parse(options.body);
       globalThis.ashbalTestCheckIns.push(request);
       if (globalThis.ashbalTestCheckInsOffline) return new Response(null, { status: 503 });
+      const attendance = globalThis.ashbalTestAttendance;
+      if (attendance) {
+        const applied = appliedCheckIns.get(request.id);
+        if (applied) {
+          assert.deepEqual(request, applied);
+          return Response.json({ status: "synced" });
+        }
+        const key = JSON.stringify([request.courseId, request.date, request.studentId]);
+        if (request.undoOf) {
+          if (attendance[key] !== request.undoOf) return Response.json({ status: "unchanged" });
+          delete attendance[key];
+        } else {
+          if (attendance[key]) return Response.json({ status: "unchanged" });
+          attendance[key] = request.id;
+        }
+        appliedCheckIns.set(request.id, request);
+        if (globalThis.ashbalTestLoseCheckInResponse) {
+          globalThis.ashbalTestLoseCheckInResponse = false;
+          globalThis.ashbalTestCheckInsOffline = true;
+          return new Response(null, { status: 503 });
+        }
+      }
       return Response.json({ status: request.studentId === globalThis.ashbalTestExistingMark ? "unchanged" : "synced" });
     }
     if (String(url).startsWith(issuer + "/oauth2/attendance-profile?")) {
@@ -142,6 +165,11 @@ export function mockAshbal(net, shell) {
       assert.equal(options.cache, "no-store");
       const id = new URL(url).searchParams.get("studentId");
       globalThis.ashbalTestProfileRequests.push(id);
+      const saved = globalThis.ashbalTestStudents?.[id];
+      if (saved) return Response.json({
+        whatsapp: saved.whatsapp, fatherName: saved.fatherName, birthYear: saved.birthYear,
+        teacherName: saved.teacherId === enrollmentTeacher.id ? enrollmentTeacher.name : null,
+      });
       return Response.json({
         whatsapp: id === deviceAshbalStudent.id ? syntheticStudentPhone : null,
         fatherName: "Example Parent", group: "Morning", teacherName: enrollmentTeacher.name, birthYear: 2011,
@@ -154,7 +182,14 @@ export function mockAshbal(net, shell) {
       const courseId = new URL(url).searchParams.get("courseId");
       globalThis.ashbalTestDashboardRequests.push(courseId);
       if (globalThis.ashbalTestUnavailableCourse === courseId) return new Response(null, { status: 503 });
-      return Response.json({ days: globalThis.ashbalTestDashboardDays?.[courseId] || [] });
+      const attendance = globalThis.ashbalTestAttendance;
+      const days = new Map();
+      for (const key of Object.keys(attendance ?? {})) {
+        const [course, date] = JSON.parse(key);
+        if (course === courseId) days.set(date, (days.get(date) ?? 0) + 1);
+      }
+      return Response.json({ days: globalThis.ashbalTestDashboardDays?.[courseId] ??
+        [...days.keys()].sort().map(date => ({ date, count: days.get(date) })) });
     }
     if (url === issuer + "/oauth2/attendance-students") {
       assert.equal(authorization.get("scope"), "identity attendance:students");
@@ -165,6 +200,7 @@ export function mockAshbal(net, shell) {
       const student = JSON.parse(options.body);
       globalThis.ashbalTestStudentRequests.push(student);
       const status = globalThis.ashbalTestStudentError;
+      if (!status && globalThis.ashbalTestStudents) globalThis.ashbalTestStudents[student.studentId] = student;
       return status ? Response.json({ error: globalThis.ashbalTestStudentErrorCode }, { status })
         : Response.json({ studentId: student.studentId, name: `${student.firstName} ${student.lastName}` });
     }

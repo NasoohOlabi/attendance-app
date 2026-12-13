@@ -58,5 +58,6 @@
     "smoke keeps settings reachable when the scanner path is missing",
     "smoke uses the real preload and isolated built Electron app",
     "the print protocol serves the current capture and rejects an unknown slot",
+    "the Ashbal roster and attendance recover a full backlog and round-trip a new profile",
     "unassigned scans collected after More are dropped when the app restarts"
 ]
