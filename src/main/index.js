@@ -27,6 +27,7 @@ import {
 } from "../store.mjs";
 
 const mainDir = path.dirname(fileURLToPath(import.meta.url));
+app.disableHardwareAcceleration();
 const { autoUpdater } = electronUpdater;
 let localEnvironment = "prod";
 let switchingEnvironment = false;
