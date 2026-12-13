@@ -37,10 +37,6 @@ const Reader = memo(function Reader() {
           <stop stopColor="#176459" />
           <stop offset="1" stopColor="#4ee8a3" />
         </linearGradient>
-        <radialGradient id="reader-aura">
-          <stop stopColor="#9affc4" />
-          <stop offset="1" stopColor="#29fbaa" stopOpacity="0" />
-        </radialGradient>
         <radialGradient id="reader-drop">
           <stop stopColor="#1b4339" stopOpacity=".28" />
           <stop offset="1" stopColor="#1b4339" stopOpacity="0" />
@@ -55,10 +51,18 @@ const Reader = memo(function Reader() {
         <path d="M79 83H131Q139 83 140 89L146 111Q147 116 138 116H72Q63 116 64 111L70 89Q71 83 79 83Z" className="sensor-glass" fill="url(#reader-glass)" stroke="#78e6b3" strokeWidth="1.5" />
         <path d="M79 85H120L77 114H70Q66 114 66 111L72 89Q73 85 79 85" fill="#fff" opacity=".14" />
         <rect x="97" y="128" width="16" height="3" rx="1.5" className="sensor-light" fill="#7ef5ba" />
-        <ellipse className="contact" cx="105" cy="104" rx="61" ry="29" fill="url(#reader-aura)" />
         <ellipse cx="105" cy="105" rx="30" ry="9" fill="url(#reader-drop)" />
       </g>
     </svg>
+      <svg className="scene contact" viewBox="0 0 210 172" aria-hidden="true">
+        <defs>
+          <radialGradient id="reader-aura">
+            <stop stopColor="#9affc4" />
+            <stop offset="1" stopColor="#29fbaa" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <ellipse cx="105" cy="113" rx="61" ry="29" fill="url(#reader-aura)" />
+      </svg>
       <div className="reader-hand" aria-hidden="true">
         <svg className="digit" viewBox="0 0 210 172">
           <defs>

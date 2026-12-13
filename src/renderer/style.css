@@ -257,7 +257,7 @@ body:has(:is(input, textarea, [contenteditable]):focus) .today-undo[data-hint]::
 @media (prefers-reduced-motion: no-preference) {
   .place[data-cue="retry"] .digit { transition: transform .3s ease-out; }
   .place[data-cue="now"] .digit { will-change: transform; animation: reader-press 2.8s infinite cubic-bezier(.42, 0, .26, 1); }
-  .place[data-cue="now"] .contact { animation: reader-contact 2.8s infinite ease-in-out; }
+  .place[data-cue="now"] .contact { will-change: opacity; animation: reader-contact 2.8s infinite ease-in-out; }
   .scan-success path { stroke-dasharray: 70; animation: reader-check .45s ease-out both; }
 }
 @keyframes reader-press {
