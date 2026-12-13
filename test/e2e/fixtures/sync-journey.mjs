@@ -43,8 +43,10 @@ export async function syncJourney(app, roster, { measure = async (_name, action)
   const rowKey = (id) => JSON.stringify([courseId, date, id]);
   const otherKey = JSON.stringify([otherCourseId, date, roster[0].id]);
   const refresh = (flags) => electron.evaluate(({ BrowserWindow }, settings) => {
+    const attempts = globalThis.ashbalTestCheckIns.length;
     Object.assign(globalThis, settings);
     BrowserWindow.getAllWindows()[0].emit("focus");
+    return attempts;
   }, flags);
 
   await electron.evaluate((_electron, { rows, course, other, otherKey }) => {
@@ -75,9 +77,9 @@ export async function syncJourney(app, roster, { measure = async (_name, action)
   expect(first).toBeDefined();
   expect((await disk()).find(record => record.studentId === first.studentId && record.at === clock).ashbalSync).toBe("pending");
 
-  const attempts = (await requests()).length;
+  let attempts;
   await measure("checkInBacklogRecovery_ms", async () => {
-    await refresh({ ashbalTestCheckInsOffline: false });
+    attempts = await refresh({ ashbalTestCheckInsOffline: false });
     await expect.poll(async () => (await app.state()).present.filter(row => ["synced", "unchanged"].includes(row.ashbalSync)).length,
       { intervals: [20, 50, 100], timeout: 30_000 }).toBe(count);
   });
