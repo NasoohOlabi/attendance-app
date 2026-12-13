@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Text } from "../ui.tsx";
 import { fingerCue } from "../view.ts";
 
@@ -17,9 +18,9 @@ const prompts = {
   saved: ["Complete", "Fingerprint saved"],
 } satisfies Record<ReturnType<typeof fingerCue> | ScanFeedback, [status: string, instruction: string]>;
 
-function Reader() {
+const Reader = memo(function Reader() {
   return (
-    <svg className="scene" viewBox="0 0 210 172" aria-hidden="true">
+    <><svg className="scene" viewBox="0 0 210 172" aria-hidden="true">
       <defs>
         <linearGradient id="reader-frame" x2="0" y2="1">
           <stop stopColor="#59666a" />
@@ -36,16 +37,6 @@ function Reader() {
           <stop stopColor="#176459" />
           <stop offset="1" stopColor="#4ee8a3" />
         </linearGradient>
-        <linearGradient id="reader-skin">
-          <stop stopColor="#c78059" />
-          <stop offset=".21" stopColor="#eaa87e" />
-          <stop offset=".64" stopColor="#ffceaa" />
-          <stop offset="1" stopColor="#dd936e" />
-        </linearGradient>
-        <linearGradient id="reader-nail" x2=".2" y2="1">
-          <stop stopColor="#ffdfc6" />
-          <stop offset="1" stopColor="#f2ae93" />
-        </linearGradient>
         <radialGradient id="reader-aura">
           <stop stopColor="#9affc4" />
           <stop offset="1" stopColor="#29fbaa" stopOpacity="0" />
@@ -54,11 +45,6 @@ function Reader() {
           <stop stopColor="#1b4339" stopOpacity=".28" />
           <stop offset="1" stopColor="#1b4339" stopOpacity="0" />
         </radialGradient>
-        <linearGradient id="reader-fade" x2="0" y2="1">
-          <stop stopColor="white" stopOpacity="0" />
-          <stop offset=".2" stopColor="white" />
-        </linearGradient>
-        <mask id="reader-crop"><rect y="-10" width="210" height="160" fill="url(#reader-fade)" /></mask>
       </defs>
       <g transform="translate(0 9)">
         <ellipse cx="105" cy="148" rx="86" ry="15" fill="url(#reader-drop)" />
@@ -71,19 +57,34 @@ function Reader() {
         <rect x="97" y="128" width="16" height="3" rx="1.5" className="sensor-light" fill="#7ef5ba" />
         <ellipse className="contact" cx="105" cy="104" rx="61" ry="29" fill="url(#reader-aura)" />
         <ellipse cx="105" cy="105" rx="30" ry="9" fill="url(#reader-drop)" />
-        <g mask="url(#reader-crop)">
-          <g className="digit">
+      </g>
+    </svg>
+      <div className="reader-hand" aria-hidden="true">
+        <svg className="digit" viewBox="0 0 210 172">
+          <defs>
+            <linearGradient id="reader-skin">
+              <stop stopColor="#c78059" />
+              <stop offset=".21" stopColor="#eaa87e" />
+              <stop offset=".64" stopColor="#ffceaa" />
+              <stop offset="1" stopColor="#dd936e" />
+            </linearGradient>
+            <linearGradient id="reader-nail" x2=".2" y2="1">
+              <stop stopColor="#ffdfc6" />
+              <stop offset="1" stopColor="#f2ae93" />
+            </linearGradient>
+          </defs>
+          <g transform="translate(0 9)">
             <path d="M81 -6Q80 41 83 83C84 112 126 112 127 83Q130 40 129 -6" fill="url(#reader-skin)" stroke="#c0805b" strokeWidth="1.35" />
             <path d="M90 43Q104 47 120 43M94 48Q103 50 114 48" stroke="#b87752" opacity=".46" strokeLinecap="round" fill="none" />
             <path d="M90 72Q90 60 105 60Q120 60 120 72L119 87Q118 95 105 95Q92 95 91 87Z" fill="url(#reader-nail)" stroke="#ce8765" strokeWidth="1.2" />
             <path d="M93 87Q105 91 117 87Q116 93 105 93Q94 93 93 87" fill="#fff1df" opacity=".93" />
             <path d="M114 66Q117 68 116 78" stroke="white" opacity=".6" strokeWidth="2" fill="none" strokeLinecap="round" />
           </g>
-        </g>
-      </g>
-    </svg>
+        </svg>
+      </div>
+    </>
   );
-}
+});
 
 function Success() {
   return <svg className="scan-success" viewBox="0 0 110 110" aria-hidden="true">
