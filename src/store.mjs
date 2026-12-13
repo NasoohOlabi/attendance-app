@@ -1347,17 +1347,25 @@ export function mergeStudents(index, rows) {
 }
 
 export function fuzzyStudents(students, query, language) {
+  return createFingerprintSearch(students, language)(query);
+}
+
+export function createFingerprintSearch(students, language) {
   const list = Array.isArray(students) ? students : Object.values(students || {});
   const collator = new Intl.Collator(language === "ar" ? "ar" : "en");
   const ordered = list
     .filter((student) => student && (student.studentId || student.studentName))
     .sort((a, b) => collator.compare(studentDisplayName(a), studentDisplayName(b)));
-  const term = String(query || "").trim();
-  if (!term) return ordered;
-  // Keep exact legacy number lookups, but never fuzzy-match an internal ID.
-  const exact = /^\d+$/.test(term) && ordered.find(student => student.studentId === term);
-  if (exact) return [exact];
-  return createStudentSearch(ordered.filter(studentDisplayName))(term);
+  let search;
+  return (query) => {
+    const term = String(query || "").trim();
+    if (!term) return ordered;
+    // Keep exact legacy number lookups, but never fuzzy-match an internal ID.
+    const exact = /^\d+$/.test(term) && ordered.find(student => student.studentId === term);
+    if (exact) return [exact];
+    search ??= createStudentSearch(ordered.filter(studentDisplayName));
+    return search(term);
+  };
 }
 
 export function studentByTemplateSid(students, matchSid) {

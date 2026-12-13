@@ -21,7 +21,7 @@ import { appendScanTrace, beginScanAttempt, mergeCapturedFiles, planScanRetry, r
 import { createHmac, randomUUID } from "node:crypto";
 import {
   canonicalAshbalStudentId, canonicalPrintStudentId, captureScreen, clearFingerprints, outboxDay,
-  dropPrintEnrollment, fingerprintPhotoPath, fuzzyStudents, loadIndex, pendingPath, personOnList,
+  createFingerprintSearch, dropPrintEnrollment, fingerprintPhotoPath, loadIndex, pendingPath, personOnList,
   planBatchFiles, planStudentPrintDelete, putStudent, saveIndex, studentsWithPrints,
   enrollmentTemplateFile, indexStudentTemplates, studentDisplayName, studentKey, templatePath, writeLog,
 } from "../store.mjs";
@@ -45,6 +45,7 @@ protocol.registerSchemesAsPrivileged([
 let allowedImage = "";
 const galleryKey = randomUUID();
 let galleryPhotos = new Map();
+let printInventory;
 let batchImages = [];
 let batchTokens = [];
 
@@ -465,6 +466,7 @@ function exclusive(fn) {
 
 function publish(patch, gen) {
   if (gen !== undefined && gen !== generation) return;
+  if (state.phase === "prints" && patch.phase && patch.phase !== "prints") clearPrintInventory();
   state = { ...state, ...patch };
   if (win && !win.isDestroyed()) win.webContents.send("state", state);
 }
@@ -1361,9 +1363,49 @@ async function createWindow() {
 }
 
 async function printRoster(config) {
-  const index = await loadIndex(config.fingerprintDir);
-  const names = await listTemplateNames(config);
+  const [index, names] = await Promise.all([loadIndex(config.fingerprintDir), listTemplateNames(config)]);
   return { students: studentsWithPrints(index.students, names) };
+}
+
+function clearPrintInventory() {
+  printInventory = undefined;
+  galleryPhotos.clear();
+}
+
+async function loadPrintInventory(config) {
+  const [roster, photos] = await Promise.all([
+    printRoster(config),
+    readdir(path.join(config.fingerprintDir, "photos"), { withFileTypes: true }).catch(() => []),
+  ]);
+  const names = new Set(photos.filter(file => file.isFile()).map(file => file.name));
+  const gallery = new Map();
+  const searches = new Map();
+  const view = new Map(roster.students.map(student => {
+    const photos = student.localFiles.flatMap(template => {
+      const file = fingerprintPhotoPath(config.fingerprintDir, template);
+      if (!names.has(path.basename(file))) return [];
+      const token = createHmac("sha256", galleryKey).update(file).digest("hex");
+      const slot = `/${token}.jpg`;
+      gallery.set(slot, { config, file });
+      return [`print://gallery${slot}`];
+    });
+    return [student.key, {
+      key: student.key,
+      studentName: studentDisplayName(student),
+      count: student.count,
+      canLink: !!student.studentId && !canonicalAshbalStudentId(student.studentId),
+      linked: Boolean(student.ashbalStudentId),
+      photos,
+    }];
+  }));
+  return {
+    gallery,
+    search(query, language) {
+      const locale = language === "ar" ? "ar" : "en";
+      if (!searches.has(locale)) searches.set(locale, createFingerprintSearch(roster.students, locale));
+      return searches.get(locale)(query).map(({ key }) => view.get(key));
+    },
+  };
 }
 
 async function linkPrintToAshbal(key, studentId, context) {
@@ -1380,6 +1422,7 @@ async function linkPrintToAshbal(key, studentId, context) {
   }
   target.ashbalStudentId = id;
   await saveIndex(fingerprintDir, index);
+  clearPrintInventory();
   courseSync?.refresh();
   cached = {};
   return { ok: true };
@@ -1837,33 +1880,15 @@ function registerIpc() {
   handle("listPrints", async (_event, query, language) => {
     const config = currentConfig;
     if (!config?.fingerprintDir || state.phase !== "prints") return [];
+    printInventory ??= loadPrintInventory(config);
+    const request = printInventory;
     try {
-      const [roster, photos] = await Promise.all([
-        printRoster(config),
-        readdir(path.join(config.fingerprintDir, "photos"), { withFileTypes: true })
-          .catch(() => []),
-      ]);
-      if (config !== currentConfig || state.phase !== "prints") return [];
-      const names = new Set(photos.filter((file) => file.isFile()).map((file) => file.name));
-      const nextGallery = new Map();
-      const photosByStudent = new Map(roster.students.map((student) => [student.key, student.localFiles.flatMap((template) => {
-        const file = fingerprintPhotoPath(config.fingerprintDir, template);
-        if (!names.has(path.basename(file))) return [];
-        const token = createHmac("sha256", galleryKey).update(file).digest("hex");
-        const slot = `/${token}.jpg`;
-        nextGallery.set(slot, { config, file });
-        return [`print://gallery${slot}`];
-      })]));
-      galleryPhotos = nextGallery;
-      return fuzzyStudents(roster.students, query, language).map((student) => ({
-        key: student.key,
-        studentName: studentDisplayName(student),
-        count: student.count,
-        canLink: !!student.studentId && !canonicalAshbalStudentId(student.studentId),
-        linked: Boolean(student.ashbalStudentId),
-        photos: photosByStudent.get(student.key),
-      }));
+      const inventory = await request;
+      if (request !== printInventory || config !== currentConfig || state.phase !== "prints") return [];
+      galleryPhotos = inventory.gallery;
+      return inventory.search(query, language);
     } catch (err) {
+      if (request === printInventory) clearPrintInventory();
       console.error(err.message);
       return [];
     }
@@ -1875,6 +1900,8 @@ function registerIpc() {
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err.message };
+    } finally {
+      clearPrintInventory();
     }
   });
   handle("saveConfig", async (_event, input) => {
