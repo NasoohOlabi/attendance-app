@@ -195,18 +195,23 @@ async function replaceFingerprintFile(dest, text) {
   const temporary = `${dest}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, text, { flag: "wx" });
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await rename(temporary, dest);
-        return;
-      } catch (error) {
-        // A Windows reader can temporarily deny replacement of the existing file.
-        if (process.platform !== "win32" || attempt >= 6 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
-        await delay(25 * 2 ** attempt);
-      }
-    }
+    await replaceFile(temporary, dest);
   } finally {
     await rm(temporary, { force: true });
+  }
+}
+
+export async function replaceFile(source, destination, signal) {
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
+    try {
+      await rename(source, destination);
+      return;
+    } catch (error) {
+      // An open Windows file handle can temporarily prevent replacement.
+      if (process.platform !== "win32" || attempt >= 6 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
+      await delay(25 * 2 ** attempt, undefined, { signal });
+    }
   }
 }
 

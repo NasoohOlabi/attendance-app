@@ -222,7 +222,10 @@ async function syncCourseOperations(operations, send, store, owner, signal) {
     statuses = new Map();
     await exclusive(async () => {
       if (signal.aborted || switchingEnvironment || owner !== accountOwner || store !== attendanceStore) return;
-      const records = await store.settleCheckIns(owner, saved);
+      const records = await store.settleCheckIns(owner, saved).catch(error => {
+        console.error("Could not save Ashbal sync progress.", error.code || error.name);
+        throw error;
+      });
       if (records) await publishAttendance(undefined, records);
     });
     checkpoint = performance.now();

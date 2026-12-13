@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ASHBAL_ISSUER, isAshbalIdentity } from "./ashbal-oauth.mjs";
-import { attendanceStamp, canonicalAshbalStudentId, clockFromStamp, outboxDay, studentDisplayName } from "./store.mjs";
+import { attendanceStamp, canonicalAshbalStudentId, clockFromStamp, outboxDay, replaceFile, studentDisplayName } from "./store.mjs";
 
 const LEGACY_ASHBAL_ISSUER = "https://ashbal.up.railway.app/api/auth";
 
@@ -18,8 +18,7 @@ async function atomicWrite(file, bytes, signal) {
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, bytes, { flag: "wx", mode: 0o600 });
-    signal?.throwIfAborted();
-    await rename(temporary, file);
+    await replaceFile(temporary, file, signal);
   } catch (error) {
     await rm(temporary, { force: true });
     throw error;

@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { checkInIdentity, createAttendanceStore, summarizeAttendance } from "../../src/attendance-storage.mjs";
 
 test("legacy lookup needs a unique unchanged full name or an explicit link", () => {
@@ -113,5 +116,37 @@ test("new course marks keep their Ashbal operation through a retry and undo", as
     assert.deepEqual((await store.read())[0], legacy);
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("an acknowledged check-in survives a transient Windows sharing lock", {
+  skip: process.platform !== "win32", timeout: 10_000,
+}, async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "attendance-settlement-lock-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "attendance.json");
+  const store = createAttendanceStore(file);
+  await store.mark({ owner: "staff", studentId: "bouty:1", courseId: "course", kind: "present", at: "2026-10-12T13:55:03Z" },
+    { checkInStudentId: "ashbal-student" });
+  const [operation] = await store.pendingCheckIns("staff");
+  const reader = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    '$file = [IO.File]::Open($env:ATTENDANCE_TEST_LEDGER, "Open", "Read", "Read"); ' +
+    'try { [Console]::WriteLine("locked"); [Console]::ReadLine() | Out-Null } finally { $file.Dispose() }',
+  ], { env: { ...process.env, ATTENDANCE_TEST_LEDGER: file }, windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
+  const exit = once(reader, "close");
+  try {
+    const [message] = await Promise.race([once(reader.stdout, "data"), exit]);
+    assert.equal(String(message).trim(), "locked");
+    const settlement = store.settleCheckIns("staff", new Map([[operation.id, "synced"]])).catch(error => error);
+    await delay(120);
+    assert.deepEqual(await store.pendingCheckIns("staff"), [operation]);
+    reader.stdin.end();
+    const records = await settlement;
+    if (records instanceof Error) throw records;
+    assert.equal(records[0].ashbalSync, "synced");
+    assert.deepEqual(await store.pendingCheckIns("staff"), []);
+  } finally {
+    reader.stdin.end();
+    await exit;
   }
 });
