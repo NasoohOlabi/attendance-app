@@ -6,8 +6,8 @@ import {
 } from "./store.mjs";
 
 export async function readPrintBackup(dir) {
-  const index = await loadIndex(dir);
-  const students = studentsWithPrints(index.students, await listTemplateFiles(dir));
+  const [index, names] = await Promise.all([loadIndex(dir), listTemplateFiles(dir)]);
+  const students = studentsWithPrints(index.students, names);
   const owners = new Map();
   for (const student of students) {
     if (!student.studentId) continue;
@@ -17,10 +17,14 @@ export async function readPrintBackup(dir) {
     }
   }
   const prints = [];
-  for (const owner of owners.values()) {
-    if (!owner) continue;
-    const template = await readFile(templatePath(dir, owner.file), "utf8");
-    if (template.trim()) prints.push({ studentId: owner.studentId, template });
+  const linked = [...owners.values()].filter(Boolean);
+  // Overlap small reads while keeping the number of open files bounded.
+  for (let offset = 0; offset < linked.length; offset += 24) {
+    const batch = await Promise.all(linked.slice(offset, offset + 24).map(async ({ file, studentId }) => ({
+      studentId,
+      template: await readFile(templatePath(dir, file), "utf8"),
+    })));
+    prints.push(...batch.filter(({ template }) => template.trim()));
   }
   return prints;
 }

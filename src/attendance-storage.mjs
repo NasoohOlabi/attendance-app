@@ -20,8 +20,9 @@ async function atomicWrite(file, bytes, signal) {
     await writeFile(temporary, bytes, { flag: "wx", mode: 0o600 });
     signal?.throwIfAborted();
     await rename(temporary, file);
-  } finally {
+  } catch (error) {
     await rm(temporary, { force: true });
+    throw error;
   }
 }
 
@@ -130,7 +131,9 @@ export function createAttendanceStore(file) {
       const target = undoCheckIn ? previous?.ashbalCheckIn : undefined;
       if (checkInStudentId || target) enqueue(record, target?.studentId || checkInStudentId, target?.id);
       else if (needsAshbalLink) record.ashbalSync = "resolving";
-      await atomicWrite(file, JSON.stringify([...records, record]));
+      records.push(record);
+      await atomicWrite(file, JSON.stringify(records));
+      return records;
     },
     async unresolvedCheckIns(owner, courses, now = new Date()) {
       const today = outboxDay(now);
@@ -155,14 +158,23 @@ export function createAttendanceStore(file) {
     async pendingCheckIns(owner) {
       return (await read()).filter((entry) => entry.owner === owner).flatMap((entry) => entry.ashbalQueue || []);
     },
-    async settleCheckIn(owner, id, status) {
+    async settleCheckIns(owner, statuses) {
       const records = await read();
-      const record = records.find((entry) => entry.owner === owner && entry.ashbalQueue?.some((operation) => operation.id === id));
-      if (!record) return;
-      if (record.ashbalQueue.at(-1).id === id && record.ashbalSync === "pending") record.ashbalSync = status;
-      record.ashbalQueue = record.ashbalQueue.filter((operation) => operation.id !== id);
-      if (!record.ashbalQueue.length) delete record.ashbalQueue;
+      let changed = false;
+      for (const record of records) {
+        const queue = record.ashbalQueue;
+        if (record.owner !== owner || !queue?.length) continue;
+        const pending = queue.filter(({ id }) => !statuses.has(id));
+        if (pending.length === queue.length) continue;
+        const latest = queue.at(-1).id;
+        if (record.ashbalSync === "pending" && statuses.has(latest)) record.ashbalSync = statuses.get(latest);
+        if (pending.length) record.ashbalQueue = pending;
+        else delete record.ashbalQueue;
+        changed = true;
+      }
+      if (!changed) return;
       await atomicWrite(file, JSON.stringify(records));
+      return records;
     },
   };
 }

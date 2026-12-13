@@ -169,16 +169,8 @@ function startCourseSync() {
       if (currentConfig && !signal.aborted && !switchingEnvironment) {
         await recoverCourseMarks(store, owner, signal, resolveStudent).catch(() => undefined);
       }
-      for (const operation of await store.pendingCheckIns(owner)) {
-        if (signal.aborted || switchingEnvironment) return;
-        const status = await send(operation);
-        if (!status || signal.aborted) return;
-        await exclusive(async () => {
-          if (signal.aborted) return;
-          await store.settleCheckIn(owner, operation.id, status);
-          await publishAttendance();
-        });
-      }
+      const operations = await store.pendingCheckIns(owner);
+      await syncCourseOperations(operations, send, store, owner, signal);
     } : undefined,
     saveRefreshToken: (courseRefreshToken, signal) => exclusive(async () => {
       signal.throwIfAborted();
@@ -217,6 +209,35 @@ function startCourseSync() {
       }
     }),
   });
+}
+
+async function syncCourseOperations(operations, send, store, owner, signal) {
+  let statuses = new Map();
+  let checkpoint = performance.now();
+  async function saveResults() {
+    if (!statuses.size) return;
+    const saved = statuses;
+    statuses = new Map();
+    await exclusive(async () => {
+      if (signal.aborted || switchingEnvironment || owner !== accountOwner || store !== attendanceStore) return;
+      const records = await store.settleCheckIns(owner, saved);
+      if (records) await publishAttendance(undefined, records);
+    });
+    checkpoint = performance.now();
+  }
+  // Keep requests in order so an undo always follows its original check-in.
+  // After interruption, unsaved responses can be requested again by operation ID.
+  try {
+    for (const operation of operations) {
+      if (signal.aborted || switchingEnvironment) break;
+      const status = await send(operation);
+      if (!status) break;
+      statuses.set(operation.id, status);
+      if (statuses.size >= 24 || performance.now() - checkpoint >= 150) await saveResults();
+    }
+  } finally {
+    await saveResults();
+  }
 }
 
 async function recoverCourseMarks(store, owner, signal, resolveStudent) {
@@ -542,12 +563,12 @@ async function loadAshbalDashboard(id, context) {
   return days && sync === courseSync && context === attendanceContext ? { ok: true, days } : { ok: false };
 }
 
-async function publishAttendance(now) {
+async function publishAttendance(now, savedRecords) {
   const owner = accountOwner;
   const store = attendanceStore;
   const courseId = ashbalAccount?.courseId;
   const context = attendanceContext;
-  const records = owner ? await store.read() : [];
+  const records = owner ? savedRecords ?? await store.read() : [];
   if (store !== attendanceStore || context !== attendanceContext) return;
   const courseRecords = records.filter((entry) => entry.courseId === courseId);
   const today = outboxDay(now ?? new Date());
@@ -563,11 +584,11 @@ async function publishAttendance(now) {
 }
 
 async function recordAttendance(id, kind, at, name, syncOptions) {
-  await attendanceStore.mark({
+  const records = await attendanceStore.mark({
     studentId: id, studentName: name, kind, at, owner: accountOwner, courseId: ashbalAccount?.courseId,
   }, syncOptions);
   if (syncOptions) courseSync?.refresh();
-  await publishAttendance();
+  await publishAttendance(undefined, records);
 }
 
 async function acceptPresent(student, at = new Date().toISOString()) {
