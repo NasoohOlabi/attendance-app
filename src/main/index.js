@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, shell } from "electron";
+import { app, BrowserWindow, Menu, dialog, ipcMain, net, powerMonitor, protocol, safeStorage, shell } from "electron";
 import electronUpdater from "electron-updater";
 import {
   ASHBAL_ISSUER, LOCAL_ASHBAL_ISSUER, createStudentWithAshbal, listAshbalEnrollmentTeachers, signInWithAshbal,
@@ -37,7 +37,8 @@ startAppLog(undefined, () => localEnvironment === "prod");
 
 const UPDATE_CHECK_ERROR = "Update check failed.";
 const UPDATE_DOWNLOAD_ERROR = "Update download failed.";
-const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
+const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+const UPDATE_CHECK_COOLDOWN_MS = 60 * 1000;
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "print", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
@@ -71,8 +72,7 @@ let lock = Promise.resolve();
 let scannerReady = true;
 let scanFailStreak = 0;
 let updateProgressLog = -1;
-let updateDownloadAttempts = 0;
-let updateRetryTimer = null;
+let lastUpdateCheck = -Infinity;
 
 const updateState = {
   enabled: app.isPackaged,
@@ -326,6 +326,7 @@ function publishUpdate(patch) {
 function configureAutoUpdater() {
   autoUpdater.allowPrerelease = false;
   autoUpdater.allowDowngrade = false;
+  autoUpdater.disableWebInstaller = true;
   // Reuse the cached NSIS installer. electron-updater verifies the result and falls back to a full download.
   autoUpdater.disableDifferentialDownload = false;
   console.info("updater configured", {
@@ -355,19 +356,16 @@ function setupAutoUpdater() {
   });
   autoUpdater.on("update-not-available", (info) => {
     console.info("updater up to date", updaterInfoDetails(info));
-    publishUpdate({ status: "up-to-date", progress: 0, error: "" });
+    publishUpdate({ status: "up-to-date", version: "", progress: 0, error: "" });
   });
   autoUpdater.on("download-progress", (progress) => {
-    const percent = Math.round(progress.percent || 0);
+    const percent = Math.min(99, Math.round(progress.percent || 0));
+    if (updateState.progress === percent) return;
     if (percent === 0 || percent >= 100 || percent >= updateProgressLog + 25) {
       updateProgressLog = percent;
       console.info("updater download progress", { percent, transferred: progress.transferred, total: progress.total });
     }
     publishUpdate({ status: "downloading", progress: percent, error: "" });
-  });
-  autoUpdater.on("update-downloaded", (info) => {
-    console.info("updater update downloaded", updaterInfoDetails(info));
-    publishUpdate({ status: "downloaded", version: info.version, progress: 100, error: "" });
   });
   autoUpdater.on("error", (error) => {
     console.error("updater event failed", updaterErrorDetails(error));
@@ -380,6 +378,12 @@ async function checkForUpdates({ background = false } = {}) {
   if (quitRequested || switchingEnvironment || ["checking", "downloading", "downloaded"].includes(status)) {
     return { ok: true };
   }
+  // Keep the offered download actionable and coalesce focus, resume and timer checks.
+  const now = performance.now();
+  if (background && ((status === "available" && !previousError) || now - lastUpdateCheck < UPDATE_CHECK_COOLDOWN_MS)) {
+    return { ok: true };
+  }
+  lastUpdateCheck = now;
   try {
     console.info("updater check requested", { currentVersion: app.getVersion(), background });
     publishUpdate({ status: "checking", error: "" });
@@ -395,28 +399,20 @@ async function checkForUpdates({ background = false } = {}) {
   }
 }
 
-async function downloadUpdateWithRetry() {
+async function downloadUpdate() {
   try {
     updateProgressLog = -1;
     publishUpdate({ status: "downloading", progress: 0, error: "" });
-    console.info("updater download requested", { version: updateState.version || "", feedFile: "latest.yml", attempt: updateDownloadAttempts + 1 });
+    console.info("updater download requested", { version: updateState.version });
     await autoUpdater.downloadUpdate();
-    console.info("updater download completed", { status: updateState.status, version: updateState.version || "" });
+    // The updater emits update-downloaded before it finishes persisting its blockmap cache.
+    publishUpdate({ status: "downloaded", progress: 100 });
+    console.info("updater download completed", { version: updateState.version });
     return { ok: true };
   } catch (error) {
-    updateDownloadAttempts += 1;
-    console.error("updater download failed", { ...updaterErrorDetails(error), attempt: updateDownloadAttempts });
-    if (updateDownloadAttempts < 5) {
-      publishUpdate({ status: "downloading", error: "Download interrupted. Retrying…" });
-      clearTimeout(updateRetryTimer);
-      updateRetryTimer = setTimeout(() => {
-        updateRetryTimer = null;
-        void downloadUpdateWithRetry();
-      }, 10000);
-      return { ok: true, retrying: true };
-    }
-    publishUpdate({ status: "error", error: UPDATE_DOWNLOAD_ERROR });
-    return { ok: false, error: UPDATE_DOWNLOAD_ERROR };
+    console.error("updater download failed", updaterErrorDetails(error));
+    publishUpdate({ status: "available", progress: 0, error: UPDATE_DOWNLOAD_ERROR });
+    return { ok: true };
   }
 }
 
@@ -428,10 +424,7 @@ async function updateAction() {
     app.quit();
     return { ok: true };
   }
-  if (updateState.status === "available") {
-    updateDownloadAttempts = 0;
-    return downloadUpdateWithRetry();
-  }
+  if (updateState.status === "available") return downloadUpdate();
   return checkForUpdates();
 }
 
@@ -2032,8 +2025,10 @@ if (!app.requestSingleInstanceLock()) {
       }
       if (app.isPackaged) {
         const checkInBackground = () => void checkForUpdates({ background: true });
-        setTimeout(checkInBackground, 5000).unref();
+        setTimeout(checkInBackground, 1000).unref();
         setInterval(checkInBackground, UPDATE_CHECK_INTERVAL_MS).unref();
+        win?.on("focus", checkInBackground);
+        powerMonitor.on("resume", checkInBackground);
       }
       setInterval(() => {
         if (switchingEnvironment || quitRequested) return;
@@ -2065,7 +2060,7 @@ if (!app.requestSingleInstanceLock()) {
     Promise.allSettled([loopDone, lock, ...activeRequests, environmentRequest]).then(async () => {
       await stopScannerWorker();
     }).catch((error) => console.error(error.message)).finally(() => {
-      if (installUpdateOnQuit) autoUpdater.quitAndInstall();
+      if (installUpdateOnQuit) autoUpdater.quitAndInstall(true, true);
       else app.quit();
     });
   });

@@ -1,6 +1,7 @@
 import { app, net, session, shell } from "electron";
 import electronUpdater from "electron-updater";
 import { GoogleAuth } from "google-auth-library";
+import semver from "semver";
 import { homedir, tmpdir } from "node:os";
 import { mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -23,10 +24,19 @@ app.setPath("appData", appData);
 if (process.env.ATTENDANCE_E2E_UPDATE === "1") {
   Object.defineProperty(app, "isPackaged", { value: true });
   const { autoUpdater } = electronUpdater;
-  autoUpdater.checkForUpdates = async () => {};
+  const update = { version: semver.inc(app.getVersion(), "major") };
+  autoUpdater.checkForUpdates = async () => autoUpdater.emit("update-available", update);
+  let downloadAttempts = 0;
+  autoUpdater.downloadUpdate = async () => {
+    if (++downloadAttempts === 1) throw new Error("Synthetic download interruption");
+    autoUpdater.emit("download-progress", { percent: 42 });
+    await new Promise((resolve) => { globalThis.finishUpdateDownload = resolve; });
+  };
   globalThis.installCalls = 0;
-  autoUpdater.quitAndInstall = () => { globalThis.installCalls++; };
-  globalThis.updateDownloaded = () => autoUpdater.emit("update-downloaded", { version: "9.9.9" });
+  autoUpdater.quitAndInstall = (...args) => {
+    globalThis.installCalls++;
+    globalThis.installArgs = args;
+  };
 }
 globalThis.__attendanceClock = Date.parse(process.env.ATTENDANCE_E2E_CLOCK);
 if (!Number.isFinite(globalThis.__attendanceClock)) throw new Error("Invalid E2E business clock.");

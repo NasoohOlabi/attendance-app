@@ -168,7 +168,7 @@ function App() {
     <div className="app">
       <Navigation screen={screen} linking={state.phase === "linking"} onNavigate={navigate}
         dashboardDisabled={mode === "pending" || (mode === "config" && !state.canCloseSettings)}
-        update={update && { label, busy: updateBusy, error: update.error }} onUpdate={updateAction} />
+        update={update && { label, busy: updateBusy, error: t(update.error) }} onUpdate={updateAction} />
       <main className="workspace">
         {message && <p id="error" role="alert">{t(message)}</p>}
         {state.localEnvironment === "dev" && ["ready", "dashboard", "config"].includes(screen) &&
@@ -199,11 +199,11 @@ function App() {
           <X aria-hidden="true" />
         </Button>
       </div>
-      <p id="update-dialog-detail" className="detail" role="status">{update.error || label}</p>
+      <p id="update-dialog-detail" className="detail" role="status">{update.error ? t(update.error) : label}</p>
       {["downloading", "downloaded"].includes(status) && <progress id="update-progress" max="100" value={percent} />}
       {status !== "downloading" && <div className="actions">
         <Button id="update-dialog-action" variant="primary" onClick={updateAction} disabled={updateBusy}>
-          {t(status === "error" ? "Try again" : updateLabels[status])}
+          {t(update.error ? "Try again" : updateLabels[status])}
         </Button>
       </div>}
     </Card>}

@@ -7,10 +7,12 @@ export default class E2EReporter {
   failures = [];
   tests = [];
   fullRun = false;
+  inventoryOnly = false;
   completed = 0;
 
   onBegin(config, suite) {
     this.fullRun = process.env.ATTENDANCE_E2E_FULL === "1";
+    this.inventoryOnly = process.env.ATTENDANCE_E2E_INVENTORY === "1";
     this.tests = suite.allTests().map((test) => test.title);
   }
 
@@ -23,8 +25,10 @@ export default class E2EReporter {
 
   onEnd() {
     if (this.tests.length === 0) this.failures.push("No E2E tests were discovered.");
-    if (this.fullRun) {
-      if (this.completed !== this.tests.length) this.failures.push("The full E2E run did not execute every discovered case.");
+    if (this.fullRun && this.completed !== this.tests.length) {
+      this.failures.push("The E2E run did not execute every discovered case.");
+    }
+    if (this.fullRun || this.inventoryOnly) {
       let expected;
       try {
         expected = JSON.parse(readFileSync(coveragePath, "utf8"));
