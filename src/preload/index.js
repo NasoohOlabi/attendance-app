@@ -37,5 +37,6 @@ contextBridge.exposeInMainWorld("attendance", {
   markPresent: (studentId, context) => ipcRenderer.invoke("markPresent", studentId, context),
   undoAttendance: (input) => ipcRenderer.invoke("undoAttendance", input),
   closeSettings: () => ipcRenderer.invoke("closeSettings"),
-  updateAction: () => ipcRenderer.invoke("updateAction"),
+  checkForUpdates: () => ipcRenderer.invoke("checkForUpdates"),
+  installUpdate: () => ipcRenderer.invoke("installUpdate"),
 });
