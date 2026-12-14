@@ -40,6 +40,8 @@ test.describe("long attendance lists", () => {
           [".attendance-grid", ".scanner-card", ".trace-card", ".manual-search", "#today"]
             .map(selector => page.locator(selector).boundingBox()),
         );
+        await expect(page.locator("#trace")).toHaveCSS("scrollbar-width", "none");
+        await expect(page.locator("#trace .log-now")).toBeInViewport();
         expect(scanner.x).toBeCloseTo(activity.x, 0);
         expect(scanner.width).toBeCloseTo(activity.width, 0);
         expect(scanner.y + scanner.height).toBeLessThan(activity.y);
