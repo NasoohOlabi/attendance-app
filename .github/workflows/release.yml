@@ -7,34 +7,56 @@ on:
       - "!v*-*"
 
 permissions:
-  contents: write
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+concurrency:
+  group: release-${{ github.ref }}
 
 jobs:
-  release:
-    runs-on: windows-latest
-    timeout-minutes: 45
-    environment: release
+  verify-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
       - name: Verify the tag comes from master
         run: |
-          git fetch origin master
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git merge-base --is-ancestor HEAD FETCH_HEAD
+          git merge-base --is-ancestor HEAD origin/master
           if ($LASTEXITCODE -ne 0) { throw 'Release tags must point to a commit on master.' }
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           if ($env:GITHUB_REF_NAME -ne "v$version") { throw 'Release tag must match the package version.' }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+      - run: node scripts/security-lint.mjs
+      - run: node scripts/security-lint.mjs --history HEAD
+
+  release:
+    needs: verify-source
+    runs-on: windows-latest
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 9.0.x
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: ./.github/actions/setup-build
         with:
-          bun-version: 1.4.0
+          electron: 'true'
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/AppData/Local/electron-builder/Cache
+            ~/.nuget/packages
+          key: installer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'scanner/**/*.csproj') }}
       - name: Restore licensed scanner automation interop
         shell: pwsh
         env:
@@ -47,18 +69,8 @@ jobs:
           [IO.File]::WriteAllBytes($zip, [Convert]::FromBase64String($env:ZK4500_INTEROP_BUNDLE_B64))
           Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP\zk4500-interop -Force
           Copy-Item (Join-Path $env:RUNNER_TEMP "zk4500-interop\Interop.ZKFPEngXControl.dll") scanner\Interop.ZKFPEngXControl.dll
-      - run: bun install --frozen-lockfile
-      - run: bun run lint
-      - run: bun run lint:history
-      - run: node node_modules/electron/install.js
       - name: Build installer
         run: bun run dist:package
-      - name: Verify release artifacts
-        shell: pwsh
-        run: |
-          if (!(Test-Path "release\Masjid-Attendance-Setup.exe")) { throw "Installer was not produced." }
-          if (!(Test-Path "release\latest.yml")) { throw "latest.yml was not produced." }
-          bun run verify:update
       - name: Publish verified release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

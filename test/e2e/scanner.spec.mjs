@@ -38,11 +38,19 @@ test.describe("downloaded update", () => {
   test.use({ fixtureOptions: { update: true } });
   test("Restart to update interrupts an idle scan before handing off to the installer", async ({ app }) => {
     await expect(app.page.locator("#place")).toHaveAttribute("data-cue", "now");
-    await app.electron.evaluate(() => globalThis.updateDownloaded());
     const restart = app.page.locator("#update-dialog-action");
+    await expect(restart).toHaveText("Download update");
+    await restart.click();
+    await expect(app.page.locator("#update-dialog-detail")).toHaveText("Update download failed.");
+    await expect(restart).toHaveText("Try again");
+    await restart.click();
+    await expect(app.page.locator("#update-progress")).toHaveAttribute("value", "42");
+    await expect(restart).toBeHidden();
+    await app.electron.evaluate(() => globalThis.finishUpdateDownload());
     await expect(restart).toHaveText("Restart to update");
     await restart.click();
     await expect.poll(() => app.electron.evaluate(() => globalThis.installCalls), { timeout: 5_000 }).toBe(1);
+    expect(await app.electron.evaluate(() => globalThis.installArgs)).toEqual([true, true]);
     expect(app.captures[1]).toMatchObject({ type: "exited", pid: app.captures[0].pid });
     await restart.click();
     await expect(app.page.locator("#error")).toBeHidden();

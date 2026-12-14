@@ -68,13 +68,13 @@ Keep installer artifacts private until you have verified redistribution rights f
 
 ## Publish releases and update the installed app
 
-Merge changes and the release version into `master` by pull request. Create an annotated `v<version>` tag on that merged commit, then push the explicit tag from the filtered publication clone. The [installer workflow](.github/workflows/release.yml) builds and verifies the installer, update metadata, and blockmap for the single update feed.
+Merge changes and the release version into `master` by pull request. Create an annotated `v<version>` tag on that merged commit, then push the explicit tag from the filtered publication clone. The [installer workflow](.github/workflows/release.yml) builds the installer and publishes the draft once the GitHub asset digests match the verified files.
 
 Protect `v*` tags and require reviewer approval for the `release` environment. The workflow reads `ZK4500_INTEROP_BUNDLE_B64`, a base64 ZIP with the licensed scanner automation assembly (`Interop.ZKFPEngXControl.dll`), and publishes using GitHub's built-in `GITHUB_TOKEN`. Keep the vendor files out of Git.
 
-Select **Check for updates** in the installed app's navigation, then **Download update** and **Restart to update** when an update is available. Both data environments use the same installer and update feed.
+The installed app checks shortly after launch, every five minutes, and on focus or wake when a check is due. You can also select **Check for updates**. When the app offers an update, choose **Download update**, then **Restart to update**. The app closes the scanner and relaunches after a silent install. Both data environments use the same update feed.
 
-Starting with 0.1.36, the updater reuses unchanged parts of the cached Windows installer and downloads changed parts from GitHub. Keep the installer blockmaps on previous releases available. If the cache or blockmaps are unavailable, or the rebuilt installer fails verification, the updater downloads the full installer. Earlier versions still download the full installer when upgrading to 0.1.36.
+The Windows updater downloads changed byte ranges and reuses the rest from the cached installer. Releases store the app archive in a form that lets small source changes reuse more blocks. The first update across the packaging change can download more data. Keep earlier release blockmaps available. If the cache or blockmap is missing or the reconstructed installer fails verification, the updater downloads the full installer.
 
 Only one app and one scanner process may own the device. Close capture normally before scanner diagnostics or prerequisite changes. Force-killing `zk4500.exe` can lock the USB driver. See [AGENTS.md](AGENTS.md) and [scanner/AGENTS.md](scanner/AGENTS.md) for the capture contract.
 

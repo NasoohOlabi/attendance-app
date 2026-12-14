@@ -8,24 +8,32 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: pwsh
+
 jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      windows: ${{ steps.scope.outputs.windows }}
+      node: ${{ steps.scope.outputs.node }}
+      typecheck: ${{ steps.scope.outputs.typecheck }}
+      e2e: ${{ steps.scope.outputs.e2e }}
+      specs: ${{ steps.scope.outputs.specs }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - run: node --test test/ci-scope.test.mjs
       - id: scope
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node scripts/ci-scope.mjs "$BASE_SHA" >> "$GITHUB_OUTPUT"
+        run: node scripts/ci-scope.mjs $env:BASE_SHA >> $env:GITHUB_OUTPUT
 
   security:
     runs-on: ubuntu-latest
@@ -45,38 +53,73 @@ jobs:
       - name: Audit dependencies
         run: bun audit --audit-level=high
 
-  windows:
+  checks:
     needs: changes
-    if: needs.changes.outputs.windows == 'true'
-    runs-on: windows-latest
-    timeout-minutes: 30
+    if: needs.changes.outputs.node != '' || needs.changes.outputs.typecheck == 'true'
+    runs-on: ${{ needs.changes.outputs.node == 'test/integration/release-verifier.test.mjs' && needs.changes.outputs.typecheck == 'false' && 'ubuntu-latest' || 'windows-latest' }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-build
+        if: runner.os == 'Windows'
       - uses: actions/setup-node@v4
+        if: runner.os == 'Linux'
         with:
           node-version: 22
+      - run: bun run typecheck
+        if: needs.changes.outputs.typecheck == 'true'
+      - name: Run unit and integration tests
+        if: needs.changes.outputs.node != ''
+        env:
+          NODE_TESTS: ${{ needs.changes.outputs.node }}
+        run: |
+          if ($env:NODE_TESTS -eq 'all') {
+            bun run test
+          } else {
+            $tests = $env:NODE_TESTS -split ' '
+            node --experimental-strip-types --test @tests
+          }
+
+  windows:
+    needs: changes
+    if: needs.changes.outputs.e2e != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.changes.outputs.e2e) }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 9.0.x
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/setup-build
         with:
-          bun-version: 1.4.0
-      - run: bun install --frozen-lockfile
-      - run: node node_modules/electron/install.js
-      - run: bun run typecheck
-      - run: bun run test
-      - run: bun run test:e2e
+          electron: 'true'
+      - name: Check full E2E coverage inventory
+        if: strategy.job-index == 0
+        env:
+          ATTENDANCE_E2E_INVENTORY: '1'
+        run: node node_modules/@playwright/test/cli.js test --config test/e2e/playwright.config.mjs --list --reporter ./test/e2e/reporter.mjs
+      - name: Run selected Electron tests
+        env:
+          SHARD: ${{ matrix.shard }}
+          SPECS: ${{ needs.changes.outputs.specs }}
+        run: |
+          $specs = $env:SPECS -split ' ' | Where-Object { $_ }
+          bun run test:e2e --shard $env:SHARD @specs
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
         with:
-          name: playwright-results
+          name: playwright-results-${{ strategy.job-index }}
           path: |
             test-results/
             playwright-report/
           if-no-files-found: ignore
 
   test:
-    needs: [changes, security, windows]
+    needs: [changes, security, checks, windows]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -85,11 +128,15 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.changes.result }}
           SECURITY_RESULT: ${{ needs.security.result }}
-          WINDOWS_REQUIRED: ${{ needs.changes.outputs.windows }}
+          NODE_TESTS: ${{ needs.changes.outputs.node }}
+          TYPECHECK: ${{ needs.changes.outputs.typecheck }}
+          E2E: ${{ needs.changes.outputs.e2e }}
+          CHECKS_RESULT: ${{ needs.checks.result }}
           WINDOWS_RESULT: ${{ needs.windows.result }}
         run: |
-          case "$SCOPE_RESULT:$SECURITY_RESULT:$WINDOWS_REQUIRED:$WINDOWS_RESULT" in
-            success:success:false:skipped) echo 'Small docs or project icon change. Windows tests skipped.' ;;
-            success:success:true:success) echo 'Security and Windows tests passed.' ;;
-            *) echo 'A required CI job did not pass.' >&2; exit 1 ;;
-          esac
+          $checks = if ($env:NODE_TESTS -or $env:TYPECHECK -eq 'true') { 'success' } else { 'skipped' }
+          $windows = if ($env:E2E -eq '[]') { 'skipped' } else { 'success' }
+          if ($env:SCOPE_RESULT -ne 'success' -or $env:SECURITY_RESULT -ne 'success' -or
+              $env:CHECKS_RESULT -ne $checks -or $env:WINDOWS_RESULT -ne $windows) {
+            throw 'A required CI job did not pass.'
+          }

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { verifyRelease } from '../../scripts/verify-release.mjs';
 
@@ -36,6 +36,68 @@ test('update verification rejects incomplete blockmaps even when the installer h
     assert.notEqual(invalid.status, 0);
     assert.match(invalid.stderr, /blockmap does not cover/);
   }
+});
+
+test('release assets stay in draft until GitHub confirms their digests', async (t) => {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), 'attendance-publish-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const release = path.join(cwd, 'release');
+  await mkdir(release);
+  const installer = Buffer.from('abcd');
+  const name = 'Masjid-Attendance-Setup.exe';
+  const sha512 = createHash('sha512').update(installer).digest('base64');
+  await writeFile(path.join(release, name), installer);
+  await writeFile(path.join(release, 'latest.yml'), `path: ${name}\nsha512: ${sha512}\nsize: 4\n`);
+  const files = [{ name: 'file', offset: 0, sizes: [4], checksums: ['checksum'] }];
+  await writeFile(path.join(release, `${name}.blockmap`), gzipSync(JSON.stringify({ version: '2', files })));
+  await writeFile(path.join(cwd, 'package.json'), JSON.stringify({ version }));
+
+  const git = (...args) => execFileSync('git', args, { cwd, stdio: 'pipe' });
+  git('init');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+    '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-m', 'Fixture');
+  git('tag', `v${version}`);
+  git('remote', 'add', 'origin', 'https://github.com/example/attendance.git');
+
+  const mock = path.join(cwd, 'github.mjs');
+  await writeFile(mock, `
+    import assert from 'node:assert/strict';
+    import { createHash } from 'node:crypto';
+    const tag = 'v${version}';
+    const release = { id: 1, tag_name: tag, draft: true, prerelease: false, assets: [],
+      upload_url: 'https://uploads.github.com/assets{?name}' };
+    globalThis.fetch = async (target, { method, body }) => {
+      const { hostname, pathname, searchParams } = new URL(target);
+      if (hostname === 'uploads.github.com') {
+        assert.equal(method, 'POST');
+        const digest = createHash('sha256').update(Buffer.from(await body.arrayBuffer())).digest('hex');
+        const name = searchParams.get('name');
+        release.assets.push({ name, state: 'uploaded', size: body.size,
+          digest: process.env.BREAK_DIGEST === name ? null : 'sha256:' + digest });
+        return Response.json({}, { status: 201 });
+      }
+      if (pathname.endsWith('/tags/' + tag)) return new Response(null, { status: 404 });
+      if (method === 'POST') assert.equal(JSON.parse(body).draft, true);
+      if (method === 'PATCH') {
+        assert.equal(JSON.parse(body).draft, false);
+        assert.equal(release.assets.length, 3);
+        assert.ok(release.assets.every(asset => asset.digest));
+        console.log('Made verified draft public');
+      }
+      return Response.json(method === 'GET' && pathname.endsWith('/releases') ? [] : release);
+    };
+  `);
+  const script = fileURLToPath(new URL('../../scripts/publish-verified.mjs', import.meta.url));
+  const publish = (broken) => spawnSync(process.execPath, ['--import', pathToFileURL(mock).href, script], {
+    cwd, encoding: 'utf8', env: { ...process.env, GH_TOKEN: 'synthetic', BREAK_DIGEST: broken ? name : '' },
+  });
+  const invalid = publish(true);
+  assert.notEqual(invalid.status, 0);
+  assert.match(invalid.stderr, /asset did not match/);
+  assert.doesNotMatch(invalid.stdout, /Made verified draft public/);
+  const valid = publish(false);
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.match(valid.stdout, /Made verified draft public/);
 });
 
 async function fixture() {

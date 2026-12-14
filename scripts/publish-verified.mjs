@@ -1,72 +1,90 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createReadStream, openAsBlob } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
-const root = process.cwd();
-const packageJson = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
+const { version } = JSON.parse(await readFile("package.json", "utf8"));
+const tag = `v${version}`;
+if (!/^v\d+\.\d+\.\d+$/.test(tag)) throw new Error("The production installer requires a release version.");
 if (!process.env.GH_TOKEN) throw new Error("GH_TOKEN is required to publish a release.");
-const builder = path.join(root, "node_modules", "electron-builder", "cli.js");
-const files = [
-  path.join(root, "release", "Masjid-Attendance-Setup.exe"),
-  path.join(root, "release", "Masjid-Attendance-Setup.exe.blockmap"),
-  path.join(root, "release", "latest.yml"),
-];
-const args = ["publish", "--version", packageJson.version, "--policy", "always"];
-for (const file of files) args.push("--files", file);
 
-for (const file of files) {
-  if ((await stat(file)).size === 0) throw new Error(`Release artifact is empty: ${file}`);
-}
+const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+const [head, tagged] = git("rev-parse", "HEAD", `${tag}^{commit}`).split(/\s+/);
+if (head !== tagged) throw new Error(`Release tag ${tag} must point to the installer build commit.`);
 
-const remote = spawnSync("git", ["config", "--get", "remote.origin.url"], { cwd: root, encoding: "utf8" }).stdout.trim();
-const repository = remote.match(/github\.com[/:]([^/]+)\/([^/.]+?)(?:\.git)?$/i);
+const remote = git("config", "--get", "remote.origin.url");
+const repository = remote.match(/github\.com[/:]([\w-]+)\/([\w-]+?)(?:\.git)?$/i);
 if (!repository) throw new Error("Could not determine the GitHub repository from origin.");
-const api = `https://api.github.com/repos/${repository[1]}/${repository[2]}`;
+const api = `https://api.github.com/repos/${repository[1]}/${repository[2]}/releases`;
 const headers = {
   Accept: "application/vnd.github+json",
   Authorization: `Bearer ${process.env.GH_TOKEN}`,
   "X-GitHub-Api-Version": "2022-11-28",
 };
-const tag = `v${packageJson.version}`;
-if (!/^v\d+\.\d+\.\d+$/.test(tag)) throw new Error("The production installer requires a release version.");
-const revisions = spawnSync("git", ["rev-parse", "HEAD", `${tag}^{commit}`], { cwd: root, encoding: "utf8" });
-const [head, tagged] = revisions.stdout.trim().split(/\s+/);
-if (revisions.status !== 0 || !head || head !== tagged) {
-  throw new Error(`Release tag ${tag} must point to the installer build commit.`);
+
+async function request(url, { method = "GET", body, contentType = "application/json", allowMissing = false } = {}) {
+  const response = await fetch(url, {
+    method,
+    body,
+    headers: body ? { ...headers, "Content-Type": contentType } : headers,
+    redirect: "error",
+    signal: AbortSignal.timeout(180_000),
+  });
+  if (allowMissing && response.status === 404) return null;
+  if (!response.ok) throw new Error(`GitHub release request failed: ${method} ${new URL(url).pathname} (HTTP ${response.status}).`);
+  return response.status === 204 ? null : response.json();
 }
 
-const result = spawnSync(process.execPath, [builder, ...args], {
-  cwd: root,
-  stdio: "inherit",
+await import("./verify-update-artifacts.mjs");
+const names = ["Masjid-Attendance-Setup.exe", "Masjid-Attendance-Setup.exe.blockmap", "latest.yml"];
+const files = await Promise.all(names.map(async (name) => {
+  const file = path.join("release", name);
+  const { size } = await stat(file);
+  if (!size) throw new Error(`Release artifact is empty: ${name}`);
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return { file, name, size, digest: `sha256:${hash.digest("hex")}` };
+}));
+
+function matches(asset, file) {
+  return asset?.state === "uploaded" && asset.size === file.size && asset.digest === file.digest;
+}
+
+let release = await request(`${api}/tags/${tag}`, { allowMissing: true });
+if (!release) {
+  // The tag endpoint can omit drafts. Reuse an interrupted upload for this tag.
+  const recent = await request(`${api}?per_page=100`);
+  release = recent.find((entry) => entry.draft && entry.tag_name === tag);
+}
+release ??= await request(api, {
+  method: "POST",
+  body: JSON.stringify({ tag_name: tag, name: version, draft: true }),
 });
-if (result.error) throw result.error;
-if ((result.status ?? 1) !== 0) process.exit(result.status ?? 1);
+if (release.tag_name !== tag || release.prerelease) throw new Error(`Expected a production release for ${tag}.`);
 
-const response = await fetch(`${api}/releases/tags/${tag}`, { headers });
-if (!response.ok) throw new Error(`GitHub release verification failed with HTTP ${response.status}.`);
-const release = await response.json();
-try {
-  if (release.draft || release.prerelease) throw new Error(`Expected a production release for ${tag}.`);
-  for (const file of files) {
-    const name = path.basename(file);
-    const size = (await stat(file)).size;
-    const asset = (release.assets || []).find((item) => item.name === name);
-    if (!asset || asset.size !== size) throw new Error(`GitHub release asset was not verified: ${name}`);
-    const assetResponse = await fetch(asset.url, {
-      headers: { ...headers, Accept: "application/octet-stream" },
-    });
-    if (!assetResponse.ok) throw new Error(`Could not download GitHub asset for verification: ${name}`);
-    const uploaded = Buffer.from(await assetResponse.arrayBuffer());
-    const local = await readFile(file);
-    const uploadedHash = createHash("sha512").update(uploaded).digest("base64");
-    const localHash = createHash("sha512").update(local).digest("base64");
-    if (uploadedHash !== localHash) throw new Error(`GitHub release asset bytes do not match: ${name}`);
-  }
-} catch (error) {
-  const cleanup = await fetch(`${api}/releases/${release.id}`, { method: "DELETE", headers });
-  if (!cleanup.ok) console.error(`Could not delete the unverified GitHub release (HTTP ${cleanup.status}).`);
-  throw error;
+if (release.draft) {
+  const uploadUrl = new URL(release.upload_url.split("{")[0]);
+  if (uploadUrl.origin !== "https://uploads.github.com") throw new Error("Unexpected GitHub upload host.");
+  const uploads = await Promise.allSettled(files.map(async (file) => {
+    const asset = release.assets.find((entry) => entry.name === file.name);
+    if (matches(asset, file)) return;
+    if (asset) await request(`${api}/assets/${asset.id}`, { method: "DELETE" });
+    const url = new URL(uploadUrl);
+    url.searchParams.set("name", file.name);
+    await request(url, { method: "POST", body: await openAsBlob(file.file), contentType: "application/octet-stream" });
+  }));
+  const failure = uploads.find((result) => result.status === "rejected");
+  if (failure) throw failure.reason;
+  release = await request(`${api}/${release.id}`);
 }
-console.log(`Verified ${files.length} uploaded release assets for v${packageJson.version}.`);
+
+for (const file of files) {
+  if (!matches(release.assets.find((asset) => asset.name === file.name), file)) {
+    throw new Error(`GitHub release asset did not match the verified installer build: ${file.name}.`);
+  }
+}
+if (release.draft) {
+  await request(`${api}/${release.id}`, { method: "PATCH", body: JSON.stringify({ draft: false, make_latest: "legacy" }) });
+}
+console.log(`Verified and published ${files.length} assets for ${tag}.`);
