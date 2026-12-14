@@ -75,12 +75,18 @@ export function mockAshbal(net, shell) {
     if (process.env.ATTENDANCE_E2E_ASHBAL_OFFLINE && String(url).startsWith(issuer + "/")) {
       throw new Error("Ashbal is offline in this fixture.");
     }
+    if ([prodIssuer, devIssuer].some(origin => url === origin + "/oauth2/revoke")) {
+      globalThis.ashbalRevoked = options.method === "POST" && options.credentials === "omit" &&
+        options.body.get("token_type_hint") === "refresh_token" && options.body.get("token").startsWith(refreshPrefix);
+      return new Response(null, { status: 200 });
+    }
     if (url === issuer + "/oauth2/token") {
       assert.equal(options.method, "POST");
       assert.equal(options.redirect, "error");
       assert.equal(options.body.get("client_id"), "ashbal-attendance-app");
       assert.equal(options.body.get("resource"), identityResource());
       if (options.body.get("grant_type") === "refresh_token") {
+        globalThis.ashbalHasRetryKey = options.body.get("desktop_retry")?.length === 43;
         const refreshToken = options.body.get("refresh_token");
         const scope = refreshToken.slice(refreshPrefix.length);
         assert.ok(refreshToken.startsWith(refreshPrefix) && renewableScopes.includes(scope));

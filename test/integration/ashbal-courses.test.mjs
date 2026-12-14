@@ -118,6 +118,100 @@ test("roster refresh catches changes during an offline read and reconnects witho
   assert.deepEqual(await once(events, "snapshot"), [3]);
 });
 
+test("a rejected bearer renews once and a forbidden profile keeps the station signed in", { timeout: 2500 }, async t => {
+  const events = new EventEmitter();
+  const saved = [];
+  let ended = false;
+  const sync = syncAshbalCourses({
+    refreshToken: "first",
+    retryKey: "a".repeat(43),
+    fetch: async (url, request) => {
+      if (url.endsWith("/token")) {
+        assert.equal(request.body.get("desktop_retry"), saved.at(-1)?.key ?? "a".repeat(43));
+        assert.equal(request.body.get("refresh_token"), saved.at(-1)?.token ?? "first");
+        const n = saved.length + 1;
+        return Response.json({ access_token: "access-" + n, refresh_token: "grant-" + n, expires_in: 300 });
+      }
+      if (url.includes("attendance-profile")) return new Response(null, { status: 403 });
+      if (request.headers.Authorization === "Bearer access-1") return new Response(null, { status: 401 });
+      return Response.json({ courses: first });
+    },
+    saveRefreshToken: (token, _signal, key) => saved.push({ token, key }),
+    updateCourses: value => events.emit("update", value),
+    endAccess: () => { ended = true; },
+    connect: () => new CourseSocket(),
+  });
+  t.after(() => sync.stop());
+  assert.deepEqual(await once(events, "update"), [first]);
+  assert.equal(await sync.loadStudentProfile("student", new AbortController().signal), undefined);
+  assert.equal(ended, false);
+  assert.equal(saved.length, 2);
+  assert.match(saved[0].key, /^[a-zA-Z0-9_-]{43}$/);
+  assert.notEqual(saved[0].key, saved[1].key);
+});
+
+test("a restart after losing the rotation response repeats the saved grant and retry key", { timeout: 2000 }, async t => {
+  const events = new EventEmitter();
+  let stored = { refreshToken: "original", retryKey: "a".repeat(43) };
+  const exchanges = [];
+  function start() {
+    const sync = syncAshbalCourses({
+      ...stored,
+      fetch: async (url, request) => {
+        if (!url.endsWith("/token")) return Response.json({ courses: first });
+        exchanges.push(request.body.toString());
+        if (exchanges.length === 1) {
+          events.emit("lost");
+          throw new Error("Offline after server commit");
+        }
+        return Response.json({ access_token: "access", refresh_token: "successor", expires_in: 300 });
+      },
+      saveRefreshToken: (refreshToken, _signal, retryKey) => { stored = { refreshToken, retryKey }; },
+      updateCourses: () => events.emit("updated"),
+      endAccess: () => assert.fail("Should recover without reconnecting"),
+      connect: () => new CourseSocket(),
+    });
+    t.after(() => sync.stop());
+    return sync;
+  }
+  const interrupted = start();
+  await once(events, "lost");
+  interrupted.stop();
+  start();
+  await once(events, "updated");
+  assert.equal(exchanges.length, 2);
+  assert.equal(exchanges[0], exchanges[1]);
+  assert.equal(new URLSearchParams(exchanges[0]).get("desktop_retry"), "a".repeat(43));
+  assert.equal(stored.refreshToken, "successor");
+  assert.notEqual(stored.retryKey, "a".repeat(43));
+});
+
+test("a proxy rejection preserves the saved grant for the next refresh", { timeout: 2000 }, async t => {
+  const events = new EventEmitter();
+  let attempts = 0;
+  let ended = false;
+  const sync = syncAshbalCourses({
+    refreshToken: "saved",
+    fetch: async url => {
+      if (!url.endsWith("/token")) return Response.json({ courses: first });
+      if (++attempts === 1) {
+        events.emit("attempt");
+        return new Response("Temporarily unavailable", { status: 403 });
+      }
+      return Response.json({ access_token: "renewed", refresh_token: "next", expires_in: 300 });
+    },
+    saveRefreshToken: () => {},
+    updateCourses: value => events.emit("update", value),
+    endAccess: () => { ended = true; },
+    connect: () => new CourseSocket(),
+  });
+  t.after(() => sync.stop());
+  await once(events, "attempt");
+  sync.refresh();
+  assert.deepEqual(await once(events, "update"), [first]);
+  assert.equal(ended, false);
+});
+
 test("a revoked Ashbal grant ends access without starting a socket", { timeout: 1500 }, async (t) => {
   const ended = Promise.withResolvers();
   const sync = syncAshbalCourses({

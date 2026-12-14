@@ -314,6 +314,7 @@ test("one Ashbal sign-in validates the callback and encrypts the combined sync g
     courseId: "dawn",
     courses: [{ id: "dawn", name: "Dawn" }, { id: "evening", name: "Evening" }],
     courseRefreshToken: "synthetic-course-grant:identity attendance:courses attendance:checkins attendance:profiles",
+    courseRetryKey: expect.stringMatching(/^[a-zA-Z0-9_-]{43}$/),
     attendanceSync: true,
     studentProfiles: true,
   });
@@ -323,7 +324,9 @@ test("one Ashbal sign-in validates the callback and encrypts the combined sync g
   await expect(app.page.locator("#ashbal-name")).toHaveText("Ashbal Example");
   await expect(app.page.locator("#ashbal-sync-enabled")).toBeVisible();
   expect(await app.electron.evaluate(() => globalThis.ashbalTestLaunches)).toBe(0);
+  await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalHasRetryKey)).toBe(true);
   await app.page.locator("#sign-out-ashbal").click();
+  await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalRevoked)).toBe(true);
   await expect(app.page.locator("#ashbal-status")).toHaveText("Signed out of Ashbal");
   await expect(access(file)).rejects.toMatchObject({ code: "ENOENT" });
 });

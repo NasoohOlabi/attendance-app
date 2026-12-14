@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { io } from "socket.io-client";
 import { ASHBAL_CLIENT_ID, ASHBAL_ISSUER, readAshbalCourses } from "./ashbal-oauth.mjs";
 import { canonicalAshbalStudentId } from "./store.mjs";
@@ -5,7 +6,7 @@ import { createWorkspaceRefresh, startWorkspaceRepair } from "./.generated/works
 
 const TOKEN_MARGIN_MS = 15_000;
 
-export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch, saveRefreshToken, updateCourses, endAccess, syncCheckIns, refreshRoster, connect = io }) {
+export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, retryKey, fetch, saveRefreshToken, updateCourses, endAccess, syncCheckIns, refreshRoster, connect = io }) {
   const stopped = new AbortController();
   let accessToken;
   let pendingGrant;
@@ -23,7 +24,19 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
     roster.stop();
     repair.stop();
     socket?.removeAllListeners().disconnect();
-    accessToken = pendingGrant = refreshToken = undefined;
+    accessToken = pendingGrant = refreshToken = retryKey = undefined;
+  }
+
+  async function signOut() {
+    const token = pendingGrant?.refresh_token ?? refreshToken;
+    stop();
+    if (!token) return;
+    // Local sign-out must also work offline.
+    await fetch(`${issuer}/oauth2/revoke`, {
+      method: "POST", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(3000),
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: ASHBAL_CLIENT_ID, token_type_hint: "refresh_token", token }),
+    }).catch(() => {});
   }
 
   function denyAccess() {
@@ -49,14 +62,17 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
           grant_type: "refresh_token",
           client_id: ASHBAL_CLIENT_ID,
           refresh_token: refreshToken,
+          ...(retryKey && { desktop_retry: retryKey }),
           resource: `${issuer}/oauth2/userinfo`,
         }),
       });
-      if (exchange.status === 400 || exchange.status === 401 || exchange.status === 403) {
-        await denyAccess();
+      // Only a definitive OAuth denial invalidates the encrypted grant.
+      if (!exchange.ok) {
+        if (exchange.status === 400 && (await exchange.json().catch(() => null))?.error === "invalid_grant") {
+          await denyAccess();
+        }
         return;
       }
-      if (!exchange.ok) return;
       const grant = await exchange.json();
       if (typeof grant.refresh_token !== "string" || !grant.refresh_token ||
           typeof grant.access_token !== "string" || !grant.access_token ||
@@ -65,9 +81,11 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
       pendingGrant = { ...grant, expiresAt: Date.now() + grant.expires_in * 1000 };
     }
     // A rotating grant must be stored before the next request can reuse it.
-    await saveRefreshToken(pendingGrant.refresh_token, stopped.signal);
+    const nextKey = randomBytes(32).toString("base64url");
+    await saveRefreshToken(pendingGrant.refresh_token, stopped.signal, nextKey);
     stopped.signal.throwIfAborted();
     refreshToken = pendingGrant.refresh_token;
+    retryKey = nextKey;
     accessToken = pendingGrant.access_token;
     expiresAt = pendingGrant.expiresAt;
     pendingGrant = undefined;
@@ -84,19 +102,26 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
     return grantRequest;
   }
 
+  async function authorizedFetch(url, options, signal = stopped.signal) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const token = await getAccessToken();
+      if (!token || stopped.signal.aborted || signal.aborted) return;
+      const response = await fetch(url, {
+        ...requestOptions(signal), ...options,
+        headers: { ...options.headers, Authorization: `Bearer ${token}` },
+      });
+      if (response.status !== 401) return response;
+      // A late rejection must not expire a newer bearer from another request.
+      if (token === accessToken) expiresAt = 0;
+    }
+  }
+
   async function read() {
     if (!await getAccessToken()) return;
     await syncCheckIns?.(sendCheckIn, stopped.signal, resolveStudent)?.catch(() => undefined);
     if (stopped.signal.aborted) return;
-    const response = await fetch(`${issuer}/oauth2/attendance-courses`, {
-      ...requestOptions(),
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (response.status === 401 || response.status === 403) {
-      await denyAccess();
-      return;
-    }
-    if (!response.ok) return;
+    const response = await authorizedFetch(`${issuer}/oauth2/attendance-courses`, {});
+    if (!response?.ok || stopped.signal.aborted) return;
     await updateCourses(readAshbalCourses((await response.json()).courses), stopped.signal);
     if (stopped.signal.aborted) return;
     if (!socket) {
@@ -119,16 +144,14 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
   }
 
   async function postAttendance(resource, body) {
-    const token = await getAccessToken();
-    stopped.signal.throwIfAborted();
-    if (!token) throw new Error("Ashbal is unavailable.");
-    return fetch(`${issuer}/oauth2/${resource}`, {
-      ...requestOptions(),
+    const response = await authorizedFetch(`${issuer}/oauth2/${resource}`, {
       method: "POST",
       cache: "no-store",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+    if (!response) throw new Error("Ashbal is unavailable.");
+    return response;
   }
 
   async function resolveStudent(courseId, name) {
@@ -150,20 +173,10 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
 
   async function readCourseResource(resource, key, value, signal) {
     if (signal.aborted || stopped.signal.aborted) return;
-    const token = await getAccessToken();
-    if (!token || stopped.signal.aborted || signal.aborted) return;
     const url = new URL(`${issuer}/oauth2/${resource}`);
     url.searchParams.set(key, value);
-    const response = await fetch(url.href, {
-      ...requestOptions(signal),
-      cache: "no-store",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (response.status === 401 || response.status === 403) {
-      if (!stopped.signal.aborted && token === accessToken) await denyAccess();
-      return;
-    }
-    if (response.ok) return response.json();
+    const response = await authorizedFetch(url.href, { cache: "no-store" }, signal);
+    if (response?.ok) return response.json();
   }
 
   async function loadStudentProfile(studentId, signal) {
@@ -199,5 +212,5 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, fetch,
   }
 
   refresh();
-  return { refresh, stop, loadStudentProfile, loadCourseDashboard };
+  return { refresh, stop, signOut, loadStudentProfile, loadCourseDashboard };
 }
