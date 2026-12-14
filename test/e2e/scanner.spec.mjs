@@ -36,18 +36,23 @@ test("a late capture still succeeds after the Arabic retry prompt", async ({ app
 
 test.describe("downloaded update", () => {
   test.use({ fixtureOptions: { update: true } });
-  test("Restart to update interrupts an idle scan before handing off to the installer", async ({ app }) => {
+  test("background updates retry silently and release the idle scanner only on Install & Restart", async ({ app }) => {
     await expect(app.page.locator("#place")).toHaveAttribute("data-cue", "now");
-    const restart = app.page.locator("#update-dialog-action");
-    await expect(restart).toHaveText("Download update");
-    await restart.click();
-    await expect(app.page.locator("#update-dialog-detail")).toHaveText("Update download failed.");
-    await expect(restart).toHaveText("Try again");
-    await restart.click();
-    await expect(app.page.locator("#update-progress")).toHaveAttribute("value", "42");
-    await expect(restart).toBeHidden();
+    const restart = app.page.locator("#update");
+    await expect(restart).toHaveText("Downloading update… 42%");
+    await expect(restart).toBeDisabled();
+    await expect(app.page.getByRole("dialog")).toHaveCount(0);
+    await expect(app.page.locator("#error")).toBeHidden();
+    await app.page.evaluate(() => window.attendance.installUpdate());
+    await app.page.keyboard.press("Control+f");
+    await expect(app.page.locator("#manual-search")).toBeFocused();
     await app.electron.evaluate(() => globalThis.finishUpdateDownload());
-    await expect(restart).toHaveText("Restart to update");
+    await expect(restart).toHaveText("Install & Restart");
+    await expect(app.page.locator("#manual-search")).toBeFocused();
+    await app.page.evaluate(() => window.attendance.checkForUpdates());
+    expect(await app.electron.evaluate(() => [globalThis.downloadAttempts, globalThis.installCalls, globalThis.installsOnQuit()]))
+      .toEqual([2, 0, false]);
+    expect(app.captures).toHaveLength(1);
     await restart.click();
     await expect.poll(() => app.electron.evaluate(() => globalThis.installCalls), { timeout: 5_000 }).toBe(1);
     expect(await app.electron.evaluate(() => globalThis.installArgs)).toEqual([true, true]);
@@ -55,6 +60,33 @@ test.describe("downloaded update", () => {
     await restart.click();
     await expect(app.page.locator("#error")).toBeHidden();
     expect(await app.electron.evaluate(() => globalThis.installCalls)).toBe(1);
+  });
+
+  test("Install & Restart works in both layouts and protects pending scans", async ({ app }, testInfo) => {
+    const { page } = app;
+    const update = page.locator("#update");
+    await expect(update).toContainText("42%");
+    await app.electron.evaluate(() => globalThis.finishUpdateDownload());
+    for (const [lang, label] of [["en", "Install & Restart"], ["ar", "تثبيت وإعادة التشغيل"]]) {
+      await page.keyboard.press("Control+4");
+      await page.locator("#settings-language").selectOption(lang);
+      await page.locator("#cancel").click();
+      await expect(update).toHaveText(label);
+      for (const width of [1120, 900]) {
+        await app.electron.evaluate(({ BrowserWindow }, width) => {
+          BrowserWindow.getAllWindows()[0].setSize(width, width === 900 ? 680 : 800);
+        }, width);
+        await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+        await expect(update).toBeInViewport({ ratio: 1 });
+        await page.screenshot({ path: testInfo.outputPath(`${lang}-install-${width}.png`), animations: "disabled" });
+      }
+    }
+    app.enqueue();
+    await expect(page.locator("#pending")).toBeVisible();
+    await update.click();
+    await expect(page.locator("#error")).toHaveText("أكمل المسح الحالي قبل تثبيت التحديث.");
+    await expect(page.locator("#pending")).toBeVisible();
+    expect(await app.electron.evaluate(() => globalThis.installCalls)).toBe(0);
   });
 });
 

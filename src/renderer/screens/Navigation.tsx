@@ -10,7 +10,7 @@ type NavigationProps = {
   linking: boolean;
   dashboardDisabled: boolean;
   onNavigate: (target: NavigationTarget) => void;
-  update: { label: string; busy: boolean; error?: string | null } | null;
+  update: { label: string; busy: boolean; readyToInstall: boolean; error?: string | null } | null;
   onUpdate: () => void;
 };
 
@@ -34,9 +34,11 @@ export function Navigation({ screen, linking, dashboardDisabled, onNavigate, upd
         <Text>{name}</Text>
       </Button>)}
     </nav>
-    {update && <Button id="update" variant="ghost" className="nav-link update-button"
+    {update && <Button id="update" variant={update.readyToInstall ? "primary" : "ghost"}
+      className={update.readyToInstall ? "update-button" : "nav-link update-button"}
       disabled={update.busy} title={update.error ?? undefined} onClick={onUpdate}>
-      <RefreshCw aria-hidden="true" /> <span>{update.label}</span>
+      {!update.readyToInstall && <RefreshCw aria-hidden="true" />}
+      <span>{update.label}</span>
     </Button>}
   </header>;
 }

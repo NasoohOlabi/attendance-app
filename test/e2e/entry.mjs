@@ -26,10 +26,12 @@ if (process.env.ATTENDANCE_E2E_UPDATE === "1") {
   const { autoUpdater } = electronUpdater;
   const update = { version: semver.inc(app.getVersion(), "major") };
   autoUpdater.checkForUpdates = async () => autoUpdater.emit("update-available", update);
-  let downloadAttempts = 0;
+  globalThis.downloadAttempts = 0;
+  globalThis.installsOnQuit = () => autoUpdater.autoInstallOnAppQuit;
   autoUpdater.downloadUpdate = async () => {
-    if (++downloadAttempts === 1) throw new Error("Synthetic download interruption");
+    if (++globalThis.downloadAttempts === 1) throw new Error("Synthetic download interruption");
     autoUpdater.emit("download-progress", { percent: 42 });
+    autoUpdater.emit("update-downloaded", update);
     await new Promise((resolve) => { globalThis.finishUpdateDownload = resolve; });
   };
   globalThis.installCalls = 0;

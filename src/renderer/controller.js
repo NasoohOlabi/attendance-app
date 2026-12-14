@@ -80,7 +80,7 @@ export function useShortcutKeys(screen, cancelManual) {
       if (event.repeat) return;
       hideHints();
       if (event.defaultPrevented || event.isComposing ||
-          document.querySelector("#confirm, dialog[open], #update-dialog")) return;
+          document.querySelector("#confirm, dialog[open]")) return;
       if (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
         if (event.key === "Control") {
           // Avoid flashing hints during quick chords like copy and paste.

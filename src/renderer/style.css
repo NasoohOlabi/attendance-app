@@ -147,7 +147,7 @@ svg { flex: none; }
 .attendance-screen .course-picker { inline-size: min(50%, 440px); }
 [data-hint] { position: relative; }
 span[data-hint] { display: block; min-inline-size: 0; }
-:root[data-show-hints]:where(:not(:has(#confirm, dialog[open], #update-dialog)))
+:root[data-show-hints]:where(:not(:has(#confirm, dialog[open])))
   [data-hint]:where(:not(:disabled, [aria-current], :has(:disabled)))::after {
   content: attr(data-hint) / "";
   position: absolute;
@@ -655,16 +655,6 @@ button.print-preview:hover .print-photo { border-color: var(--primary); }
 .profile-fields dt { color: var(--muted); }
 .profile-fields dd { margin: 0; }
 .confirm-card .actions { justify-content: end; margin-block-start: 16px; }
-.update-dialog {
-  position: fixed;
-  inset-block-start: calc(var(--caption) + 16px);
-  inset-inline-end: 16px;
-  z-index: 10;
-  width: min(380px, calc(100vw - 32px));
-  box-shadow: 0 8px 24px rgb(20 28 24 / 12%);
-}
-.update-dialog progress { display: block; width: 100%; margin-block-start: 8px; accent-color: var(--primary); }
-.update-dialog .actions { margin-block-start: 12px; justify-content: end; }
 html[lang="ar"][data-font="cairo"] body { font-family: Cairo, "Segoe UI", sans-serif; }
 html[lang="ar"][data-font="tajawal"] body { font-family: Tajawal, "Segoe UI", sans-serif; }
 html[lang="ar"][data-font="plex"] body { font-family: "IBM Plex Sans Arabic", "Segoe UI", sans-serif; }

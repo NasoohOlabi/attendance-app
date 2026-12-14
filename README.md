@@ -72,7 +72,7 @@ Merge changes and the release version into `master` by pull request. Create an a
 
 Protect `v*` tags and require reviewer approval for the `release` environment. The workflow reads `ZK4500_INTEROP_BUNDLE_B64`, a base64 ZIP with the licensed scanner automation assembly (`Interop.ZKFPEngXControl.dll`), and publishes using GitHub's built-in `GITHUB_TOKEN`. Keep the vendor files out of Git.
 
-The installed app checks shortly after launch, every five minutes, and on focus or wake when a check is due. You can also select **Check for updates**. When the app offers an update, choose **Download update**, then **Restart to update**. The app closes the scanner and relaunches after a silent install. Both data environments use the same update feed.
+The installed app checks shortly after launch, every 15 minutes, and on focus or wake when a check is due. You can also select **Check for updates**. Updates download in the background and interrupted downloads retry automatically. When the download is ready, select **Install & Restart** in the sidebar. The app closes the scanner, installs the update silently and relaunches. Closing the app normally skips installation. Both data environments use the same update feed.
 
 The Windows updater downloads changed byte ranges and reuses the rest from the cached installer. Releases store the app archive in a form that lets small source changes reuse more blocks. The first update across the packaging change can download more data. Keep earlier release blockmaps available. If the cache or blockmap is missing or the reconstructed installer fails verification, the updater downloads the full installer.
 

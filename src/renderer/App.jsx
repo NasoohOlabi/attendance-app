@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ExternalLink, Server, ServerOff, X } from "lucide-react";
+import { ExternalLink, Server, ServerOff } from "lucide-react";
 import { ConfirmationDialog } from "./ConfirmationDialog.jsx";
-import { Button, Card, Text } from "./ui.tsx";
+import { Button, Text } from "./ui.tsx";
 import { Navigation } from "./screens/Navigation.tsx";
 import { AttendanceScreen } from "./screens/AttendanceScreen.jsx";
 import { DashboardScreen } from "./screens/DashboardScreen.jsx";
@@ -17,8 +17,8 @@ import "./fonts.css";
 import "./style.css";
 
 const updateLabels = {
-  idle: "Check for updates", checking: "Checking for updates…", available: "Download update",
-  "up-to-date": "Up to date", downloaded: "Restart to update", error: "Update unavailable",
+  idle: "Check for updates", checking: "Checking for updates…",
+  "up-to-date": "Up to date", downloaded: "Install & Restart", error: "Retry update",
   downloading: "Downloading update…",
 };
 
@@ -75,7 +75,6 @@ function App() {
   const t = useMemo(() => (message) => translate(message, lang), [lang]);
   const [dashboard, setDashboard] = useState(false);
   const [historyView, setHistoryView] = useState(null);
-  const [dismissedUpdate, setDismissedUpdate] = useState(null);
   const [updating, setUpdating] = useState(false);
   const [selectingCourse, setSelectingCourse] = useState(false);
   const mode = screenForPhase(state.phase);
@@ -93,9 +92,7 @@ function App() {
   const percent = Math.max(0, Math.min(100, Number(update?.progress) || 0));
   const label = t(updateLabels[status] || updateLabels.idle) + (status === "downloading" ? ` ${percent}%` : "");
   const updateBusy = updating || status === "checking" || status === "downloading";
-  const updateKey = update && JSON.stringify([status, update.version, update.error]);
-  const showUpdate = update && updateKey !== dismissedUpdate &&
-    ["available", "downloading", "downloaded", "error"].includes(status);
+  const readyToInstall = status === "downloaded";
 
   useLayoutEffect(() => {
     document.documentElement.lang = lang;
@@ -123,8 +120,10 @@ function App() {
   async function updateAction() {
     if (updateBusy) return;
     setUpdating(true);
-    setDismissedUpdate(null);
-    try { await runAction(() => window.attendance.updateAction(), "Update check failed."); }
+    try {
+      if (readyToInstall) await runAction(() => window.attendance.installUpdate());
+      else await runAction(() => window.attendance.checkForUpdates(), "Update check failed.");
+    }
     finally { setUpdating(false); }
   }
 
@@ -168,7 +167,7 @@ function App() {
     <div className="app">
       <Navigation screen={screen} linking={state.phase === "linking"} onNavigate={navigate}
         dashboardDisabled={mode === "pending" || (mode === "config" && !state.canCloseSettings)}
-        update={update && { label, busy: updateBusy, error: t(update.error) }} onUpdate={updateAction} />
+        update={update && { label, busy: updateBusy, readyToInstall, error: t(update.error) }} onUpdate={updateAction} />
       <main className="workspace">
         {message && <p id="error" role="alert">{t(message)}</p>}
         {state.localEnvironment === "dev" && ["ready", "dashboard", "config"].includes(screen) &&
@@ -191,22 +190,6 @@ function App() {
         {screen === "config" && <SettingsScreen state={state} lang={lang} font={font} />}
       </main>
     </div>
-    {showUpdate && <Card id="update-dialog" className="update-dialog" role="dialog" aria-labelledby="update-dialog-title"
-      onKeyDown={(event) => { if (event.key === "Escape") setDismissedUpdate(updateKey); }}>
-      <div className="panel-heading">
-        <h2 id="update-dialog-title"><Text>Software update</Text></h2>
-        <Button id="update-dialog-close" variant="ghost" aria-label={t("Close")} onClick={() => setDismissedUpdate(updateKey)}>
-          <X aria-hidden="true" />
-        </Button>
-      </div>
-      <p id="update-dialog-detail" className="detail" role="status">{update.error ? t(update.error) : label}</p>
-      {["downloading", "downloaded"].includes(status) && <progress id="update-progress" max="100" value={percent} />}
-      {status !== "downloading" && <div className="actions">
-        <Button id="update-dialog-action" variant="primary" onClick={updateAction} disabled={updateBusy}>
-          {t(update.error ? "Try again" : updateLabels[status])}
-        </Button>
-      </div>}
-    </Card>}
     <ConfirmationDialog request={confirmation} />
   </TranslationContext.Provider>);
 }

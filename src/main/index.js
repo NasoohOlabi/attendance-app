@@ -36,8 +36,8 @@ const activeRequests = new Set();
 startAppLog(undefined, () => localEnvironment === "prod");
 
 const UPDATE_CHECK_ERROR = "Update check failed.";
-const UPDATE_DOWNLOAD_ERROR = "Update download failed.";
-const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
+const UPDATE_DOWNLOAD_RETRY_MS = 5_000;
 const UPDATE_CHECK_COOLDOWN_MS = 60 * 1000;
 
 protocol.registerSchemesAsPrivileged([
@@ -339,6 +339,7 @@ function configureAutoUpdater() {
 function setupAutoUpdater() {
   if (!app.isPackaged) return;
   configureAutoUpdater();
+  // Start downloads ourselves only after the stable release check below.
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on("checking-for-update", () => {
@@ -350,9 +351,8 @@ function setupAutoUpdater() {
       publishUpdate({ status: "up-to-date", version: "", progress: 0, error: "" });
       return;
     }
-    updateProgressLog = -1;
     console.info("updater update available", updaterInfoDetails(info));
-    publishUpdate({ status: "available", version: info.version, progress: 0, error: "" });
+    void downloadUpdate(info.version);
   });
   autoUpdater.on("update-not-available", (info) => {
     console.info("updater up to date", updaterInfoDetails(info));
@@ -378,9 +378,9 @@ async function checkForUpdates({ background = false } = {}) {
   if (quitRequested || switchingEnvironment || ["checking", "downloading", "downloaded"].includes(status)) {
     return { ok: true };
   }
-  // Keep the offered download actionable and coalesce focus, resume and timer checks.
+  // Coalesce focus, resume and timer checks.
   const now = performance.now();
-  if (background && ((status === "available" && !previousError) || now - lastUpdateCheck < UPDATE_CHECK_COOLDOWN_MS)) {
+  if (background && now - lastUpdateCheck < UPDATE_CHECK_COOLDOWN_MS) {
     return { ok: true };
   }
   lastUpdateCheck = now;
@@ -399,33 +399,33 @@ async function checkForUpdates({ background = false } = {}) {
   }
 }
 
-async function downloadUpdate() {
+async function downloadUpdate(version, retry = true) {
+  if (quitRequested) return;
   try {
     updateProgressLog = -1;
-    publishUpdate({ status: "downloading", progress: 0, error: "" });
-    console.info("updater download requested", { version: updateState.version });
+    publishUpdate({ status: "downloading", version, progress: 0, error: "" });
+    console.info("updater download requested", { version });
     await autoUpdater.downloadUpdate();
     // The updater emits update-downloaded before it finishes persisting its blockmap cache.
     publishUpdate({ status: "downloaded", progress: 100 });
     console.info("updater download completed", { version: updateState.version });
-    return { ok: true };
   } catch (error) {
     console.error("updater download failed", updaterErrorDetails(error));
-    publishUpdate({ status: "available", progress: 0, error: UPDATE_DOWNLOAD_ERROR });
-    return { ok: true };
+    // Retry once promptly, then let the next check refresh the feed and try again.
+    if (retry) {
+      setTimeout(() => void downloadUpdate(version, false), UPDATE_DOWNLOAD_RETRY_MS).unref();
+    } else {
+      publishUpdate({ status: "idle", version: "", progress: 0, error: "" });
+    }
   }
 }
 
-async function updateAction() {
-  if (!app.isPackaged) return { ok: false, error: "Updates are available in installed builds." };
-  if (quitRequested) return { ok: true };
-  if (updateState.status === "downloaded") {
-    installUpdateOnQuit = true;
-    app.quit();
-    return { ok: true };
-  }
-  if (updateState.status === "available") return downloadUpdate();
-  return checkForUpdates();
+function installUpdate() {
+  if (quitRequested || updateState.status !== "downloaded") return { ok: true };
+  if (pending) return { ok: false, error: "Finish the current scan before installing the update." };
+  installUpdateOnQuit = true;
+  app.quit();
+  return { ok: true };
 }
 
 function configOptions() {
@@ -1629,7 +1629,7 @@ function registerIpc() {
   function handle(channel, handler) {
     ipcMain.handle(channel, (...args) => {
       // Restart is idempotent and before-quit already waits for any environment change.
-      const restart = channel === "updateAction" && updateState.status === "downloaded";
+      const restart = channel === "installUpdate" && updateState.status === "downloaded";
       if (!restart && (switchingEnvironment || quitRequested)) return { ok: false, error: environmentBusy };
       const request = Promise.resolve().then(() => handler(...args));
       activeRequests.add(request);
@@ -1709,7 +1709,8 @@ function registerIpc() {
       publishAccount("Could not sign out of Ashbal on this device.");
     }
   }));
-  handle("updateAction", () => updateAction());
+  handle("checkForUpdates", () => checkForUpdates());
+  handle("installUpdate", installUpdate);
   async function loadSearchRoster(enrollment) {
     const config = currentConfig;
     const owner = accountOwner;
