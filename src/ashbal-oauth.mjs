@@ -126,6 +126,7 @@ async function authorizeWithAshbal({ openBrowser, fetch, signal, scope, issuer =
           typeof refreshToken !== "string" || !refreshToken) throw new Error();
       identity.courses = readAshbalCourses(courses);
       identity.courseRefreshToken = refreshToken;
+      identity.courseRetryKey = randomBytes(32).toString("base64url");
       identity.attendanceSync = true;
       identity.studentProfiles = true;
     }

@@ -148,6 +148,7 @@ function startCourseSync() {
   courseSync = syncAshbalCourses({
     issuer: ashbalIssuer(),
     refreshToken: ashbalAccount.courseRefreshToken,
+    retryKey: ashbalAccount.courseRetryKey,
     fetch: (url, options) => net.fetch(url, options),
     refreshRoster: async (read, signal) => {
       const courseId = ashbalAccount?.courseId;
@@ -174,9 +175,9 @@ function startCourseSync() {
       const operations = await store.pendingCheckIns(owner);
       await syncCourseOperations(operations, send, store, owner, signal);
     } : undefined,
-    saveRefreshToken: (courseRefreshToken, signal) => exclusive(async () => {
+    saveRefreshToken: (courseRefreshToken, signal, courseRetryKey) => exclusive(async () => {
       signal.throwIfAborted();
-      const account = { ...ashbalAccount, courseRefreshToken };
+      const account = { ...ashbalAccount, courseRefreshToken, courseRetryKey };
       await accountStore.save(account, signal);
       signal.throwIfAborted();
       ashbalAccount = account;
@@ -1702,7 +1703,8 @@ function registerIpc() {
     if (signInAttempt || state.phase !== "config") return;
     try {
       await accountStore.clear();
-      stopCourseSync();
+      void courseSync?.signOut();
+      courseSync = undefined;
       await setAccount(null);
       publishAccount();
     } catch {
