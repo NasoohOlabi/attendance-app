@@ -4,12 +4,13 @@ import path from "node:path";
 import { ASHBAL_ISSUER, isAshbalIdentity } from "./ashbal-oauth.mjs";
 import { attendanceStamp, canonicalAshbalStudentId, clockFromStamp, outboxDay, replaceFile, studentDisplayName } from "./store.mjs";
 
-const LEGACY_ASHBAL_ISSUER = "https://ashbal.up.railway.app/api/auth";
+const ORIGINAL_ISSUER = "https://ashbal.up.railway.app/api/auth";
+const legacyIssuers = [ORIGINAL_ISSUER, "https://albouti.up.railway.app/api/auth"];
 
 export function attendanceOwner(identity) {
-  // Both deployments use the same account subjects. Preserve the existing
-  // local owner key across the OAuth hostname change.
-  const issuer = identity.issuer === ASHBAL_ISSUER ? LEGACY_ASHBAL_ISSUER : identity.issuer;
+  // All production hosts share subjects and the original on-disk owner key.
+  const issuer = identity.issuer === ASHBAL_ISSUER || legacyIssuers.includes(identity.issuer)
+    ? ORIGINAL_ISSUER : identity.issuer;
   return createHash("sha256").update(JSON.stringify([issuer, identity.sub])).digest("hex");
 }
 
@@ -44,11 +45,17 @@ export function createAshbalAccountStore(file, encryption, issuer = ASHBAL_ISSUE
       if (!bytes) return null;
       const decrypted = await encryption.decryptStringAsync(bytes);
       const identity = JSON.parse(decrypted.result);
-      const legacy = isAshbalIdentity(identity, LEGACY_ASHBAL_ISSUER);
+      const legacy = legacyIssuers.some(old => isAshbalIdentity(identity, old));
       // Earlier Dev builds could store a hosted identity in the local slot.
       if (issuer !== ASHBAL_ISSUER && (legacy || isAshbalIdentity(identity))) return null;
-      const isLegacyProd = issuer === ASHBAL_ISSUER && legacy;
-      if (!isLegacyProd && !isAshbalIdentity(identity, issuer)) {
+      if (legacy) {
+        // Keep offline access, but require a new grant before syncing.
+        const { courseRefreshToken, courseRetryKey, ...profile } = identity;
+        const migrated = { ...profile, issuer: ASHBAL_ISSUER };
+        await save(migrated);
+        return migrated;
+      }
+      if (!isAshbalIdentity(identity, issuer)) {
         throw new Error("The saved Ashbal account could not be opened.");
       }
       if (decrypted.shouldReEncrypt) await save(identity);
