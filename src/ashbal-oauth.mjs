@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
-export const ASHBAL_ISSUER = "https://albouti.up.railway.app/api/auth";
+export const ASHBAL_ISSUER = "https://youth.masjid-albouti.net/api/auth";
 export const ASHBAL_CLIENT_ID = "ashbal-attendance-app";
 const SIGN_IN_SCOPE = "identity attendance:courses attendance:checkins attendance:profiles";
 const CALLBACK_PATH = "/oauth/ashbal/callback";

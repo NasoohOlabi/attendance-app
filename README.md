@@ -28,7 +28,7 @@ Never commit credentials, real roster data, fingerprint templates, or local conf
 
 ## Use the app
 
-Under **Settings → Data environment**, choose **Production** to connect to Railway or **Local dev** to connect to the Ashbal Compose stack at `http://127.0.0.1:5173`. Production is the default. Local dev has its own sign-in, roster, fingerprints, and attendance.
+Under **Settings → Data environment**, choose **Production** to connect to [Ashbal](https://youth.masjid-albouti.net) or **Local dev** to connect to the Ashbal Compose stack at `http://127.0.0.1:5173`. Production is the default. Upgrading from either Railway hostname keeps your profile, courses and pending attendance. Reconnect in the browser to resume sync with the new issuer. Local dev has its own sign-in, roster, fingerprints, and attendance.
 
 Open **Settings → Sign in with Ashbal** and approve course access, attendance sync and student details together in your browser. This requires an Ashbal account with desktop attendance write access. If an earlier sign-in lacks permissions, select **Reconnect Ashbal** once using the same account. New approvals stay connected on this PC across restarts, browser sign-out and long offline periods. Windows encryption protects the saved account, rotating grant and recovery key. **Sign out** clears them locally and requests revocation when online. An older browser-bound approval, a password reset or withdrawn access can require approval again. See the [Ashbal desktop OAuth guide](https://github.com/NasoohOlabi/Ashbal/blob/main/docs/attendance-app-oauth.md).
 

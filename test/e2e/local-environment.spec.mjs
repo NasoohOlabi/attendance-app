@@ -41,7 +41,7 @@ test("Dev keeps a separate roster and attendance across switches and restarts", 
   await page.locator("#sign-in-ashbal").click();
   await expect.poll(() => electron.evaluate(() => globalThis.ashbalTestLaunches)).toBe(launches + 1);
   expect(await electron.evaluate(() => globalThis.ashbalComplete({
-    iss: "https://albouti.up.railway.app/api/auth",
+    iss: "https://youth.masjid-albouti.net/api/auth",
   }))).toBe(400);
   expect(await electron.evaluate(() => globalThis.ashbalComplete())).toBe(200);
   await expect(page.locator("#ashbal-name")).toHaveText("Other Account");

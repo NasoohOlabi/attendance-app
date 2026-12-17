@@ -44,7 +44,7 @@ test("course dashboards show Ashbal totals and open the selected course reports"
   await page.screenshot({ path: testInfo.outputPath("ashbal-dashboard-en.png") });
   await page.locator("#open-ashbal-reports").click();
   await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalTestBrowserLinks)).toEqual([
-    `https://albouti.up.railway.app/?page=app&tab=summary&course=${dawn}`,
+    `https://youth.masjid-albouti.net/?page=app&tab=summary&course=${dawn}`,
   ]);
   await app.electron.evaluate((_electron, id) => { globalThis.ashbalTestUnavailableCourse = id; }, dawn);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -100,8 +100,8 @@ test("the matched student card shows the authorized WhatsApp number and roster d
   await page.locator("#last-name").getByRole("button", { name }).click();
   await page.getByRole("button", { name: "Open course attendance in Ashbal" }).click();
   await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalTestBrowserLinks)).toEqual([
-    `https://albouti.up.railway.app/?page=app&tab=attendance&view=student&student=${id}&course=${courseId}`,
-    `https://albouti.up.railway.app/?page=app&tab=attendance&course=${courseId}`,
+    `https://youth.masjid-albouti.net/?page=app&tab=attendance&view=student&student=${id}&course=${courseId}`,
+    `https://youth.masjid-albouti.net/?page=app&tab=attendance&course=${courseId}`,
   ]);
   const rejected = await page.evaluate(async (id) => {
     const state = await window.attendance.getState();
@@ -131,7 +131,7 @@ test("the matched student card shows the authorized WhatsApp number and roster d
 
 test("legacy course attendance reconnects once and syncs today's missed marks automatically", async ({ app }, testInfo) => {
   const saved = {
-    issuer: "https://albouti.up.railway.app/api/auth", sub: "test-account", name: "Ashbal Example",
+    issuer: "https://youth.masjid-albouti.net/api/auth", sub: "test-account", name: "Ashbal Example",
     courseId: "evening", courses: [{ id: "evening", name: "Evening" }],
     courseRefreshToken: "synthetic-course-grant:identity attendance:courses attendance:profiles",
     studentProfiles: true,
@@ -253,7 +253,7 @@ test("a new fingerprint check-in syncs to Ashbal after restart and undo targets 
   expect(submitted).toMatchObject({ courseId: "dawn", studentId: deviceAshbalStudent.id, date: "2026-10-12" });
   await page.locator("#last-name").getByRole("button", { name: "Website Student" }).click();
   await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalTestBrowserLinks)).toEqual([
-    `https://albouti.up.railway.app/?page=app&tab=attendance&view=student&student=${deviceAshbalStudent.id}`,
+    `https://youth.masjid-albouti.net/?page=app&tab=attendance&view=student&student=${deviceAshbalStudent.id}`,
   ]);
 
   await app.restart();
@@ -308,7 +308,7 @@ test("one Ashbal sign-in validates the callback and encrypts the combined sync g
     const decrypted = await safeStorage.decryptStringAsync(Buffer.from(bytes));
     return JSON.parse(decrypted.result);
   }, [...encrypted])).toEqual({
-    issuer: "https://albouti.up.railway.app/api/auth",
+    issuer: "https://youth.masjid-albouti.net/api/auth",
     name: "Ashbal Example",
     sub: "test-account",
     courseId: "dawn",
@@ -333,7 +333,7 @@ test("one Ashbal sign-in validates the callback and encrypts the combined sync g
 
 test("reconnecting a partial Ashbal account preserves its course and requires the same account", async ({ app }) => {
   const saved = {
-    issuer: "https://albouti.up.railway.app/api/auth", sub: "test-account", name: "Ashbal Example",
+    issuer: "https://youth.masjid-albouti.net/api/auth", sub: "test-account", name: "Ashbal Example",
     courseId: "evening", courses: [{ id: "evening", name: "Evening" }],
     courseRefreshToken: "synthetic-course-grant:identity attendance:courses attendance:profiles",
     studentProfiles: true,

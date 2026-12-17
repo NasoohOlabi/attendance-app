@@ -12,7 +12,7 @@ const refreshPrefix = "synthetic-course-grant:";
 export const syntheticStudentPhone = "+1 202 555 0146";
 
 export function mockAshbal(net, shell) {
-  const prodIssuer = "https://albouti.up.railway.app/api/auth";
+  const prodIssuer = "https://youth.masjid-albouti.net/api/auth";
   const devIssuer = "http://127.0.0.1:5173/api/auth";
   let issuer = prodIssuer;
   const identityResource = () => issuer + "/oauth2/userinfo";
