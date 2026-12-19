@@ -26,6 +26,23 @@ The bundled scanner runs as a background worker and receives requests over a pri
 
 Never commit credentials, real roster data, fingerprint templates, or local configuration.
 
+## Debug the installed app
+
+From this checkout, use Node.js 22.12 or later under the Windows account that runs Masjid Attendance. The app can stay open. No dependency install is needed for these commands.
+
+```powershell
+node scripts/debug-production.mjs
+node scripts/debug-production.mjs --date 2026-03-02 --json
+```
+
+The report always reads production data, even when Settings shows Local dev. It checks the installed executable version and saved settings, ignoring shell overrides. Account file presence does not confirm a valid sync grant. The tool never opens encrypted accounts, credentials or fingerprint files, starts the app or scanner, contacts Ashbal, or writes to the profile. Output excludes names, IDs, paths and raw errors.
+
+- **Local present** counts the latest mark per account, course and local student for the selected Damascus date (today by default). If multiple account/course pairs contributed, the total can differ from a single course screen. Duplicate targets count extra present marks linked to the same Ashbal student in one course.
+- **Check-ins and undos** show saved outcomes separately. `synced` and `unchanged` are server acknowledgments. `problem` means Ashbal rejected a mark. This app version does not save the specific reason. `resolving` awaits lookup, while `review` and `unlinked` may need a fingerprint link. These counts cannot establish the current server total.
+- **Queued** counts operations across all dates. A mark can have multiple operations. **Today's log** counts warnings and errors in the last 256 KiB of the current machine-local day's app log, independent of `--date`.
+
+Exit code 1 means the installation or attendance could not be read, or saved settings are damaged. Missing settings use production defaults. Invalid arguments return 2. A successful report returns 0 even if marks need attention.
+
 ## Use the app
 
 Under **Settings → Data environment**, choose **Production** to connect to [Ashbal](https://youth.masjid-albouti.net) or **Local dev** to connect to the Ashbal Compose stack at `http://127.0.0.1:5173`. Production is the default. Upgrading from either Railway hostname keeps your profile, courses and pending attendance. Reconnect in the browser to resume sync with the new issuer. Local dev has its own sign-in, roster, fingerprints, and attendance.
