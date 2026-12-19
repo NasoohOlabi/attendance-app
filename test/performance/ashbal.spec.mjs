@@ -30,7 +30,8 @@ test("Ashbal sync benchmark", async ({ app }) => {
   } });
   await writeFile(path.join(process.env.ATTENDANCE_BENCHMARK_DIR, "ashbal.json"), JSON.stringify({
     backlog: roster.length - 1,
-    checks: ["Every queued mark settles after an outage and a lost response", "Undo targets the original course mark",
+    checks: ["The offline queue survives restart after a lost response", "Retry settles every original operation in order",
+      "Undo targets the original course mark",
       "Dashboard and course switching reflect remote totals", "A new student's full form, template and returned profile agree",
       "Relaunch does not resend settled marks"],
     metrics, snapshots,

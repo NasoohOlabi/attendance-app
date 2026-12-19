@@ -1,6 +1,6 @@
 import {
   CaseSensitive, Check, CircleUserRound, Database, Fingerprint, FolderOpen,
-  Languages, LogIn, LogOut, ScanLine, Trash2, X,
+  Languages, LogIn, LogOut, RefreshCw, ScanLine, Trash2, X,
 } from "lucide-react";
 import { useState } from "react";
 import { Button, Card, Input, PageHeading, Text } from "../ui.tsx";
@@ -15,6 +15,7 @@ export function SettingsScreen({ state, lang, font }) {
   const t = useTranslation();
   const [path, setPath] = useState(state.config?.zk4500Cli || "");
   const [busy, setBusy] = useState("");
+  const [retryContext, setRetryContext] = useState(null);
   const { config, ashbal = {}, localEnvironment } = state;
   const reconnect = ashbal.name && !ashbal.syncEnabled;
 
@@ -22,6 +23,12 @@ export function SettingsScreen({ state, lang, font }) {
     setBusy(name);
     try { return await runAction(action, fallback); }
     finally { setBusy(""); }
+  }
+
+  async function retrySync() {
+    const context = ashbal.attendanceContext;
+    const result = await perform("sync", () => window.attendance.retryAshbalSync(context), "Try again");
+    if (result?.ok) setRetryContext(context);
   }
 
   async function clearPrints() {
@@ -78,6 +85,17 @@ export function SettingsScreen({ state, lang, font }) {
             </div>
           </div>
           {ashbal.syncEnabled && <p id="ashbal-sync-enabled" className="detail"><Text>Course and attendance sync are enabled. Student details appear on check-in.</Text></p>}
+          {ashbal.syncEnabled && state.pendingAshbalChanges != null && <div className="setting-row">
+            <p className="detail" role="status">
+              <Text>Queued changes (all courses)</Text>{" "}
+              <strong className="count" id="ashbal-queued" dir="ltr">{state.pendingAshbalChanges}</strong>
+            </p>
+            <Button id="retry-ashbal-sync" shortcut="R" disabled={Boolean(busy || !state.pendingAshbalChanges)} onClick={retrySync}>
+              <RefreshCw aria-hidden="true" /><Text>Retry sync</Text>
+            </Button>
+            {retryContext === ashbal.attendanceContext && state.pendingAshbalChanges > 0 &&
+              <p role="status" className="detail"><Text>Retry requested. The app will keep trying automatically.</Text></p>}
+          </div>}
           {reconnect && !ashbal.signingIn && <p className="detail"><Text>Reconnect once to enable course sync, attendance sync and student details.</Text></p>}
         </Card>
         <Card className="settings-wide setting-selects">

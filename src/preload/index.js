@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld("attendance", {
   openAshbalReports: (id, context) => ipcRenderer.invoke("openAshbalReports", id, context),
   loadAshbalDashboard: (id, context) => ipcRenderer.invoke("loadAshbalDashboard", id, context),
   selectAshbalCourse: (id) => ipcRenderer.invoke("selectAshbalCourse", id),
+  retryAshbalSync: (context) => ipcRenderer.invoke("retryAshbalSync", context),
   signInAshbal: () => ipcRenderer.invoke("signInAshbal"),
   cancelAshbalSignIn: () => ipcRenderer.invoke("cancelAshbalSignIn"),
   signOutAshbal: () => ipcRenderer.invoke("signOutAshbal"),

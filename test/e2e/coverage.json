@@ -1,5 +1,6 @@
 [
     "offline attendance and enrollment share the course roster and distinguish namesakes",
+    "offline namesakes without a course snapshot cannot be selected by name",
     "course dashboards show Ashbal totals and open the selected course reports",
     "today separates local marks from Ashbal and replays a rejected mark after enrollment",
     "attendance requires a course and existing site marks stay quiet",
@@ -22,6 +23,7 @@
     "reconnecting a partial Ashbal account preserves its course and requires the same account",
     "Ashbal courses keep attendance and selections separate",
     "Ashbal sign-in shows restart guidance when the main process lacks the handler",
+    "Settings retries an offline check-in and undo from another course after restart",
     "assigning an unknown print links the local student and matches it later",
     "Browse places the chosen executable path in the scanner field",
     "cancel confirmation drops pending scans and keeps prints already enrolled",

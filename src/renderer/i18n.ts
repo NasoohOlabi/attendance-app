@@ -11,6 +11,9 @@ type Labels = Readonly<Record<string, string | undefined>>;
 const AR = {
   "Masjid Attendance": "حضور المسجد",
   "Ashbal account": "حساب أشبال",
+  "Queued changes (all courses)": "تغييرات معلّقة (كل الدورات)",
+  "Retry sync": "إعادة محاولة المزامنة",
+  "Retry requested. The app will keep trying automatically.": "طُلبت إعادة المزامنة. سيواصل التطبيق المحاولة تلقائيًا.",
   "Scanner": "الماسح",
   "Scan activity": "نشاط الماسح",
   "Students present": "الطلاب الحاضرون",

@@ -46,22 +46,25 @@ export function searchRoster(snapshot, local, countPrints, prior) {
 
   // First launch without a snapshot. Preserve the legacy picker, but never
   // choose between unverified namesakes on the operator's behalf.
-  const seen = new Map();
+  const rows = [];
+  const byName = new Map();
   for (const student of local) {
     const id = canonicalAshbalStudentId(student.studentId) || canonicalAshbalStudentId(student.ashbalStudentId);
     const link = targets.get(id);
     if (link && link.target !== student) continue;
     const studentName = studentDisplayName(student);
     const name = studentName.trim().replace(/\s+/gu, " ");
-    const previous = seen.get(name);
-    if (name && previous) {
-      previous.choice.ambiguous = true;
-      continue;
-    }
-    seen.set(name || studentKey(student), { target: student, choice: {
+    const choice = {
       key: studentKey(student), studentId: student.studentId, studentName, ashbalStudentId: id,
       printCount: link?.count ?? countPrints(student), attendance: prior(student.studentId),
-    } });
+    };
+    const previous = byName.get(name);
+    if (name && previous) {
+      previous.ambiguous = true;
+      choice.ambiguous = true;
+    }
+    byName.set(name, choice);
+    rows.push({ target: student, choice });
   }
-  return [...seen.values()];
+  return rows;
 }

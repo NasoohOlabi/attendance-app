@@ -214,6 +214,7 @@ export const test = base.extend({
       async restart(options) {
         await stop(options);
         if (options?.ashbalOffline) env.ATTENDANCE_E2E_ASHBAL_OFFLINE = "1";
+        else if (options?.ashbalOffline === false) delete env.ATTENDANCE_E2E_ASHBAL_OFFLINE;
         await connect();
       },
       async closeWindow() {

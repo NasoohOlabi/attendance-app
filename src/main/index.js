@@ -299,7 +299,7 @@ async function setAccount(identity) {
     ? { ...identity, courseId: selectedCourse(identity.courses, identity.courseId) } : identity;
   accountOwner = identity ? attendanceOwner(identity) : null;
   cached = {};
-  publish({ lastMatch: null, present: [], dashboard: [], legacyDashboard: [], scanFeedback: null });
+  publish({ lastMatch: null, present: [], dashboard: [], legacyDashboard: [], scanFeedback: null, pendingAshbalChanges: null });
   await publishAttendance().catch(() => publish({ error: "Could not read local attendance." }));
 }
 
@@ -587,6 +587,9 @@ async function publishAttendance(now, savedRecords, syncCompleted = false) {
   present = summary.present;
   publish({
     ...summary,
+    // The account queue includes prior days, other courses and undos no longer visible in Today.
+    pendingAshbalChanges: records.reduce((total, row) => row.owner === owner
+      ? total + (row.ashbalQueue?.length ?? 0) + Number(row.ashbalSync === "resolving") : total, 0),
     ...(syncCompleted && { syncRevision: (state.syncRevision ?? 0) + 1 }),
     legacyDashboard: courseId
       ? summarizeAttendance(records.filter(entry => !entry.courseId), owner, now).dashboard : [],
@@ -1650,6 +1653,13 @@ function registerIpc() {
       return request.finally(() => activeRequests.delete(request));
     });
   }
+  handle("retryAshbalSync", (_event, context) => {
+    if (context !== attendanceContext || switchingEnvironment || !courseSync || !hasAshbalSync()) {
+      return { ok: false, error: "The attendance context changed. Try again." };
+    }
+    courseSync.refresh();
+    return { ok: true };
+  });
   handle("signInAshbal", async () => {
     const recover = state.phase === "ready" && ashbalAccount?.courseId && present.length > 0;
     if (signInAttempt || hasAshbalSync() || (!recover && state.phase !== "config")) return;

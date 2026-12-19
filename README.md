@@ -57,6 +57,8 @@ Recording attendance requires an Ashbal course. The app keeps the selected cours
 
 **Today** shows Ashbal's present total for the selected course and the local list for this device. The totals can differ when another station records attendance, staff correct marks or a local check-in needs attention. A dash means the server total is unavailable or still loading. **Not synced** counts local check-ins awaiting upload, review or correction.
 
+Open **Settings → Ashbal account** to see queued changes for your account across all courses and dates. A check-in followed by an offline undo counts as two changes, even when Today is empty. Select **Retry sync** or press **Ctrl+R** in Settings to try again immediately. Automatic retries continue while the app is open. An empty queue can still leave rejected marks or unlinked fingerprints to review in Today. See the queue in [English](docs/attendance/offline-queue-en.png) or [Arabic](docs/attendance/offline-queue-ar.png).
+
 If a row says **Check course enrollment in Ashbal**, open course attendance in Ashbal with Ctrl+O and check the student's membership. Use **Enroll and mark Present** only if appropriate. When the refreshed roster confirms enrollment, the desktop retries today's rejected check-in once with its original ID and time. The desktop cannot undo a mark created on the website.
 
 See the Today panel with sample data in [English](docs/attendance/today-en.png) or [Arabic](docs/attendance/today-ar.png).

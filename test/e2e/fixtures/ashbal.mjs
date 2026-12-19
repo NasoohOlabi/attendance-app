@@ -19,7 +19,8 @@ export function mockAshbal(net, shell) {
   const fetch = net.fetch.bind(net);
   let authorization;
   let subject;
-  const appliedCheckIns = new Map();
+  globalThis.ashbalTestAppliedCheckIns = new Map();
+  globalThis.ashbalTestOffline = Boolean(process.env.ATTENDANCE_E2E_ASHBAL_OFFLINE);
   globalThis.ashbalTestLaunches = 0;
   globalThis.ashbalTestExchanges = 0;
   globalThis.ashbalTestSubject = "test-account";
@@ -38,7 +39,7 @@ export function mockAshbal(net, shell) {
     return response.status;
   };
   shell.openExternal = async (href) => {
-    if (process.env.ATTENDANCE_E2E_ASHBAL_OFFLINE) throw new Error("Ashbal is offline in this fixture.");
+    if (globalThis.ashbalTestOffline) throw new Error("Ashbal is offline in this fixture.");
     const url = new URL(href);
     issuer = globalThis.ashbalExpectedIssuer || prodIssuer;
     assert.ok([prodIssuer, devIssuer].includes(issuer));
@@ -72,7 +73,7 @@ export function mockAshbal(net, shell) {
       if (globalThis.ashbalTestLocalOffline) throw new Error("Local Ashbal is offline in this fixture.");
       return Response.json({ ok: true });
     }
-    if (process.env.ATTENDANCE_E2E_ASHBAL_OFFLINE && String(url).startsWith(issuer + "/")) {
+    if (globalThis.ashbalTestOffline && String(url).startsWith(issuer + "/")) {
       throw new Error("Ashbal is offline in this fixture.");
     }
     if ([prodIssuer, devIssuer].some(origin => url === origin + "/oauth2/revoke")) {
@@ -144,6 +145,7 @@ export function mockAshbal(net, shell) {
       if (globalThis.ashbalTestCheckInsOffline) return new Response(null, { status: 503 });
       const attendance = globalThis.ashbalTestAttendance;
       if (attendance) {
+        const appliedCheckIns = globalThis.ashbalTestAppliedCheckIns;
         const applied = appliedCheckIns.get(request.id);
         if (applied) {
           assert.deepEqual(request, applied);

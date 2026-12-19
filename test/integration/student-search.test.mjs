@@ -66,3 +66,14 @@ test("attendance weights use five previous local session days for the same owner
   assert.equal(prior("regular"), 6 / 7);
   for (const id of ["old", "other", "elsewhere", "undo", "today"]) assert.equal(prior(id), 0.5);
 });
+
+test("offline fallback retains distinct linked identities with the same name", () => {
+  const a = "446008a3-4f52-4306-9d06-b9ff6b7191fd";
+  const b = "ba484dec-0e0a-43f8-918e-d9afe2da86a9";
+  const rows = searchRoster(undefined, [
+    row(a, "Same Name"), row(b, "Same Name"), row("bouty:1", "Same   Name"),
+    row("bouty:2", "Linked alias", { ashbalStudentId: a }), row("bouty:3", "Other Name"),
+  ], () => 0, () => 0.5);
+  assert.deepEqual(rows.map(item => item.choice.studentId), [a, b, "bouty:1", "bouty:3"]);
+  assert.deepEqual(rows.map(item => Boolean(item.choice.ambiguous)), [true, true, true, false]);
+});
