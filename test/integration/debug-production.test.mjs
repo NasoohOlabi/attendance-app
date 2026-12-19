@@ -66,7 +66,8 @@ test("summarizes production by Damascus day and account/course, including undos 
   assert.equal(accountCoursePairs, 3);
   assert.equal(duplicateTargets, 1);
   assert.deepEqual(checkIns, {
-    synced: 1, unchanged: 1, pending: 0, resolving: 0, review: 1, unlinked: 0, problem: 1, unset: 0, unknown: 1,
+    synced: 1, unchanged: 1, pending: 0, resolving: 0, review: 1, unlinked: 0, problem: 1,
+    ineligible: 0, rejected: 0, unset: 0, unknown: 1,
   });
   assert.equal(undos.pending, 1);
   assert.deepEqual(queuedAllDates, { checkIns: 2, undos: 1 });
@@ -74,6 +75,15 @@ test("summarizes production by Damascus day and account/course, including undos 
   checkRedaction(report);
   assert.equal(readFileSync(f.attendance, "utf8"), JSON.stringify(rows));
   assert.equal(readFileSync(f.account, "utf8"), "private-encrypted");
+  writeFileSync(f.attendance, JSON.stringify([
+    ...rows, { ...mark, ashbalSync: "ineligible" },
+    { ...mark, studentId: "private-undo", kind: "absent", ashbalSync: "rejected" },
+  ]));
+  const updated = f.report();
+  assert.equal(updated.production.checkIns.ineligible, 1);
+  assert.equal(updated.production.undos.rejected, 1);
+  assert.match(formatReport(updated), /check course enrollment/);
+  checkRedaction(updated);
   const result = f.cli("--json", "--date", "2026-03-01");
   assert.equal(result.status, 1); // No installed executable in the isolated profile.
   assert.equal(result.stderr, "");
