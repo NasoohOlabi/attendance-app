@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from "react";
 import { Button, Card, Text } from "../ui.tsx";
 import { askConfirm, runAction, useTranslation } from "../state.js";
 import { presentTrace } from "../view.ts";
+import { useAshbalDashboard } from "./DashboardScreen.jsx";
 
 const icons = {
   wait: Fingerprint, down: Fingerprint, listen: Radio, again: RotateCw, retry: RotateCw,
@@ -14,6 +15,8 @@ const syncLabels = {
   pending: "Waiting to sync with Ashbal",
   unlinked: "Link this fingerprint in Fingerprints",
   problem: "Ashbal did not accept this mark",
+  rejected: "Ashbal did not accept this mark",
+  ineligible: "Check course enrollment in Ashbal",
 };
 
 async function undo(person, context) {
@@ -28,13 +31,15 @@ async function undo(person, context) {
   }), "Close the app and open it again, then undo.");
 }
 
-export function Today({ names, context, undoIssue }) {
+export function Today({ names, context, courseId, revision, undoIssue }) {
   const t = useTranslation();
+  const site = useAshbalDashboard(courseId, context, revision);
   const people = (Array.isArray(names) ? names : [])
     .map((item) => typeof item === "string" ? { name: item, studentId: "" } : item)
     .filter((item) => item?.name || item?.studentId)
     .reverse();
   const list = useRef(null);
+  const outstanding = people.filter(person => syncLabels[person.ashbalSync]).length;
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0;
   }, [people[0]?.studentId]);
@@ -43,8 +48,18 @@ export function Today({ names, context, undoIssue }) {
     <Card as="aside" id="today" className="today" aria-label={t("Here today")}>
       <div className="panel-heading">
         <h2 data-hint={people.length > 1 ? "T" : undefined}><Text>Today</Text></h2>
-        <span className="count" id="today-count" dir="ltr">{Array.isArray(names) ? people.length : "–"}</span>
+        {courseId && <span className="today-total"><Text>Ashbal</Text>
+          <strong className="count" id="ashbal-today-count" dir="ltr">{site.todayCount ?? "–"}</strong>
+        </span>}
       </div>
+      <div className="panel-heading today-local">
+        <Text>On this device</Text>
+        <strong id="today-count" dir="ltr">{Array.isArray(names) ? people.length : "–"}</strong>
+      </div>
+      {courseId && site.status === "unavailable" && <p className="detail"><Text>Ashbal total unavailable</Text></p>}
+      {outstanding > 0 && <div className="panel-heading today-outstanding" role="status">
+        <Text>Not synced</Text><strong dir="ltr">{outstanding}</strong>
+      </div>}
       {undoIssue && <p className="detail" role="status"><Text>Ashbal did not accept an undo.</Text></p>}
       {people.length === 0 ? <p id="today-empty" className="empty">
         {t(Array.isArray(names) ? "No one yet" : "Loading attendance")}

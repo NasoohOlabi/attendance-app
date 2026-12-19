@@ -161,7 +161,8 @@ export function AttendanceScreen({ state, coursePicker }) {
             </div>}
           </div>}
         </Card>
-        <Today names={state.present} context={state.ashbal?.attendanceContext} undoIssue={state.ashbalUndoIssue} />
+        <Today key={state.ashbal?.attendanceContext} names={state.present} context={state.ashbal?.attendanceContext}
+          courseId={state.ashbal?.courseId} revision={state.syncRevision} undoIssue={state.ashbalUndoIssue} />
       </div>
     </section>
   );

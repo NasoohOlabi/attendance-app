@@ -165,7 +165,8 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, retryK
 
   async function sendCheckIn(operation) {
     const response = await postAttendance("attendance-checkins", operation);
-    if ([400, 409, 422].includes(response.status)) return "problem";
+    if (response.status === 422 && !operation.undoOf) return "ineligible";
+    if ([400, 409, 422].includes(response.status)) return "rejected";
     if (!response.ok) return;
     const { status } = await response.json();
     if (status === "synced" || status === "unchanged") return status;

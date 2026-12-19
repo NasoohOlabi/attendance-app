@@ -157,8 +157,17 @@ function startCourseSync() {
       const rows = readCourseRoster(await read("attendance-roster", "courseId", courseId, signal), courseId);
       if (!rows) return;
       await exclusive(async () => {
-        if (signal.aborted || switchingEnvironment || context !== attendanceContext ||
-            !hasAshbalSync() || JSON.stringify(rows) === JSON.stringify(currentRoster())) return;
+        if (signal.aborted || switchingEnvironment || context !== attendanceContext || !hasAshbalSync()) return;
+        // A restart may already have the updated roster cached but still have
+        // rejected marks from before enrollment. Only trust a fresh response.
+        if (present.some(person => ["problem", "ineligible"].includes(person.ashbalSync))) {
+          const records = await store.retryEnrolledCheckIns(owner, courseId, rows);
+          if (records) {
+            courseSync?.refresh();
+            await publishAttendance(undefined, records);
+          }
+        }
+        if (JSON.stringify(rows) === JSON.stringify(currentRoster())) return;
         const account = { ...ashbalAccount, rosters: { ...ashbalAccount.rosters, [courseId]: rows } };
         await accountStore.save(account, signal);
         signal.throwIfAborted();
@@ -227,7 +236,7 @@ async function syncCourseOperations(operations, send, store, owner, signal) {
         console.error("Could not save Ashbal sync progress.", error.code || error.name);
         throw error;
       });
-      if (records) await publishAttendance(undefined, records);
+      if (records) await publishAttendance(undefined, records, true);
     });
     checkpoint = performance.now();
   }
@@ -560,10 +569,12 @@ async function loadAshbalDashboard(id, context) {
   if (!sync || !courseId || context !== attendanceContext ||
       courseId !== canonicalAshbalStudentId(ashbalAccount?.courseId)) return { ok: false };
   const days = await sync.loadCourseDashboard(courseId).catch(() => undefined);
-  return days && sync === courseSync && context === attendanceContext ? { ok: true, days } : { ok: false };
+  if (!days || sync !== courseSync || context !== attendanceContext) return { ok: false };
+  const today = outboxDay(new Date());
+  return { ok: true, days, todayCount: days.find(day => day.label === today)?.count ?? 0 };
 }
 
-async function publishAttendance(now, savedRecords) {
+async function publishAttendance(now, savedRecords, syncCompleted = false) {
   const owner = accountOwner;
   const store = attendanceStore;
   const courseId = ashbalAccount?.courseId;
@@ -576,10 +587,11 @@ async function publishAttendance(now, savedRecords) {
   present = summary.present;
   publish({
     ...summary,
+    ...(syncCompleted && { syncRevision: (state.syncRevision ?? 0) + 1 }),
     legacyDashboard: courseId
       ? summarizeAttendance(records.filter(entry => !entry.courseId), owner, now).dashboard : [],
     ashbalUndoIssue: courseRecords.some((entry) =>
-      entry.owner === owner && entry.kind === "absent" && entry.ashbalSync === "problem" && outboxDay(entry.at) === today),
+      entry.owner === owner && entry.kind === "absent" && ["problem", "rejected"].includes(entry.ashbalSync) && outboxDay(entry.at) === today),
   });
   return records;
 }
@@ -606,7 +618,8 @@ async function acceptPresent(student, at = new Date().toISOString()) {
   if (existing && !(checkInStudentId && !["pending", "synced", "unchanged"].includes(existing.ashbalSync))) {
     return { op: "already-present" };
   }
-  await recordAttendance(id, "present", at, student.studentName, {
+  // A retry through the roster can refer to an existing local fingerprint alias.
+  await recordAttendance(existing?.studentId ?? id, "present", at, student.studentName, {
     checkInStudentId, needsAshbalLink: !checkInStudentId,
   }, records);
   return { op: "update" };

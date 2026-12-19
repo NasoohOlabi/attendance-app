@@ -51,6 +51,43 @@ test("recovery respects course, account, Damascus day, pending retries and an un
   assert.deepEqual(await eligible(), []);
 });
 
+test("enrollment recovery replays the original request once and only for today's eligible rejected marks", async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), "attendance-enrollment-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "attendance.json");
+  const store = createAttendanceStore(file);
+  const at = "2026-10-12T21:00:00.000Z";
+  const mark = { owner: "owner", courseId: "course", kind: "present", at, studentId: "bouty:1" };
+  const roster = [{ studentId: "remote", enrolled: true }];
+  const retry = () => store.retryEnrolledCheckIns("owner", "course", roster, new Date(at));
+  for (const [changes, status] of [
+    [{}, "problem"],
+    [{ owner: "other" }, "problem"],
+    [{ courseId: "other" }, "ineligible"],
+    [{ at: "2026-10-12T20:59:59Z" }, "ineligible"],
+    [{ studentId: "other" }, "rejected"],
+    [{ studentId: "undo", kind: "absent" }, "problem"],
+  ]) {
+    await store.mark({ ...mark, ...changes }, { checkInStudentId: "remote" });
+    const owner = changes.owner ?? mark.owner;
+    const [operation] = await store.pendingCheckIns(owner);
+    await store.settleCheckIns(owner, new Map([[operation.id, status]]));
+  }
+  const [original, ...unrelated] = await store.read();
+  await store.retryEnrolledCheckIns("owner", "course", [{ studentId: "remote", enrolled: false }], new Date(at));
+  assert.deepEqual(await store.pendingCheckIns("owner"), []);
+  await retry();
+  await retry();
+  const id = original.ashbalCheckIn.id;
+  assert.deepEqual(await createAttendanceStore(file).pendingCheckIns("owner"), [
+    { id, courseId: "course", studentId: "remote", at, date: "2026-10-13" },
+  ]);
+  await store.settleCheckIns("owner", new Map([[id, "ineligible"]]));
+  await retry();
+  assert.deepEqual(await store.pendingCheckIns("owner"), []);
+  assert.deepEqual((await store.read()).slice(1), unrelated);
+});
+
 test("attendance history counts corrections separately from today's clock times", () => {
   const beforeMidnight = "2026-10-12T20:59:00Z";
   const afterMidnight = "2026-10-12T21:03:00Z";
