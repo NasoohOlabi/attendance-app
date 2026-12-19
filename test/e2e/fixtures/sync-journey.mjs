@@ -34,7 +34,7 @@ export function syncFixture(backlogSize) {
 }
 
 export async function syncJourney(app, roster, { measure = async (_name, action) => action() } = {}) {
-  const { page, electron } = app;
+  let { page, electron } = app;
   const freshStudent = roster.at(-1);
   const count = roster.length;
   const disk = async () => JSON.parse(await readFile(path.join(app.home, "Masjid/v1/config/local-attendance.json"), "utf8"));
@@ -42,12 +42,6 @@ export async function syncJourney(app, roster, { measure = async (_name, action)
   const requests = () => electron.evaluate(() => globalThis.ashbalTestCheckIns);
   const rowKey = (id) => JSON.stringify([courseId, date, id]);
   const otherKey = JSON.stringify([otherCourseId, date, roster[0].id]);
-  const refresh = (flags) => electron.evaluate(({ BrowserWindow }, settings) => {
-    const attempts = globalThis.ashbalTestCheckIns.length;
-    Object.assign(globalThis, settings);
-    BrowserWindow.getAllWindows()[0].emit("focus");
-    return attempts;
-  }, flags);
 
   await electron.evaluate((_electron, { rows, course, other, otherKey }) => {
     globalThis.ashbalTestCourses = [{ id: course, name: "Dawn" }, { id: other, name: "Evening" }];
@@ -70,23 +64,52 @@ export async function syncJourney(app, roster, { measure = async (_name, action)
   expect(queued.map(row => row.studentId).sort()).toEqual(roster.map(row => row.id).sort());
   expect(await backend()).toEqual({ [otherKey]: "unrelated-mark" });
 
-  await refresh({ ashbalTestCheckInsOffline: false, ashbalTestLoseCheckInResponse: true });
+  await page.locator("#settings").click();
+  await expect(page.locator("#ashbal-queued")).toHaveText(String(count));
+  await electron.evaluate(() => {
+    globalThis.ashbalTestCheckInsOffline = false;
+    globalThis.ashbalTestLoseCheckInResponse = true;
+  });
+  await page.locator("#retry-ashbal-sync").click();
   await expect.poll(async () => Object.keys(await backend()).length).toBe(2);
   const committedId = Object.values(await backend()).find(id => id !== "unrelated-mark");
   const first = queued.find(row => row.id === committedId);
   expect(first).toBeDefined();
   expect((await disk()).find(record => record.studentId === first.studentId && record.at === clock).ashbalSync).toBe("pending");
 
-  let attempts;
-  await measure("checkInBacklogRecovery_ms", async () => {
-    attempts = await refresh({ ashbalTestCheckInsOffline: false });
-    await expect.poll(async () => (await app.state()).present.filter(row => ["synced", "unchanged"].includes(row.ashbalSync)).length,
-      { intervals: [20, 50, 100], timeout: 30_000 }).toBe(count);
+  // The fake server lives in Electron. Preserve only its remote state across the restart.
+  const server = await electron.evaluate(() => ({
+    applied: [...globalThis.ashbalTestAppliedCheckIns], attendance: globalThis.ashbalTestAttendance,
+    rosters: globalThis.ashbalTestRosters, students: globalThis.ashbalTestStudents,
+  }));
+  expect(server.applied).toEqual([[committedId, first]]);
+  await app.restart({ ashbalOffline: true });
+  ({ page, electron } = app);
+  await expect(page.locator("#today-count")).toHaveText(String(count));
+  await measure("offlineQueueOpen_ms", async () => {
+    await page.locator("#settings").click();
+    await expect(page.locator("#ashbal-queued")).toHaveText(String(count));
   });
-  expect((await requests()).slice(attempts)).toEqual(queued);
+  expect((await disk()).flatMap(row => row.ashbalQueue || [])).toEqual(queued);
+  expect(await requests()).toEqual([]);
+  await electron.evaluate((_electron, server) => {
+    globalThis.ashbalTestAppliedCheckIns = new Map(server.applied);
+    globalThis.ashbalTestAttendance = server.attendance;
+    globalThis.ashbalTestRosters = server.rosters;
+    globalThis.ashbalTestStudents = server.students;
+    globalThis.ashbalTestOffline = false;
+  }, server);
+  await measure("checkInBacklogRecovery_ms", async () => {
+    await page.keyboard.press("Control+r");
+    await page.waitForFunction(() => document.getElementById("ashbal-queued")?.innerText === "0", null, { timeout: 30_000 });
+  });
+  await expect(page.locator("#retry-ashbal-sync")).toBeDisabled();
+  expect((await app.state()).present.filter(row => ["synced", "unchanged"].includes(row.ashbalSync))).toHaveLength(count);
+  expect(await requests()).toEqual(queued);
   expect(await backend()).toEqual({ [otherKey]: "unrelated-mark", ...Object.fromEntries(queued.map(row => [rowKey(row.studentId), row.id])) });
   expect((await disk()).flatMap(row => row.ashbalQueue || [])).toEqual([]);
 
+  await page.locator("#cancel").click();
   const target = page.locator("#today-list li").filter({ has: page.getByText(freshStudent.name, { exact: true }) });
   await target.getByRole("button", { name: "Undo" }).click();
   await measure("onlineUndo_ms", async () => {
@@ -139,8 +162,9 @@ export async function syncJourney(app, roster, { measure = async (_name, action)
   await expect.poll(async () => (await backend())[rowKey(studentId)]).toMatch(/^[0-9a-f-]{36}$/);
   await expect.poll(async () => (await disk()).find(row => row.studentId === studentId)?.ashbalSync).toBe("synced");
 
-  await app.restart();
+  await app.restart({ ashbalOffline: false });
   await expect(app.page.locator("#today-count")).toHaveText(String(count));
+  await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalHasRetryKey)).toBe(true);
   expect(await app.electron.evaluate(() => globalThis.ashbalTestCheckIns)).toEqual([]);
   expect((await disk()).flatMap(row => row.ashbalQueue || [])).toEqual([]);
 }

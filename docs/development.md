@@ -52,7 +52,7 @@ Hold Ctrl briefly to reveal available keys. Release Ctrl to hide them. A quick c
 | Z | Ask to undo the latest check-in for this course. In a text field this keeps its normal text undo behavior. |
 | M, Enter | Add more scans or finish collecting samples. |
 | D | Open the confirmation to discard pending scans, including while collecting more samples. |
-| R | Retry an unavailable dashboard. |
+| R | Retry an unavailable dashboard or retry queued Ashbal changes in Settings. |
 | L, B, S | Sign in or reconnect, browse for the scanner program, or save settings. |
 
 Use Tab and Shift+Tab to move through controls. Enter runs a name search on Attendance. Use ↓ and ↑ to move between the search field and student choices, then Enter to choose. Escape dismisses confirmations and backs out of Settings, Dashboard, Fingerprints, or the attendance search.

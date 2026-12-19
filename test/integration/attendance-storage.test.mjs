@@ -156,6 +156,35 @@ test("new course marks keep their Ashbal operation through a retry and undo", as
   }
 });
 
+test("serialized settlement preserves offline undo and re-mark across restarts and owners", async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), "attendance-restart-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "attendance.json");
+  const open = () => createAttendanceStore(file);
+  const mark = { owner: "one", courseId: "course", studentId: "local", kind: "present", at: "2026-12-10T10:00:00Z" };
+  await open().mark(mark, { checkInStudentId: "remote" });
+  await open().mark({ ...mark, owner: "two" }, { checkInStudentId: "remote" });
+  const [first] = await open().pendingCheckIns("one");
+  const [foreign] = await open().pendingCheckIns("two");
+  await open().mark({ ...mark, kind: "absent", at: "2026-12-10T10:01:00Z" }, { undoCheckIn: true });
+  const [, undo] = await open().pendingCheckIns("one");
+  assert.equal(undo.undoOf, first.id);
+  await open().settleCheckIns("one", new Map([[first.id, "synced"], [foreign.id, "synced"]]));
+  assert.deepEqual(await open().pendingCheckIns("one"), [undo]);
+  assert.deepEqual(await open().pendingCheckIns("two"), [foreign]);
+  await open().mark({ ...mark, at: "2026-12-10T10:02:00Z" }, { checkInStudentId: "remote" });
+  const [queuedUndo, again] = await open().pendingCheckIns("one");
+  assert.deepEqual(queuedUndo, undo);
+  assert.notEqual(again.id, first.id);
+  await open().settleCheckIns("one", new Map([[undo.id, "synced"]]));
+  assert.deepEqual(await open().pendingCheckIns("one"), [again]);
+  assert.deepEqual(await open().pendingCheckIns("two"), [foreign]);
+  await open().settleCheckIns("one", new Map([[again.id, "synced"]]));
+  assert.deepEqual(await open().pendingCheckIns("one"), []);
+  assert.deepEqual(await open().pendingCheckIns("two"), [foreign]);
+  assert.equal((await open().read()).find(row => row.owner === "one").kind, "present");
+});
+
 test("an acknowledged check-in survives a transient Windows sharing lock", {
   skip: process.platform !== "win32", timeout: 10_000,
 }, async (t) => {

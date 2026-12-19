@@ -57,6 +57,8 @@ Recording attendance requires an Ashbal course. The app keeps the selected cours
 
 **Today** shows Ashbal's present total for the selected course and the local list for this device. The totals can differ when another station records attendance, staff correct marks or a local check-in needs attention. A dash means the server total is unavailable or still loading. **Not synced** counts local check-ins awaiting upload, review or correction.
 
+Open **Settings → Ashbal account** to see queued changes for your account across all courses and dates. A check-in followed by an offline undo counts as two changes, even when Today is empty. Select **Retry sync** or press **Ctrl+R** in Settings to try again immediately. Automatic retries continue while the app is open. An empty queue can still leave rejected marks or unlinked fingerprints to review in Today. See the queue in [English](docs/attendance/offline-queue-en.png) or [Arabic](docs/attendance/offline-queue-ar.png).
+
 If a row says **Check course enrollment in Ashbal**, open course attendance in Ashbal with Ctrl+O and check the student's membership. Use **Enroll and mark Present** only if appropriate. When the refreshed roster confirms enrollment, the desktop retries today's rejected check-in once with its original ID and time. The desktop cannot undo a mark created on the website.
 
 See the Today panel with sample data in [English](docs/attendance/today-en.png) or [Arabic](docs/attendance/today-ar.png).
@@ -67,7 +69,7 @@ Matched students show their WhatsApp number and available roster details from As
 
 Select the matched student's name to open their Ashbal information in your default browser. The button next to the course selector opens that course's attendance.
 
-The Dashboard reads attendance totals from Ashbal for the selected course. **Reports in Ashbal** opens that course's Summary with the website's exports. **Local attendance** shows the selected course's records on this device. **Before course sync** shows older records without a course when available. Neither history view changes where scans are recorded.
+The Dashboard reads attendance totals from Ashbal for the selected course. It refreshes when queued changes reach Ashbal, when the connection resumes, and when Ashbal reports a workspace change. **Reports in Ashbal** opens that course's Summary with the website's exports. **Local attendance** shows the selected course's records on this device. **Before course sync** shows older records without a course when available. Neither history view changes where scans are recorded.
 
 **Fingerprints** shows scanner photos from new enrollments. Click a thumbnail to view the saved photos. Earlier templates without a photo show an illustrated tile. Photos stay in the local fingerprint folder. Deleting a student's fingerprints or clearing all fingerprints removes the corresponding photos. Existing Sheets backup rows are retained.
 

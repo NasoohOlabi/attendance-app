@@ -4,6 +4,28 @@ import { test, expect } from "./fixtures/app.mjs";
 
 test.use({ fixtureOptions: { signedIn: false } });
 
+test("offline namesakes without a course snapshot cannot be selected by name", async ({ app }) => {
+  const name = "Same Name";
+  await app.seedPrint("446008a3-4f52-4306-9d06-b9ff6b7191fd", name);
+  await app.seedPrint("ba484dec-0e0a-43f8-918e-d9afe2da86a9", name);
+  await app.page.locator("#settings").click();
+  await app.page.locator("#sign-in-ashbal").click();
+  await expect(app.page.locator("#ashbal-sync-enabled")).toBeVisible();
+  await app.restart({ ashbalOffline: true });
+  const { page } = app;
+  await page.locator("#manual-search").fill(name);
+  await expect(page.locator("#manual-list button:disabled")).toHaveCount(2);
+  await page.locator("#manual-search").press("Enter");
+  await expect(page.locator("#confirm")).toHaveCount(0);
+  app.enqueue({ template: "offline-namesake" });
+  await page.locator("#search").fill(name);
+  await expect(page.locator("#list button:disabled")).toHaveCount(2);
+  await page.locator("#search").press("Enter");
+  await expect(page.locator("#pending")).toBeVisible();
+  expect((await app.index()).pending).toBeTruthy();
+  expect((await app.state()).present).toEqual([]);
+});
+
 test("offline attendance and enrollment share the course roster and distinguish namesakes", async ({ app }, testInfo) => {
   const name = "شادي مثال";
   const first = "446008a3-4f52-4306-9d06-b9ff6b7191fd";

@@ -6,7 +6,7 @@ import { createWorkspaceRefresh, startWorkspaceRepair } from "./.generated/works
 
 const TOKEN_MARGIN_MS = 15_000;
 
-export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, retryKey, fetch, saveRefreshToken, updateCourses, endAccess, syncCheckIns, refreshRoster, connect = io }) {
+export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, retryKey, fetch, saveRefreshToken, updateCourses, endAccess, syncCheckIns, refreshRoster, refreshDashboard, connect = io }) {
   const stopped = new AbortController();
   let accessToken;
   let pendingGrant;
@@ -15,12 +15,14 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, retryK
   let expiresAt = 0;
   let socket;
   const courses = createWorkspaceRefresh(read);
+  const dashboard = createWorkspaceRefresh(() => refreshDashboard?.());
   const roster = createWorkspaceRefresh(() => refreshRoster?.(readCourseResource, stopped.signal));
   const repair = startWorkspaceRepair(() => socket?.connected, refresh);
 
   function stop() {
     stopped.abort();
     courses.stop();
+    dashboard.stop();
     roster.stop();
     repair.stop();
     socket?.removeAllListeners().disconnect();
@@ -134,8 +136,13 @@ export function syncAshbalCourses({ issuer = ASHBAL_ISSUER, refreshToken, retryK
         auth: { token: accessToken },
         extraHeaders: { Authorization: `Bearer ${accessToken}` },
       });
-      socket.on("workspace:changed", refresh);
-      socket.on("connect", refresh);
+      // Another station can change totals without changing the course list or roster.
+      const workspaceChanged = () => {
+        dashboard.schedule();
+        refresh();
+      };
+      socket.on("workspace:changed", workspaceChanged);
+      socket.on("connect", workspaceChanged);
       socket.on("disconnect", (reason) => {
         if (reason === "io server disconnect") refresh();
       });

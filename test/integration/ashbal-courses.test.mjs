@@ -21,6 +21,7 @@ test("Ashbal refresh persists the rotated grant and coalesces live course change
   const socket = new CourseSocket();
   const events = new EventEmitter();
   const reads = [];
+  let dashboardRefreshes = 0;
   let grant;
   let hold;
   let courses = first;
@@ -43,6 +44,7 @@ test("Ashbal refresh persists the rotated grant and coalesces live course change
     },
     saveRefreshToken: (value) => { grant = value; },
     updateCourses: (value) => events.emit("update", value),
+    refreshDashboard: () => { dashboardRefreshes++; },
     endAccess: () => assert.fail("Access should still be valid"),
     connect: (url, options) => {
       assert.equal(new URL(url).pathname, "/");
@@ -54,13 +56,15 @@ test("Ashbal refresh persists the rotated grant and coalesces live course change
   t.after(() => sync.stop());
   assert.deepEqual(await once(events, "update"), [first]);
   assert.deepEqual(await once(events, "update"), [first]); // Reconcile on socket connect.
+  assert.equal(dashboardRefreshes, 1);
 
   const paused = Promise.withResolvers();
   hold = paused.promise;
   const read = once(events, "read");
-  socket.emit("workspace:changed");
+  socket.emit("workspace:changed", "ledger");
   socket.emit("workspace:changed");
   assert.deepEqual(await read, [3]);
+  assert.equal(dashboardRefreshes, 2);
   courses = second;
   socket.emit("workspace:changed");
   socket.emit("workspace:changed");
@@ -264,4 +268,59 @@ test("parallel profile requests share a refresh and wait for its saved grant", a
   assert.deepEqual(profiles, ["student-a", "student-b"]);
   assert.equal(a.phone, "+1 202 555 0146");
   assert.deepEqual(b, a);
+});
+
+test("a failed grant save retries the same successor without another exchange", { timeout: 2000 }, async t => {
+  const events = new EventEmitter();
+  let exchanges = 0;
+  let saves = 0;
+  const sync = syncAshbalCourses({
+    refreshToken: "original", retryKey: "a".repeat(43),
+    fetch: async url => {
+      if (url.endsWith("/token")) {
+        exchanges++;
+        return Response.json({ access_token: "access", refresh_token: "successor", expires_in: 300 });
+      }
+      return Response.json({ courses: first });
+    },
+    saveRefreshToken: token => {
+      assert.equal(token, "successor");
+      if (++saves === 1) { events.emit("failed"); throw new Error("Temporary storage failure"); }
+    },
+    updateCourses: () => events.emit("updated"),
+    endAccess: () => assert.fail("Grant must remain valid"),
+    connect: () => new CourseSocket(),
+  });
+  t.after(() => sync.stop());
+  await once(events, "failed");
+  sync.refresh();
+  await once(events, "updated");
+  assert.equal(exchanges, 1);
+  assert.equal(saves, 2);
+});
+
+test("stopping while a rotated grant is being saved prevents resumed sync", { timeout: 2000 }, async t => {
+  const saving = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let resourceRequests = 0;
+  const sync = syncAshbalCourses({
+    refreshToken: "original",
+    fetch: async url => {
+      if (url.endsWith("/token")) return Response.json({ access_token: "access", refresh_token: "successor", expires_in: 300 });
+      resourceRequests++;
+      return Response.json({ courses: first });
+    },
+    saveRefreshToken: () => { saving.resolve(); return release.promise; },
+    updateCourses: () => assert.fail("Stopped sync must not update courses"),
+    endAccess: () => assert.fail("Grant must remain valid"),
+    connect: () => assert.fail("Stopped sync must not connect"),
+  });
+  t.after(() => sync.stop());
+  const profile = sync.loadStudentProfile("student", new AbortController().signal);
+  await saving.promise;
+  sync.stop();
+  release.resolve();
+  await assert.rejects(profile, { name: "AbortError" });
+  sync.refresh();
+  assert.equal(resourceRequests, 0);
 });

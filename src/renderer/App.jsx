@@ -182,6 +182,7 @@ function App() {
           </p>}
         {screen === "ready" && <AttendanceScreen state={state} coursePicker={coursePicker} />}
         {screen === "dashboard" && <DashboardScreen key={state.ashbal?.attendanceContext}
+          revision={state.syncRevision}
           localDays={history === "legacy" ? state.legacyDashboard : state.dashboard}
           courseId={history === null ? state.ashbal?.courseId : undefined} context={state.ashbal?.attendanceContext}
           onClose={() => setDashboard(false)} />}

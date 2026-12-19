@@ -75,6 +75,33 @@ test("course dashboards show Ashbal totals and open the selected course reports"
   expect((await page.evaluate(() => window.attendance.selectAshbalCourse(""))).ok).toBe(false);
 });
 
+test("the open dashboard refreshes when an offline check-in reaches Ashbal", async ({ app }) => {
+  const { page, electron } = app;
+  const courseId = "acedf504-8b5a-4546-b683-9e2955a4decd";
+  await app.seedPrint(deviceAshbalStudent.id, deviceAshbalStudent.name);
+  await electron.evaluate((_electron, id) => {
+    globalThis.ashbalTestCourses = [{ id, name: "Dawn" }];
+    globalThis.ashbalTestAttendance = {};
+    globalThis.ashbalTestCheckInsOffline = true;
+  }, courseId);
+  await page.locator("#settings").click();
+  await page.locator("#sign-in-ashbal").click();
+  await expect(page.locator("#ashbal-sync-enabled")).toBeVisible();
+  await page.locator("#cancel").click();
+  await page.locator("#manual-search").fill(deviceAshbalStudent.name);
+  await page.locator("#manual-list button").filter({ hasText: deviceAshbalStudent.name }).click();
+  await page.locator("#confirm-ok").click();
+  await expect(page.locator("#today-count")).toHaveText("1");
+  await page.locator("#dashboard").click();
+  await expect(page.locator("#trend-empty")).toHaveText("No attendance history yet.");
+  await electron.evaluate(({ BrowserWindow }) => {
+    globalThis.ashbalTestCheckInsOffline = false;
+    BrowserWindow.getAllWindows()[0].emit("focus");
+  });
+  await expect(page.locator("#trend .trend-value strong")).toHaveText("1");
+  expect((await app.state()).pendingAshbalChanges).toBe(0);
+});
+
 test("today separates local marks from Ashbal and replays a rejected mark after enrollment", async ({ app }, testInfo) => {
   const { page, electron } = app;
   const course = "acedf504-8b5a-4546-b683-9e2955a4decd";
@@ -319,6 +346,58 @@ test("a new fingerprint check-in syncs to Ashbal after restart and undo targets 
   await expect.poll(async () => (await requests()).at(-1)?.undoOf).toBe(submitted.id);
 });
 
+test("Settings retries an offline check-in and undo from another course after restart", async ({ app }, testInfo) => {
+  const { id, name } = deviceAshbalStudent;
+  await app.seedPrint(id, name);
+  await app.electron.evaluate(() => { globalThis.ashbalTestCheckInsOffline = true; });
+  let page = app.page;
+  await page.locator("#settings").click();
+  await page.locator("#sign-in-ashbal").click();
+  await expect(page.locator("#ashbal-sync-enabled")).toBeVisible();
+  await page.locator("#cancel").click();
+  await page.locator("#manual-search").fill(name);
+  await page.locator("#manual-list button").filter({ hasText: name }).click();
+  await page.locator("#confirm-ok").click();
+  await page.locator(".today-undo").click();
+  await page.locator("#confirm-ok").click();
+  await expect(page.locator("#today-count")).toHaveText("0");
+  await page.locator("#ashbal-course").selectOption("evening");
+  await expect.poll(async () => (await app.state()).ashbal.courseId).toBe("evening");
+  await app.restart({ ashbalOffline: true });
+  page = app.page;
+  const disk = async () => JSON.parse(await readFile(path.join(app.home, "Masjid/v1/config/local-attendance.json"), "utf8"));
+  const [record] = await disk();
+  expect(record).toMatchObject({ kind: "absent", courseId: "dawn", studentId: id });
+  const [mark, undo] = record.ashbalQueue;
+  expect(undo.undoOf).toBe(mark.id);
+  await expect(page.locator("#ashbal-course")).toHaveValue("evening");
+  await page.locator("#settings").click();
+  await app.electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 680));
+  const retry = page.locator("#retry-ashbal-sync");
+  for (const lang of ["en", "ar"]) {
+    await page.locator("#settings-language").selectOption(lang);
+    await expect(retry).toHaveAccessibleName(lang === "ar" ? "إعادة محاولة المزامنة" : "Retry sync");
+    await expect(page.locator("#ashbal-queued")).toHaveText("2");
+    await retry.focus();
+    await expect(retry).toBeInViewport({ ratio: 1 });
+    await page.locator("#ashbal-fields").screenshot({ path: testInfo.outputPath(`offline-queue-${lang}.png`), animations: "disabled" });
+  }
+  const stale = await page.evaluate(() => window.attendance.retryAshbalSync(-1));
+  expect(stale.ok).toBe(false);
+  await retry.click();
+  await expect(page.getByText("طُلبت إعادة المزامنة. سيواصل التطبيق المحاولة تلقائيًا.")).toBeVisible();
+  await expect(page.locator("#ashbal-queued")).toHaveText("2");
+  expect((await disk())[0].ashbalQueue).toEqual([mark, undo]);
+  await app.electron.evaluate(() => { globalThis.ashbalTestOffline = false; });
+  await page.keyboard.press("Control+r");
+  await expect(page.locator("#ashbal-queued")).toHaveText("0");
+  await expect(retry).toBeDisabled();
+  await expect(page.getByText("طُلبت إعادة المزامنة. سيواصل التطبيق المحاولة تلقائيًا.")).toHaveCount(0);
+  expect(await app.electron.evaluate(() => globalThis.ashbalTestCheckIns)).toEqual([mark, undo]);
+  expect((await disk())[0]).toMatchObject({ kind: "absent", ashbalSync: "synced" });
+  expect((await disk())[0].ashbalQueue).toBeUndefined();
+});
+
 test("Ashbal sign-in shows restart guidance when the main process lacks the handler", async ({ app }) => {
   await app.electron.evaluate(({ ipcMain }) => ipcMain.removeHandler("signInAshbal"));
   await app.page.locator("#settings").click();
@@ -345,7 +424,9 @@ test("one Ashbal sign-in validates the callback and encrypts the combined sync g
   const { ashbal } = await app.state();
   expect(ashbal).toMatchObject({ name: "Ashbal Example", signingIn: false, message: "", syncEnabled: true, courseId: "dawn" });
   expect(JSON.stringify(ashbal)).not.toContain("synthetic-course-grant");
-  await expect(page.locator("#ashbal-fields button:visible")).toHaveText(["Sign out"]);
+  await expect(page.locator("#ashbal-fields button:visible")).toHaveText(["Sign out", "Retry sync"]);
+  await expect(page.locator("#ashbal-queued")).toHaveText("0");
+  await expect(page.locator("#retry-ashbal-sync")).toBeDisabled();
 
   const file = path.join(app.home, "Masjid/v1/config/ashbal-account.enc");
   const encrypted = await readFile(file);
@@ -374,6 +455,7 @@ test("one Ashbal sign-in validates the callback and encrypts the combined sync g
   await app.page.locator("#sign-out-ashbal").click();
   await expect.poll(() => app.electron.evaluate(() => globalThis.ashbalRevoked)).toBe(true);
   await expect(app.page.locator("#ashbal-status")).toHaveText("Signed out of Ashbal");
+  await expect(app.page.locator("#ashbal-queued")).toHaveCount(0);
   await expect(access(file)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
