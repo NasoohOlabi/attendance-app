@@ -8,7 +8,7 @@ import { appLogFile } from "../src/log.mjs";
 
 const usage = "Usage: node scripts/debug-production.mjs [--date YYYY-MM-DD] [--json]";
 const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Damascus", year: "numeric", month: "2-digit", day: "2-digit" });
-const statuses = ["synced", "unchanged", "pending", "resolving", "review", "unlinked", "problem"];
+const statuses = ["synced", "unchanged", "pending", "resolving", "review", "unlinked", "problem", "ineligible", "rejected"];
 
 function inspect(read) {
   try {
@@ -160,6 +160,8 @@ export function formatReport(report) {
       `  Queued across all dates: ${formatCounts(queuedAllDates)}`,
     );
     if (checkIns.problem || undos.problem) lines.push("  problem = rejected by Ashbal. Specific reason unavailable.");
+    if (checkIns.ineligible) lines.push("  ineligible = check course enrollment and student eligibility in Ashbal.");
+    if (checkIns.rejected || undos.rejected) lines.push("  rejected = Ashbal rejected the request. No automatic replay.");
   }
   const { state, truncated, ...counts } = logToday;
   lines.push(`Today's log${truncated ? " (tail)" : ""}: ${state === "ok" ? `ok  ${formatCounts(counts)}` : state}`);

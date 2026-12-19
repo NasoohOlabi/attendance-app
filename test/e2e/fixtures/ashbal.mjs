@@ -140,6 +140,7 @@ export function mockAshbal(net, shell) {
       assert.equal(options.credentials, "omit");
       const request = JSON.parse(options.body);
       globalThis.ashbalTestCheckIns.push(request);
+      if (globalThis.ashbalTestIneligible === request.studentId) return new Response(null, { status: 422 });
       if (globalThis.ashbalTestCheckInsOffline) return new Response(null, { status: 503 });
       const attendance = globalThis.ashbalTestAttendance;
       if (attendance) {

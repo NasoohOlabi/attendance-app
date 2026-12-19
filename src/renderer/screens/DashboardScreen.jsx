@@ -3,7 +3,7 @@ import { ExternalLink } from "lucide-react";
 import { Button, Card, PageHeading, Text } from "../ui.tsx";
 import { runAction } from "../state.js";
 
-export function DashboardScreen({ localDays = [], courseId, context, onClose }) {
+export function useAshbalDashboard(courseId, context, revision) {
   const [site, setSite] = useState({ status: "loading", days: [] });
   const [attempt, setAttempt] = useState(0);
 
@@ -17,21 +17,32 @@ export function DashboardScreen({ localDays = [], courseId, context, onClose }) 
       try {
         const result = await window.attendance.loadAshbalDashboard(courseId, context).catch(() => null);
         if (active) setSite((current) => result?.ok
-          ? { status: "ready", days: result.days }
+          ? { status: "ready", days: result.days, todayCount: result.todayCount }
           : { status: "unavailable", days: current.days });
       } finally {
         reading = false;
       }
     }
-    void refresh();
+    const initial = setTimeout(refresh, 100);
     const timer = setInterval(refresh, 30_000);
     window.addEventListener("focus", refresh);
     return () => {
       active = false;
+      clearTimeout(initial);
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, [courseId, context, attempt]);
+  }, [courseId, context, attempt, revision]);
+
+  function retry() {
+    setSite((current) => ({ ...current, status: "loading" }));
+    setAttempt((value) => value + 1);
+  }
+  return { ...site, retry };
+}
+
+export function DashboardScreen({ localDays = [], courseId, context, onClose }) {
+  const site = useAshbalDashboard(courseId, context);
 
   const days = courseId ? site.days : localDays;
   const unavailable = courseId && site.status === "unavailable";
@@ -50,10 +61,7 @@ export function DashboardScreen({ localDays = [], courseId, context, onClose }) 
         </div>} />
       {unavailable && <div className="actions">
         {days.length > 0 && <p className="detail" role="status"><Text>Showing the last Ashbal totals.</Text></p>}
-        <Button id="reload-ashbal-dashboard" shortcut="R" onClick={() => {
-          setSite((current) => ({ ...current, status: "loading" }));
-          setAttempt((current) => current + 1);
-        }}><Text>Try again</Text></Button>
+        <Button id="reload-ashbal-dashboard" shortcut="R" onClick={site.retry}><Text>Try again</Text></Button>
       </div>}
       <Card className="trend-frame">
         {days.length > 0 ? <div id="trend" className={days.length === 1 ? "trend trend-single" : "trend"}>

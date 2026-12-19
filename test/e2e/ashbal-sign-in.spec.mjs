@@ -36,7 +36,7 @@ test("course dashboards show Ashbal totals and open the selected course reports"
   await page.locator("#manual-list").getByRole("button", { name: "Website Student", exact: true }).click();
   await page.locator("#confirm-ok").click();
   await expect(page.locator("#today-count")).toHaveText("1");
-  expect(await app.electron.evaluate(() => globalThis.ashbalTestDashboardRequests)).toEqual([]);
+  await expect(page.locator("#ashbal-today-count")).toHaveText("17");
   await page.locator("#dashboard").click();
   const values = page.locator("#trend .trend-value strong");
   await expect(values).toHaveText(["8", "17"]);
@@ -70,8 +70,54 @@ test("course dashboards show Ashbal totals and open the selected course reports"
   await expect(values).toHaveCount(0);
   await page.locator("#dashboard-close").click();
   await expect(page.locator("#ashbal-course")).toHaveValue(evening);
+  await expect(page.locator("#ashbal-today-count")).toHaveText("0");
   await expect(page.locator('#ashbal-course option[value=""]')).toHaveCount(0);
   expect((await page.evaluate(() => window.attendance.selectAshbalCourse(""))).ok).toBe(false);
+});
+
+test("today separates local marks from Ashbal and replays a rejected mark after enrollment", async ({ app }, testInfo) => {
+  const { page, electron } = app;
+  const course = "acedf504-8b5a-4546-b683-9e2955a4decd";
+  await electron.evaluate((_electron, { course, student }) => {
+    globalThis.ashbalTestCourses = [{ id: course, name: "Dawn" }];
+    globalThis.ashbalTestRosters = { [course]: [{ ...student, enrolled: false }] };
+    globalThis.ashbalTestIneligible = student.id;
+    globalThis.ashbalTestDashboardDays = { [course]: [{ date: "2026-10-12", count: 40 }] };
+  }, { course, student: deviceAshbalStudent });
+  await page.locator("#settings").click();
+  await page.locator("#sign-in-ashbal").click();
+  await expect.poll(async () => (await app.state()).ashbal.rosterRevision).toBeGreaterThan(0);
+  await page.locator("#cancel").click();
+  await page.locator("#manual-search").fill(deviceAshbalStudent.name);
+  await page.locator("#manual-list button").click();
+  await page.locator("#confirm-ok").click();
+  await expect(page.locator(".today-sync")).toHaveText("Check course enrollment in Ashbal");
+  await expect(page.locator("#today-count")).toHaveText("1");
+  await expect(page.locator("#ashbal-today-count")).toHaveText("40");
+  await expect(page.locator(".today-outstanding strong")).toHaveText("1");
+  await page.screenshot({ path: testInfo.outputPath("today-en.png") });
+  await page.locator("#settings").click();
+  await page.locator("#settings-language").selectOption("ar");
+  await page.locator("#cancel").click();
+  await expect(page.locator(".today-sync")).toHaveText("تحقق من التسجيل في الدورة في أشبال");
+  await expect(page.locator("#ashbal-today-count")).toHaveText("40");
+  await page.screenshot({ path: testInfo.outputPath("today-ar.png") });
+  await electron.evaluate(({ BrowserWindow }, course) => {
+    globalThis.ashbalTestRosters[course][0].enrolled = true;
+    globalThis.ashbalTestIneligible = undefined;
+    globalThis.ashbalTestExistingMark = globalThis.ashbalTestRosters[course][0].id;
+    globalThis.ashbalTestDashboardDays[course][0].count = 41;
+    BrowserWindow.getAllWindows()[0].emit("focus");
+  }, course);
+  await expectSettled(app, "unchanged");
+  await expect(page.locator("#ashbal-today-count")).toHaveText("41");
+  await expect(page.locator(".today-outstanding")).toHaveCount(0);
+  const requests = await electron.evaluate(() => globalThis.ashbalTestCheckIns);
+  expect(requests).toEqual([requests[0], requests[0]]);
+  await electron.evaluate((_electron, id) => { globalThis.ashbalTestUnavailableCourse = id; }, course);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.locator("#ashbal-today-count")).toHaveText("–");
+  await expect(page.locator("#today-count")).toHaveText("1");
 });
 
 test("the matched student card shows the authorized WhatsApp number and roster details", async ({ app }, testInfo) => {

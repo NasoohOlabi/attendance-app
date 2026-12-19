@@ -89,9 +89,9 @@ export function attendancePriors(records, owner, courseId, now = new Date()) {
   };
 }
 
-function enqueue(record, studentId, undoOf) {
+function enqueue(record, studentId, undoOf, id = randomUUID()) {
   const operation = {
-    id: randomUUID(), courseId: record.courseId, studentId,
+    id, courseId: record.courseId, studentId,
     date: outboxDay(record.at).split("/").reverse().join("-"), at: record.at,
     ...(undoOf && { undoOf }),
   };
@@ -160,6 +160,26 @@ export function createAttendanceStore(file) {
       else row.ashbalSync = "review";
       await atomicWrite(file, JSON.stringify(records));
       return true;
+    },
+    async retryEnrolledCheckIns(owner, courseId, roster, now = new Date()) {
+      // Older versions collapsed all rejections into "problem". Give these
+      // and new eligibility failures one replay after a fresh enrollment check.
+      const today = outboxDay(now);
+      const enrolled = new Set(roster.filter(row => row.enrolled).map(row => row.studentId));
+      const records = await read();
+      let changed = false;
+      for (const row of records) {
+        const checkIn = row.ashbalCheckIn;
+        if (row.owner !== owner || row.courseId !== courseId || row.kind !== "present" ||
+            !["problem", "ineligible"].includes(row.ashbalSync) || row.ashbalQueue?.length ||
+            !checkIn?.id || checkIn.retried || !enrolled.has(checkIn.studentId) || outboxDay(row.at) !== today) continue;
+        enqueue(row, checkIn.studentId, undefined, checkIn.id);
+        row.ashbalCheckIn.retried = true;
+        changed = true;
+      }
+      if (!changed) return;
+      await atomicWrite(file, JSON.stringify(records));
+      return records;
     },
     async pendingCheckIns(owner) {
       return (await read()).filter((entry) => entry.owner === owner).flatMap((entry) => entry.ashbalQueue || []);
