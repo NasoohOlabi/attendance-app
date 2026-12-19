@@ -75,6 +75,33 @@ test("course dashboards show Ashbal totals and open the selected course reports"
   expect((await page.evaluate(() => window.attendance.selectAshbalCourse(""))).ok).toBe(false);
 });
 
+test("the open dashboard refreshes when an offline check-in reaches Ashbal", async ({ app }) => {
+  const { page, electron } = app;
+  const courseId = "acedf504-8b5a-4546-b683-9e2955a4decd";
+  await app.seedPrint(deviceAshbalStudent.id, deviceAshbalStudent.name);
+  await electron.evaluate((_electron, id) => {
+    globalThis.ashbalTestCourses = [{ id, name: "Dawn" }];
+    globalThis.ashbalTestAttendance = {};
+    globalThis.ashbalTestCheckInsOffline = true;
+  }, courseId);
+  await page.locator("#settings").click();
+  await page.locator("#sign-in-ashbal").click();
+  await expect(page.locator("#ashbal-sync-enabled")).toBeVisible();
+  await page.locator("#cancel").click();
+  await page.locator("#manual-search").fill(deviceAshbalStudent.name);
+  await page.locator("#manual-list button").filter({ hasText: deviceAshbalStudent.name }).click();
+  await page.locator("#confirm-ok").click();
+  await expect(page.locator("#today-count")).toHaveText("1");
+  await page.locator("#dashboard").click();
+  await expect(page.locator("#trend-empty")).toHaveText("No attendance history yet.");
+  await electron.evaluate(({ BrowserWindow }) => {
+    globalThis.ashbalTestCheckInsOffline = false;
+    BrowserWindow.getAllWindows()[0].emit("focus");
+  });
+  await expect(page.locator("#trend .trend-value strong")).toHaveText("1");
+  expect((await app.state()).pendingAshbalChanges).toBe(0);
+});
+
 test("today separates local marks from Ashbal and replays a rejected mark after enrollment", async ({ app }, testInfo) => {
   const { page, electron } = app;
   const course = "acedf504-8b5a-4546-b683-9e2955a4decd";

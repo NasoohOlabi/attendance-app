@@ -150,6 +150,7 @@ function startCourseSync() {
     refreshToken: ashbalAccount.courseRefreshToken,
     retryKey: ashbalAccount.courseRetryKey,
     fetch: (url, options) => net.fetch(url, options),
+    refreshDashboard: () => publish({ syncRevision: (state.syncRevision ?? 0) + 1 }),
     refreshRoster: async (read, signal) => {
       const courseId = ashbalAccount?.courseId;
       const context = attendanceContext;

@@ -41,8 +41,8 @@ export function useAshbalDashboard(courseId, context, revision) {
   return { ...site, retry };
 }
 
-export function DashboardScreen({ localDays = [], courseId, context, onClose }) {
-  const site = useAshbalDashboard(courseId, context);
+export function DashboardScreen({ localDays = [], courseId, context, revision, onClose }) {
+  const site = useAshbalDashboard(courseId, context, revision);
 
   const days = courseId ? site.days : localDays;
   const unavailable = courseId && site.status === "unavailable";

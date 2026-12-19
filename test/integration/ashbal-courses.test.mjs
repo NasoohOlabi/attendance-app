@@ -21,6 +21,7 @@ test("Ashbal refresh persists the rotated grant and coalesces live course change
   const socket = new CourseSocket();
   const events = new EventEmitter();
   const reads = [];
+  let dashboardRefreshes = 0;
   let grant;
   let hold;
   let courses = first;
@@ -43,6 +44,7 @@ test("Ashbal refresh persists the rotated grant and coalesces live course change
     },
     saveRefreshToken: (value) => { grant = value; },
     updateCourses: (value) => events.emit("update", value),
+    refreshDashboard: () => { dashboardRefreshes++; },
     endAccess: () => assert.fail("Access should still be valid"),
     connect: (url, options) => {
       assert.equal(new URL(url).pathname, "/");
@@ -54,13 +56,15 @@ test("Ashbal refresh persists the rotated grant and coalesces live course change
   t.after(() => sync.stop());
   assert.deepEqual(await once(events, "update"), [first]);
   assert.deepEqual(await once(events, "update"), [first]); // Reconcile on socket connect.
+  assert.equal(dashboardRefreshes, 1);
 
   const paused = Promise.withResolvers();
   hold = paused.promise;
   const read = once(events, "read");
-  socket.emit("workspace:changed");
+  socket.emit("workspace:changed", "ledger");
   socket.emit("workspace:changed");
   assert.deepEqual(await read, [3]);
+  assert.equal(dashboardRefreshes, 2);
   courses = second;
   socket.emit("workspace:changed");
   socket.emit("workspace:changed");
